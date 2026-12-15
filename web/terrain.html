@@ -88,6 +88,7 @@ uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
+uniform float lights;       // windows and street lamps on the map's built-up ground, 0..1
 uniform vec2 ridge;        // a far ridge towards the sun, outside the data: height and distance in metres
 uniform float fogTop, fogDensity;         // where the sun was when the satellite took the colour
 out vec4 outColor;
@@ -282,6 +283,27 @@ float snowLying(float alt, float slope, vec2 nxz, float cav, float glacier, vec2
   return max(line, glacier) * lie;
 }
 
+// houses on the map's built-up ground: gabled blocks on a loose grid, turned either way, some plots empty
+float house(vec2 xz) {
+  vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
+  if (hash(ci + 7.) < 0.5) return 0.;
+  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.2;
+  if (hash(ci + 8.) > .5) fr = fr.yx;
+  vec2 hs = vec2(0.28, 0.23);
+  vec2 dd = abs(fr) - hs; float e = max(dd.x, dd.y);
+  if (e > 0.02) return 0.;
+  float H = 5. + 4. * hash(ci + 9.);
+  float roof = 3.5 * (1. - abs(fr.y) / (hs.y + 0.02));
+  return (H + roof) * smoothstep(0.02, 0., e);
+}
+// where along a house wall this point is (metres), and a number for the house
+vec2 houseWall(vec2 xz) {
+  vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
+  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.2;
+  if (hash(ci + 8.) > .5) fr = fr.yx;
+  vec2 dd = abs(fr) - vec2(0.28, 0.23);
+  return vec2((dd.x > dd.y ? fr.y : fr.x) * 20., hash(ci + 21.));
+}
 float h(vec2 xz) {
   vec2 g; float base = hData(xz, g); float hh = base;
   float s = length(g);
@@ -334,6 +356,9 @@ float h(vec2 xz) {
     if (LOD >= TREE_LOD || !hasCover) hh += f * (10. + 6. * noise(xz / 9.) + 4. * noise(xz / 37.));
   }
   hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
+  // a village: houses where the map is built-up, only near enough to be more than a pixel
+  float bw = smoothstep(0.35, 0.65, cb.z) * (1. - smoothstep(4., 8., LOD));
+  if (bw > 0.) hh += house(xz) * bw;
   // lakes lie flat; their shores keep the land's shape
   return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
 }
@@ -600,7 +625,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // --- snow and ice
   float snowPure = 0.82 + 0.06 * grain;
   vec3 snowC = vec3(snowPure) * vec3(0.96, 0.98, 1.);
-  if (hasColor) { float l = dot(sat, vec3(0.3, 0.5, 0.2)); snowC = mix(sat * 1.1 * (0.8 + 0.4 * grain), snowC, smoothstep(0.13, 0.2, l)); }
+  // dirty ice and old firn show on the glaciers in the summer image; fresh snow anywhere else is white
+  if (hasColor) { float l = dot(sat, vec3(0.3, 0.5, 0.2)); snowC = mix(snowC, sat * 1.1 * (0.8 + 0.4 * grain), fb.x * smoothstep(0.2, 0.13, l)); }
   vec3 water = vec3(0.02, 0.03, 0.035);
   vec3 built = hasColor ? sat * (0.7 + 0.6 * grain) : vec3(0.15);
   vec3 alb = forest * fa.x + grass * fa.y + bare * fa.z + snowC * fb.x + water * fb.y + built * fb.z;
@@ -633,6 +659,25 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
   }
   alb = mix(alb, snowC, snow);
+  // house walls: old dark larch
+  float hwall = smoothstep(0.7, 0.45, n.y) * smoothstep(0.35, 0.65, fb.z);
+  float hwin = 0.;
+  if (hwall > 0.) {
+    // a chalet: white stone ground floor, dark larch planks above, small dark windows
+    vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
+    vec2 gg; float above = pos.y - hData(pos.xz, gg);
+    float plank = 0.85 + 0.3 * step(0.5, fract(pos.y / 0.25)) * smoothstep(0.3, 0.05, lod);
+    vec3 wood = vec3(0.075, 0.045, 0.025) * plank * (0.8 + 0.4 * grain);
+    vec3 stone = vec3(0.55, 0.53, 0.5) * (0.85 + 0.3 * grain);
+    vec3 wallC = mix(stone, wood, smoothstep(2.6, 3., above));
+    vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wf = fract(wq);
+    vec2 aw = clamp(vec2(lod / 4., lod / 3.), 0.01, 1.);   // soft edges a pixel wide; a window smaller than a pixel is its average
+    float bx = smoothstep(0.3 - aw.x, 0.3 + aw.x, wf.x) * smoothstep(0.7 + aw.x, 0.7 - aw.x, wf.x);
+    float by = smoothstep(0.3 - aw.y, 0.3 + aw.y, wf.y) * smoothstep(0.75 + aw.y, 0.75 - aw.y, wf.y);
+    hwin = mix(bx * by, 0.18, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * step(1., above);
+    wallC = mix(wallC, vec3(0.02, 0.025, 0.03), hwin);
+    alb = mix(alb, wallC, hwall);
+  }
   // cracks and hollows hold shadow, crests catch light
   float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
 
@@ -729,6 +774,16 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     // the sun's path on the water
     vec3 glint = Lsun * shS * pow(max(dot(rr, sun), 0.), 900.) * 60. * fres;
     col = mix(col, under * (1. - fres) + refl * fres + glint, wat);
+  }
+  // a village after dark: lit windows on the house walls, and their glow on the snow around;
+  // far off, where a window is smaller than a pixel, their average
+  if (lights > 0. && fb.z > 0.) {
+    vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
+    vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wi = floor(wq);
+    float on = mix(step(0.65, hash(wi + 17.)), 0.35, smoothstep(0.25, 0.6, lod / 3.));
+    vec3 warm = mix(vec3(1., 0.42, 0.12), vec3(1., 0.6, 0.3), hash(wi + 5.));
+    float bwm = smoothstep(0.35, 0.65, fb.z);
+    col += warm * lights * bwm * (hwall * hwin * on * 0.07 + (1. - hwall) * alb * 0.03);
   }
   return col;
 }
@@ -867,7 +922,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   for (let y = LH / 2; y < LH; y++) for (let x = 0; x < LW; x++) { const k = (y * LW + x) * 4; sum += 0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]; cnt++; }
   const skyLum = sum / cnt;
   // brighter scenes get less exposure, darker ones more, but night stays night
-  const autoExp = 0.42 * Math.pow(1.6 / Math.max(skyLum, 0.005), 0.7);
+  const autoExp = Math.min(0.42 * Math.pow(1.6 / Math.max(skyLum, 0.005), 0.7), 6);   // night stays night
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
   // pass 2: the picture
@@ -891,7 +946,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt);
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
-  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
   // several passes, each shifted inside the pixel, averaged as they come
   const ss = +(q.get("ss") || 1), passes = ss * ss, strip = 32;
