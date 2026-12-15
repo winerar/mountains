@@ -37,6 +37,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `dem.py`: merges terrarium tiles around a place into one PNG. At zoom 14 a tile is about 6.6 m per pixel.
 - `cover.py`: cuts WorldCover onto the same grid at half its size.
 - `color.py`: builds the Sentinel-2 composite on the same grid.
+- `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, a weight map `NAME-detail-w.png` that fades out at the edges of the survey, and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
 - `web/terrain.html`: the renderer.
@@ -93,10 +94,13 @@ Summit height in the data against the real height (`probe.py`). Terrain Tiles is
 |---|---|
 | Mont Blanc −16, Grossglockner −5, Rainier +1, Grand Teton −2, Half Dome +2, Denali −23, Aoraki/Cook +14, Elbrus −10, Ushba −59, Fuji −16, Kilimanjaro −8, Aconcagua −15, K2 −36, Robson −5, Assiniboine −43, Eiger +73 | Matterhorn −124, Jungfrau −95, Everest −100, Ama Dablam −142, Machapuchare −127, Tre Cime −179, Cerro Torre −251, Fitz Roy −537 |
 
+With `detail.py` the Matterhorn comes out at 4477 m (real 4478) and keeps its true summit shape. Other 1–2 m surveys that could feed it later: USGS 3DEP 1 m lidar (Rainier, Tetons), LINZ in New Zealand (Aoraki/Cook).
+
 Even good data is about 6–7 m per pixel. A viewpoint works best when its nearest ground is a few hundred metres away, or when the foreground is water or forest. Bare ground a few metres from the camera looks blurred.
 
 ## Licences of the data
 
 - Terrain Tiles: open data from many sources (SRTM, GMTED, national surveys). See the attribution list of the Terrain Tiles dataset on the AWS Open Data registry.
 - ESA WorldCover: © ESA WorldCover project 2021, CC BY 4.0.
+- swissALTI3D: © swisstopo, free geodata (OGD), attribution required.
 - Sentinel-2: contains modified Copernicus Sentinel data, free and open.

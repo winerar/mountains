@@ -72,7 +72,10 @@ void main() {
 </script>
 
 <script id="fs" type="x-shader/x-fragment">
-uniform sampler2D dem, cover, color, skyLut;
+uniform sampler2D dem, cover, color, skyLut, det, detW;
+uniform bool hasDet;
+uniform vec2 detOrigin, detSize;   // metres, texels
+uniform float detMpp;
 uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
@@ -99,18 +102,46 @@ float texH(ivec2 i) {
   return c.r * 256. + c.g + c.b / 256. - 32768.;
 }
 // height and gradient (metres per metre), both without seams
-float hData(vec2 xz, out vec2 grad) {
-  vec2 t = xz / mpp - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
+float DETW = 0.;   // how much of the height came from the finer survey
+float texHd(ivec2 i) {
+  vec3 c = texelFetch(det, clamp(i, ivec2(0), ivec2(detSize) - 1), 0).rgb * 255.;
+  return c.r * 256. + c.g + c.b / 256. - 32768.;
+}
+float detWeight(vec2 xz) {
+  if (!hasDet) return 0.;
+  vec2 uv = (xz - detOrigin) / (detMpp * detSize);
+  if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return 0.;
+  return texture(detW, uv).r;
+}
+// 4x4 texels around a point: height and gradient, both without seams
+float bicubicish(sampler2D tx, bool fine, vec2 t, float px, out vec2 grad) {
+  ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
   float v[16];
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y * 4 + x] = texH(i + ivec2(x - 1, y - 1));
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y * 4 + x] = fine ? texHd(i + ivec2(x - 1, y - 1)) : texH(i + ivec2(x - 1, y - 1));
   vec2 g00 = vec2(v[6] - v[4], v[9] - v[1]), g10 = vec2(v[7] - v[5], v[10] - v[2]);
   vec2 g01 = vec2(v[10] - v[8], v[13] - v[5]), g11 = vec2(v[11] - v[9], v[14] - v[6]);
-  grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y) * 0.5 / mpp;
+  grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y) * 0.5 / px;
   return mix(mix(v[5], v[6], f.x), mix(v[9], v[10], f.x), f.y);
+}
+float hData(vec2 xz, out vec2 grad) {
+  float base = bicubicish(dem, false, xz / mpp - 0.5, mpp, grad);
+  DETW = detWeight(xz);
+  if (DETW > 0.) {
+    vec2 gd; float hd = bicubicish(det, true, (xz - detOrigin) / detMpp - 0.5, detMpp, gd);
+    base = mix(base, hd, DETW); grad = mix(grad, gd, DETW);
+  }
+  return base;
 }
 float hLow(vec2 xz) {
   vec2 t = xz / mpp - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
-  return mix(mix(texH(i), texH(i + ivec2(1, 0)), f.x), mix(texH(i + ivec2(0, 1)), texH(i + ivec2(1, 1)), f.x), f.y);
+  float hb = mix(mix(texH(i), texH(i + ivec2(1, 0)), f.x), mix(texH(i + ivec2(0, 1)), texH(i + ivec2(1, 1)), f.x), f.y);
+  float w = detWeight(xz);
+  if (w > 0.) {
+    vec2 td = (xz - detOrigin) / detMpp - 0.5; ivec2 j = ivec2(floor(td)); vec2 g = fract(td);
+    float hd = mix(mix(texHd(j), texHd(j + ivec2(1, 0)), g.x), mix(texHd(j + ivec2(0, 1)), texHd(j + ivec2(1, 1)), g.x), g.y);
+    hb = mix(hb, hd, w);
+  }
+  return hb;
 }
 // land cover classes (ESA WorldCover): weights for forest, grass, bare, snow, water, built
 int coverAt(ivec2 i) { return int(texelFetch(cover, clamp(i, ivec2(0), ivec2(coverSize) - 1), 0).r * 255. + 0.5); }
@@ -232,17 +263,18 @@ float snowLying(float alt, float slope, vec2 nxz, float cav, float glacier, vec2
 float h(vec2 xz) {
   vec2 g; float base = hData(xz, g); float hh = base;
   float s = length(g);
+  float invent = 1. - 0.75 * DETW;   // where the survey is fine, invent less
   // give back the crests the data lost: an unsharp mask on the heights
   float r1 = mpp * 2., r2 = mpp * 5.;
   float blur1 = (hLow(xz + vec2(r1, 0)) + hLow(xz - vec2(r1, 0)) + hLow(xz + vec2(0, r1)) + hLow(xz - vec2(0, r1))) * 0.25;
   float blur2 = (hLow(xz + vec2(r2, r2) * .7) + hLow(xz - vec2(r2, r2) * .7) + hLow(xz + vec2(-r2, r2) * .7) + hLow(xz + vec2(r2, -r2) * .7)) * 0.25;
   float sharpen = smoothstep(0.3, 0.9, s);
-  hh += (clamp(base - blur1, -30., 30.) * 0.9 + clamp(base - blur2, -60., 60.) * 0.35) * sharpen;
+  hh += (clamp(base - blur1, -30., 30.) * 0.9 + clamp(base - blur2, -60., 60.) * 0.35) * sharpen * (1. - DETW);
   vec3 ca = vec3(0), cb = vec3(0);
   if (hasCover && LOD < 60.) coverW(xz, ca, cb);
   float snowy = snowLying(base, inversesqrt(1. + s * s), -g / max(s, 1e-4) * min(s * 3., 1.), 0., cb.x, xz) * smoothstep(1.1, 0.6, s);
   // erosion, fading out on flat ground, under snow, and where it would be smaller than a pixel
-  float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy);
+  float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy) * invent;
   float amp = 7., wl = 70.;
   for (int o = 0; o < 4; o++) {
     float w = smoothstep(1.5 * LOD, 4. * LOD, wl);
@@ -255,7 +287,7 @@ float h(vec2 xz) {
     amp *= 0.5; wl *= 0.5;
   }
   // steep rock: tilted beds, each a ledge on top and a wall below, then blocks and cracks
-  float rk = smoothstep(0.55, 1.2, s) * (1. - 0.6 * snowy);
+  float rk = smoothstep(0.55, 1.2, s) * (1. - 0.6 * snowy) * (0.45 + 0.55 * invent);
   if (rk > 0.) {
     float bed = 9. + 8. * noise(xz / 400.);
     float wL = smoothstep(1.5 * LOD, 4. * LOD, bed);
@@ -713,6 +745,8 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
 (async () => {
   const meta = await (await fetch(DATA + name + ".json")).json();
   const demImg = await image(DATA + name + ".png"), coverImg = await image(DATA + name + "-cover.png"), colorImg = q.get("nocolor") ? null : await image(DATA + name + "-color.png");
+  const detMeta = await fetch(DATA + name + "-detail.json").then(r => r.ok ? r.json() : null).catch(() => null);
+  const detImg = detMeta ? await image(DATA + name + "-detail.png") : null, detWImg = detMeta ? await image(DATA + name + "-detail-w.png") : null;
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
     return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
   const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
@@ -761,7 +795,12 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(0, demImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(1, coverImg, gl.R8, gl.RED, gl.NEAREST);
   texture(2, colorImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  texture(4, detImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
+  texture(5, detWImg, gl.R8, gl.RED, gl.LINEAR);
   const u = use(program("fs"));
+  gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
+  if (detMeta) { gl.uniform2f(u("detOrigin"), detMeta.x0 * meta.m, detMeta.y0 * meta.m); gl.uniform2f(u("detSize"), detMeta.w, detMeta.h); gl.uniform1f(u("detMpp"), meta.m / detMeta.step); }
+  else { gl.uniform2f(u("detSize"), 1, 1); gl.uniform1f(u("detMpp"), 1); }
   gl.uniform1i(u("dem"), 0); gl.uniform1i(u("cover"), 1); gl.uniform1i(u("color"), 2); gl.uniform1i(u("skyLut"), 3);
   gl.uniform2f(u("demSize"), meta.w, meta.h); gl.uniform1f(u("mpp"), meta.m);
   gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
