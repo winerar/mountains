@@ -1,6 +1,6 @@
 # Fitz Roy massif and the Torres at their true heights; positions are the tops the data does have.
-# name|lat|lon|height|slope|faces|turn
-Fitz Roy|-49.2728|-73.0464|3405|2.2|5|
+# name|lat|lon|height|slope|faces|turn|cap
+Fitz Roy|-49.2728|-73.0464|3405|2.6|5||110
 Poincenot|-49.2802|-73.0402|3002|3.0|4|
 Rafael Juarez|-49.2872|-73.0385|2482|3.2|4|
 Saint-Exupery|-49.2931|-73.0379|2558|3.0|4|

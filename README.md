@@ -63,6 +63,8 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
+| `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
+| `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
 | `seed` | varies clouds, fog and grain |
 | `nocolor` | ignore the satellite colour |
 
@@ -89,6 +91,21 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - **realistic**: clarity, a polariser that deepens clear blue sky and its reflection, a little vibrance, a faint bloom and grain.
 - **cinematic**: an S-curve, teal shadows and warm highlights, quieter greens, bloom, vignette.
 - **film**: matte blacks, a soft shoulder, warm highlights, red halation around bright edges, and grain that is finer in the light.
+
+## Views matched to photos
+
+Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 3`); the lake is 2756.6 m in the survey:
+```
+dem=matterhorn&w=396&h=600&fov=24&view=45.98340,7.76290,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1
+  day:     &sunaz=100&sunel=38&snow=2650&haze=0.5&exp=0.85
+  sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
+```
+Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
+```
+dem=fitzroy&w=480&h=900&fov=36&view=-49.2782,-72.9872,0&alt=1215&look=-49.2728,-73.0464,0&lookalt=1737&snow=1900&beds=0&wind=0.25
+  day:     &sunaz=70&sunel=32&haze=0.6
+  sunrise: &sunaz=118&sunel=1.5&haze=1.4&clouds=0.35&cloudalt=4500
+```
 
 ## Data quality, Dec 2026
 

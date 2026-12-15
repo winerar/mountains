@@ -49,8 +49,11 @@ vec3 scatter(vec3 ro, vec3 rd, float tmax, int N, out vec3 trans) {
     vec3 e = ext(d) * dt; vec3 T = exp(-od - e * 0.5); od += e;
     vec3 sR = BR * d.x, sM = vec3(BM * haze * d.y);
     vec3 ls = toLight(p, sun) * sunI, lm = toLight(p, moon) * moonI;
-    // single scattering, plus an isotropic share standing in for light that bounced more than once
-    acc += T * dt * (ls * (sR * phaseR(cs) + sM * phaseM(cs)) + lm * (sR * phaseR(cm) + sM * phaseM(cm)) + (ls + lm) * (sR + sM) * 0.08);
+    // single scattering, plus an isotropic share standing in for light that bounced more than once.
+    // That light also crossed the high, sunlit air, so it is less reddened than the direct beam:
+    // at sunrise it keeps the sky lavender-blue instead of turning it orange.
+    vec3 lsMulti = mix(ls, vec3(dot(ls, vec3(0.3, 0.45, 0.25))), 0.6);
+    acc += T * dt * (ls * (sR * phaseR(cs) + sM * phaseM(cs)) + lm * (sR * phaseR(cm) + sM * phaseM(cm)) + (lsMulti + lm) * (sR + sM) * 0.08);
   }
   trans = exp(-od);
   return acc;
@@ -83,7 +86,8 @@ uniform vec2 res, jitter;
 uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform vec3 satSun;
-uniform float wind;
+uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
+uniform vec2 ridge;        // a far ridge towards the sun, outside the data: height and distance in metres
 uniform float fogTop, fogDensity;         // where the sun was when the satellite took the colour
 out vec4 outColor;
 
@@ -158,8 +162,11 @@ void addClass(int c, float w, inout vec3 a, inout vec3 b) {
   else if (c == 60) a.z += w; else if (c == 70) b.x += w; else if (c == 80) b.y += w; else if (c == 50) b.z += w;
   else a.z += w;
 }
+vec3 satColor(vec2 xz);
 void coverW(vec2 xz, out vec3 a, out vec3 b) {
   a = vec3(0); b = vec3(0);
+  // the land cover is from one summer; where the satellite composite saw snow, there is snow
+  float seen = hasColor ? smoothstep(0.13, 0.17, dot(satColor(xz), vec3(0.3, 0.5, 0.2))) : 0.;
   vec2 lk = detLake(xz);
   // a ragged border reads better than 13 m squares
   xz += (vec2(noise(xz / 9.), noise(xz / 9. + 5.)) - .5) * 16.;
@@ -170,6 +177,7 @@ void coverW(vec2 xz, out vec3 a, out vec3 b) {
   if (lk.x > 0.) { float wv = b.y * (1. - lk.x); float rest = 1. - b.y; vec3 a0 = a, b0 = b; b0.y = 0.;
     float k = rest > 1e-3 ? (1. - wv - lk.y) / rest : 0.; a = a0 * max(k, 0.); b = b0 * max(k, 0.); b.y = wv + lk.y;
     if (rest <= 1e-3) a.z += max(1. - b.y, 0.); }
+  float moved = (a.y + a.z) * seen; a.y *= 1. - seen; a.z *= 1. - seen; b.x += moved;
 }
 float forestAt(vec2 xz) { vec3 a, b; coverW(xz, a, b); return a.x; }
 
@@ -285,6 +293,7 @@ float h(vec2 xz) {
   hh += (clamp(base - blur1, -30., 30.) * 0.9 + clamp(base - blur2, -60., 60.) * 0.35) * sharpen * (1. - DETW);
   vec3 ca = vec3(0), cb = vec3(0);
   if (hasCover && LOD < 60.) coverW(xz, ca, cb);
+  cb.x += cb.y * (1. - smoothstep(0.08, 0.03, s));   // the map's water on a slope is ice (as in the material)
   float snowy = snowLying(base, inversesqrt(1. + s * s), -g / max(s, 1e-4) * min(s * 3., 1.), 0., cb.x, xz) * smoothstep(1.1, 0.6, s);
   // erosion, fading out on flat ground, under snow, and where it would be smaller than a pixel
   float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy) * invent;
@@ -301,13 +310,14 @@ float h(vec2 xz) {
   }
   // steep rock: tilted beds, each a ledge on top and a wall below, then blocks and cracks
   float rk = smoothstep(0.55, 1.2, s) * (1. - snowy) * (0.45 + 0.55 * invent);
+  float rkBeds = rk * beds;
   if (rk > 0.) {
     float bed = 9. + 8. * noise(xz / 400.);
     float wL = smoothstep(1.5 * LOD, 4. * LOD, bed);
     if (wL > 0.) {
       float dip = dot(xz, vec2(0.09, 0.05)) + (fbm(xz / 350.) - .5) * 40.;
       float f = fract((hh + dip) / bed);
-      hh += (smoothstep(0.3, 0.7, f) - f) * bed * 0.85 * rk * wL * (0.4 + 0.8 * noise(xz / 80.));
+      hh += (smoothstep(0.3, 0.7, f) - f) * bed * 0.85 * rkBeds * wL * (0.4 + 0.8 * noise(xz / 80.));
     }
     float wl2 = 18.; float w2 = smoothstep(1.5 * LOD, 4. * LOD, wl2);
     if (w2 > 0.) {
@@ -324,7 +334,7 @@ float h(vec2 xz) {
   }
   hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
   // lakes lie flat; their shores keep the land's shape
-  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y));
+  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
 }
 float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
 
@@ -382,7 +392,7 @@ float sceneD(vec3 q, float t) {
   return d;
 }
 float march(vec3 ro, vec3 rd, float tmax, out vec3 pos) {
-  float t = 2., lastStep = 0.;
+  float t = 2., lastStep = 0., lastD = 1e9;
   HIT = 0;
   for (int i = 0; i < 900; i++) {
     LOD = t / focal;
@@ -401,10 +411,19 @@ float march(vec3 ro, vec3 rd, float tmax, out vec3 pos) {
       return t;
     }
     float st = max(d * 0.4, t * 0.0008 + 0.05);
-    lastStep = st; t += st;
-    if (t > tmax) break;
+    lastStep = st; lastD = d; t += st;
+    if (t > tmax) return -1.;
   }
-  return -1.;
+  // out of steps while grazing a slope: the ray is a hair above the ground, so call it a hit
+  if (lastD > 2. + t * 0.004) return -1.;
+  pos = ro + rd * t; LOD = t / focal; HIT = 0;
+  return t;
+}
+// the far ridge hides a low sun from what lies below its line of sight
+float ridgeLit(float y, vec3 L) {
+  if (ridge.y <= 0.) return 1.;
+  float a = atan(ridge.x - y - ridge.y * ridge.y / (2. * 6371000.) * 0.87, ridge.y);
+  return smoothstep(a - 0.003, a + 0.003, asin(clamp(L.y, -1., 1.)));
 }
 float softShadow(vec3 p, vec3 L, float lod0) {
   float s = 1., t = 1.5;
@@ -466,7 +485,7 @@ vec3 valleyFog(vec3 col, vec3 rd, float t) {
       float e = 40.;
       vec3 n = normalize(vec3(fogTopAt(p.xz - vec2(e, 0)) - fogTopAt(p.xz + vec2(e, 0)), 2. * e, fogTopAt(p.xz - vec2(0, e)) - fogTopAt(p.xz + vec2(0, e))));
       float lam = 0.35 + 0.65 * max(dot(n, normalize(sun + vec3(0, 0.15, 0))), 0.);
-      float sh = sun.y > -0.02 ? softShadow(vec3(p.xz.x, top + 5., p.xz.y), sun, 8.) : 0.;
+      float sh = sun.y > -0.02 ? softShadow(vec3(p.xz.x, top + 5., p.xz.y), sun, 8.) * ridgeLit(top, sun) : 0.;
       lightK = lam * sh;
     }
     float T = exp(-od);
@@ -502,7 +521,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   float inner = 0.42 + 0.58 * pow(info.x, 0.6);
   vec3 pa = vec3(0, RE + pos.y, 0);
   vec3 Lsun = toLight(pa, sun) * sunI;
-  float sh = sun.y > -0.02 ? softShadow(pos + vec3(0, 1, 0), sun, 1.) * treeShadow(pos + n * 0.2, sun) * cloudShadow(pos) : 0.;
+  float sh = sun.y > -0.02 ? softShadow(pos + vec3(0, 1, 0), sun, 1.) * treeShadow(pos + n * 0.2, sun) * cloudShadow(pos) * ridgeLit(pos.y, sun) : 0.;
   LOD = lod;
   float wrap = max(dot(n, sun) * 0.6 + 0.4, 0.);
   vec3 direct = Lsun * wrap * wrap * sh;
@@ -523,7 +542,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   else { fa = vec3(0, smoothstep(0.75, 0.9, n.y) * (1. - smoothstep(2200., 2600., alt)), 1); fb = vec3(0); }
   float wsum = max(dot(fa, vec3(1)) + dot(fb, vec3(1)), 1e-3); fa /= wsum; fb /= wsum;
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
-  { float cling = smoothstep(0.42, 0.68, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
+  { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
+  // the map's water on a slope is ice or wet rock: water lies only where the data is level
+  float offWater = fb.y * (1. - smoothstep(0.08, 0.03, length(g)));
+  { float off = offWater; fb.y -= off;
+    if (hasColor && dot(satColor(pos.xz), vec3(.33)) > 0.25) fb.x += off; else fa.z += off; }
   // what the satellite saw, with the shading of its own sun taken out
   vec3 sat = vec3(0.1);
   if (hasColor) {
@@ -556,6 +579,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float satL = dot(sat, vec3(.33));
   vec3 satHue = sat / max(satL, 1e-3);
   vec3 bare = hasColor ? mix(sat * rockProc / 0.15, rockProc * mix(vec3(1), satHue, 0.4) * clamp(satL / 0.13, 0.7, 1.25), smoothstep(0.85, 0.55, n.y)) : rockProc;
+  bare = mix(bare, rockProc * 1.2, clamp(offWater * 2., 0., 1.));   // rock the map took for water: its colour is the lake's
 
   // --- meadow: clumps, darker hollows, a few stones
   vec3 grass = hasColor ? sat : mix(vec3(0.06, 0.08, 0.03), vec3(0.12, 0.11, 0.05), patch_);
@@ -612,8 +636,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 pa = vec3(0, RE + pos.y, 0) + vec3(pos.x - eye.x, 0, pos.z - eye.z) * 0.;
   float nt = night();
   vec3 Lsun = toLight(pa, sun) * sunI, Lmoon = toLight(pa, moon) * moonI;
-  float shS = sun.y > -0.02 ? softShadow(pos + n * 1.5, sun, lod) * cloudShadow(pos) : 0.;
-  float shM = nt > 0. ? softShadow(pos + n * 1.5, moon, lod) : 0.;
+  float shS = sun.y > -0.02 ? softShadow(pos + n * max(1.5, lod * 2.), sun, lod) * cloudShadow(pos) * ridgeLit(pos.y, sun) : 0.;
+  float shM = nt > 0. ? softShadow(pos + n * max(1.5, lod * 2.), moon, lod) : 0.;
   LOD = lod;
   float view = skyView(pos, n);
   // sky light from the table, gathered around the normal
@@ -662,7 +686,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       if (hasColor) ralb = satColor(rp.xz);
       if (hasCover) { coverW(rp.xz, rf, rb); float rw = max(dot(rf, vec3(1)) + dot(rb, vec3(1)), 1e-3);
         ralb = mix(ralb, ralb * 0.6, rf.x / rw); ralb = mix(ralb, vec3(0.82), rb.x / rw * smoothstep(0.5, 0.7, rn.y)); }
-      vec3 Lr = toLight(vec3(0, RE + rp.y, 0), sun) * sunI;
+      vec3 Lr = toLight(vec3(0, RE + rp.y, 0), sun) * sunI * ridgeLit(rp.y, sun);
       vec3 rl = ralb / PI * (Lr * max(dot(rn, sun), 0.) * softShadow(rp + rn * 2., sun, 5.) + skyLook(normalize(rn + vec3(0, 1, 0))) * PI * 0.7);
       vec3 T; vec3 ins = scatter(vec3(0, RE + pos.y, 0), rr, tr, 8, T);
       refl = rl * T + ins;
@@ -842,7 +866,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt);
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
-  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
   // several passes, each shifted inside the pixel, averaged as they come
   const ss = +(q.get("ss") || 1), passes = ss * ss, strip = 32;
