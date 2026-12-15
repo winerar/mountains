@@ -2,11 +2,12 @@
 Radar and satellite stereo lose thin towers (Fitz Roy is 540 m short in every open model).
 Usage: python3 -I sculpt.py DATA NAME PEAKS
 PEAKS is a text file, one tower per line:
-  name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime
+  name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime|cap
   top, foot: the summit and the height where the tower's walls meet the snow or scree below, in metres
   half-width, half-length: the tower's plan at its foot, in metres; azimuth turns the long side (degrees)
   tip: how far below the summit the walls start to close into a point (whole tower: top - foot)
   rime: 1 if the summit carries an ice mushroom, as on Cerro Torre
+  cap (optional, default 1): 1 the faces meet in a point; 1.2-1.5 a broader, blunter top
 Shape it from photos: the walls between foot and top - tip are almost vertical; above, the faces
 lean in to the summit. Each tower snaps to the highest point of the data within 250 m.
 Writes NAME.png and NAME-rock.png (red: bare granite of the towers, green: summit ice) for the renderer.
@@ -42,6 +43,7 @@ for line in open(peaks):
     f = line.split('|'); nm = f[0]
     la, lo, top, foot, W, L, az, tip = (float(v) for v in f[1:9])
     rime = len(f) > 9 and f[9].strip() == '1'
+    cap = float(f[10]) if len(f) > 10 and f[10].strip() else 1.   # 1: the faces meet in a point; more: a rounder shoulder
     cx, cy = px(la, lo); r = int(250 / mpp)
     x0, y0 = int(cx) - r, int(cy) - r
     win = h[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
@@ -58,18 +60,24 @@ for line in open(peaks):
     # plan: a superellipse, so the faces are flat with sharp arêtes; vertical flutes are the cracks
     ang = np.arctan2(v, u)
     q = ((np.abs(u) / W) ** 5 + (np.abs(v) / L) ** 5) ** 0.2
-    # flutes only on the walls, where q is near 1; out on the skirt they would make radial streaks
-    flutes = 0.05 * (noise(ang * 30 + 100, 0 * ang, 1., len(nm)) - .5) + 0.03 * (noise(ang * 90 + 100, 0 * ang, 1., len(nm) + 1) - .5)
-    q = q * (1 + flutes * np.clip(1.3 - q, 0, 1)) + (noise(dx, dy, 60, len(nm)) - .5) * 0.06
+    # flat panels with sharp dihedrals between them (a step in angle), plus fine cracks, only on the walls
+    k = 7.
+    a = ang * k / math.pi + 50; i0 = np.floor(a); fr = a - i0
+    panel = noise(i0, 0 * a, 1., len(nm)) * (1 - np.clip((fr - .9) / .1, 0, 1)) + noise(i0 + 1, 0 * a, 1., len(nm)) * np.clip((fr - .9) / .1, 0, 1)
+    cracks = noise(ang * 60 + 100, 0 * ang, 1., len(nm) + 1) - .5
+    q = q * (1 + (0.07 * (panel - .5) + 0.012 * cracks) * np.clip(1.3 - q, 0, 1)) + (noise(dx, dy, 60, len(nm)) - .5) * 0.05
     # height of the tower over each point: steep walls, then the faces close into the summit
     body = top - tip
     s_body = 0.82                                               # how much the plan shrinks up the walls
     z = np.where(q <= s_body,
-                 top - tip * q / s_body,
+                 top - tip * (np.maximum(q, 0) / s_body) ** cap,
                  foot + (1 - q) / (1 - s_body) * (body - foot))
     # below its foot the walls carry on down until they meet the data's own slopes
     z = np.where(q > 1, foot - (q - 1) * W * 3, z)
     z -= (noise(dx, dy, 9, len(nm) + 2) - .5) * 4 * (q < 1)    # blocks and flakes on the faces
+    # ledges every ~45 m on the walls: they break the faces into tiers and hold snow
+    lz = np.floor(z / 45) * 45 + 45 * np.clip((z / 45 - np.floor(z / 45) - .75) / .25, 0, 1)
+    z = np.where((q > s_body * .7) & (q < 1), z * .75 + lz * .25, z)
     new = np.maximum(out[ys, xs], z)
     wall = (z > out[ys, xs] + 2) & (q < 1.02)
     out[ys, xs] = new

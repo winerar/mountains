@@ -661,7 +661,14 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 t1 = normalize(cross(n, vec3(0, 0, 1))), t2 = cross(n, t1);
   for (int k = 0; k < 6; k++) {
     float a = float(k) * PI / 3.; vec3 d = normalize(n + 0.75 * (cos(a) * t1 + sin(a) * t2));
-    d.y = max(d.y, 0.02); sky += skyLook(normalize(d));
+    d.y = max(d.y, 0.02); vec3 sl = skyLook(normalize(d));
+    if (ridge.y > 0.) {
+      // the far ridge hides the low sky on the sun's side, glow included
+      float ra = atan(ridge.x - pos.y, ridge.y);
+      float side = smoothstep(-0.2, 0.5, dot(normalize(d.xz + 1e-5), normalize(sun.xz + 1e-5)));
+      sl = mix(sl, skyLook(vec3(0, 1, 0)) * 0.3, side * smoothstep(ra + 0.05, ra - 0.05, asin(normalize(d).y)));
+    }
+    sky += sl;
   }
   sky = sky / 6. * PI * view;
   // light bounced from the ground around, strongest on steep faces

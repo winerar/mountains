@@ -100,6 +100,15 @@ dem=matterhorn&w=396&h=600&fov=24&view=45.98340,7.76290,0&alt=2758.4&look=45.976
   day:     &sunaz=100&sunel=38&snow=2650&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
 ```
+Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `sunaz=118&sunel=-0.4&ridge=1300,40000&haze=1.4&clouds=0.5&cloudalt=4200`):
+```
+dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500
+```
+Matterhorn from Zermatt at sunrise, only the top lit (day: `snow=1300&sunaz=165&sunel=20&haze=0.6&exp=0.85`):
+```
+dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=2600&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000
+```
+
 Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
 ```
 dem=fitzroy&w=480&h=900&fov=36&view=-49.2782,-72.9872,0&alt=1215&look=-49.2728,-73.0464,0&lookalt=1737&snow=1900&beds=0&wind=0.25
