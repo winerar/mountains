@@ -1,0 +1,102 @@
+# terrain tools
+
+Tools for the mountains wallpaper. They fetch open data for a real place, render it with a WebGL2 shader in headless Chromium, and grade the frames. Use them to try ideas, choose places and viewpoints, and bake frames.
+
+Nothing here ships in the app. Data and renders go to `data/`, which git ignores.
+
+## Needs
+
+- Python 3 with `numpy`, `pillow`, `rasterio` and `mgrs`:
+  ```
+  pip install numpy pillow rasterio mgrs
+  ```
+- Node with `playwright` and its Chromium. The shader runs on the GPU, or on SwiftShader when there is none.
+- Behind a proxy with its own CA, set `CURL_CA_BUNDLE` for GDAL.
+
+## A place, step by step
+
+```
+./prep.sh matterhorn 45.9763 7.6586 13000 14 8,9   # name lat lon radius_m zoom months
+python3 -m http.server 8765 &                     # from this folder
+node shoot.js data/frame.png "dem=matterhorn&w=590&h=1310&fov=22&view=45.9862,7.7537,20&look=45.9763,7.6586,-300&sunaz=160&sunel=45&clouds=0.4"
+PAGE=grade.html node shoot.js data/film.png "img=frame.png&w=590&h=1310&look=film"
+```
+
+`prep.sh` writes four files to `data/`:
+
+| file | what | source |
+|---|---|---|
+| `NAME.png` + `NAME.json` | heights, terrarium encoding: R·256 + G + B/256 − 32768 | AWS Terrain Tiles |
+| `NAME-cover.png` | land cover class per ~13 m: 10 tree, 20 shrub, 30 grass, 60 bare, 70 snow/ice, 80 water… | ESA WorldCover 2021, 10 m |
+| `NAME-color.png` | cloud-free true colour, the median of up to 5 summer scenes per tile, with cloud and shadow masked by the scene classification | Sentinel-2 L2A on AWS |
+
+The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` in the south.
+
+## Scripts
+
+- `dem.py`: merges terrarium tiles around a place into one PNG. At zoom 14 a tile is about 6.6 m per pixel.
+- `cover.py`: cuts WorldCover onto the same grid at half its size.
+- `color.py`: builds the Sentinel-2 composite on the same grid.
+- `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
+- `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
+- `web/terrain.html`: the renderer.
+- `web/grade.html`: the looks.
+
+## Renderer parameters
+
+| param | meaning |
+|---|---|
+| `dem` | place name in `data/` |
+| `w`, `h` | frame size |
+| `ss` | supersampling: `ss`² jittered passes, averaged |
+| `view` | camera: lat, lon, metres above ground |
+| `look` | aim point: lat, lon, metres relative to the ground there |
+| `fov` | horizontal field of view, degrees |
+| `sunaz`, `sunel` | sun azimuth from north, clockwise, and elevation, in degrees. Below −6° the moon takes over. |
+| `exp` | exposure on top of the automatic exposure |
+| `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
+| `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
+| `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
+| `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
+| `seed` | varies clouds, fog and grain |
+| `nocolor` | ignore the satellite colour |
+
+### How it draws
+
+- **Atmosphere.** Rayleigh, Mie and ozone over a round earth, with an isotropic term for multiple scattering. The sky goes into a small table first. The same integral gives the aerial perspective, so sunsets, haze and twilight follow from physics. Exposure is set from the sky's brightness, like a camera.
+- **Relief.** The data, then detail it does not have:
+  - an unsharp mask on the heights, at two radii, which gives back crests the data smoothed away;
+  - gullies that run down the slope and branch, after clayjohn's eroded-terrain noise;
+  - tilted rock beds that form ledges and walls;
+  - blocks, cracks and fine grain;
+  - smooth drifts under snow.
+- **Surfaces.** Land cover chooses the material. The satellite gives each one its hue, with the shading of the satellite's own sun divided out. Procedural texture gives detail: rock beds, water streaks, lichen, scree, grass clumps, and a small-scale normal for the light only.
+- **Snow.** Snow lies where it can: on gentle ground, more on shady faces and in hollows. Shadows in it stay soft and blue, and it glitters up close.
+- **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights.
+- **Water.** Lakes are flat. Waves fade into a mirror with distance. A reflection ray marches the terrain. On top come Fresnel, the lake's own colour from the satellite (milky turquoise for glacial lakes), shallows near the shore, and the sun's path.
+- **Weather and light.** Clouds cast shadows on the land. Valley fog has a billowing top lit from above and shadowed by the mountains.
+- **Night and tone.** Stars, the moon, and a blue night vision for the eye. AgX tone mapping.
+
+## Looks (`web/grade.html`)
+
+`look=realistic|cinematic|film` grades a finished frame, so one bake can carry any look. `amount` blends it with the original.
+
+- **realistic**: clarity, a little vibrance, a faint bloom and grain.
+- **cinematic**: an S-curve, teal shadows and warm highlights, quieter greens, bloom, vignette.
+- **film**: matte blacks, a soft shoulder, warm highlights, red halation around bright edges, and grain that is finer in the light.
+
+## Data quality, Dec 2026
+
+Summit height in the data against the real height (`probe.py`). Terrain Tiles is as good as or better than Copernicus almost everywhere.
+
+| good: within ~60 m | weak |
+|---|---|
+| Mont Blanc −16, Grossglockner −5, Rainier +1, Grand Teton −2, Half Dome +2, Denali −23, Aoraki/Cook +14, Elbrus −10, Ushba −59, Fuji −16, Kilimanjaro −8, Aconcagua −15, K2 −36, Robson −5, Assiniboine −43, Eiger +73 | Matterhorn −124, Jungfrau −95, Everest −100, Ama Dablam −142, Machapuchare −127, Tre Cime −179, Cerro Torre −251, Fitz Roy −537 |
+
+Even good data is about 6–7 m per pixel. A viewpoint works best when its nearest ground is a few hundred metres away, or when the foreground is water or forest. Bare ground a few metres from the camera looks blurred.
+
+## Licences of the data
+
+- Terrain Tiles: open data from many sources (SRTM, GMTED, national surveys). See the attribution list of the Terrain Tiles dataset on the AWS Open Data registry.
+- ESA WorldCover: © ESA WorldCover project 2021, CC BY 4.0.
+- Sentinel-2: contains modified Copernicus Sentinel data, free and open.

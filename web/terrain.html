@@ -1,0 +1,788 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>terrain</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }
+</script>
+
+<script id="common" type="x-shader/x-fragment">
+// ---- atmosphere: Rayleigh, Mie and ozone over a round earth, single scattering plus a cheap multiple-scattering term
+const float PI = 3.14159265;
+const float RE = 6360e3, RA = 6460e3;
+const vec3 BR = vec3(5.802e-6, 13.558e-6, 33.1e-6);
+const float BM = 3.996e-6, BMA = 4.4e-6;
+const vec3 BO = vec3(0.650e-6, 1.881e-6, 0.085e-6);
+uniform vec3 sun, moon;      // unit vectors towards each
+uniform float sunI, moonI;   // their strength
+uniform float camAlt;        // metres above sea level
+uniform float haze;          // aerosol, 1 = clear mountain air
+
+vec3 dens(float h) { return vec3(exp(-h / 8000.), exp(-h / 1200.), max(0., 1. - abs(h - 25000.) / 15000.)); }
+vec3 ext(vec3 d) { return BR * d.x + (BM + BMA) * haze * d.y + BO * d.z; }
+// distance to where a ray leaves a sphere around the earth's centre, or -1
+float exitSphere(vec3 ro, vec3 rd, float r) { float b = dot(ro, rd), c = dot(ro, ro) - r * r, d = b * b - c; return d < 0. ? -1. : -b + sqrt(d); }
+float hitGround(vec3 ro, vec3 rd) { float b = dot(ro, rd), c = dot(ro, ro) - RE * RE, d = b * b - c; if (d < 0.) return -1.; float t = -b - sqrt(d); return t > 0. ? t : -1.; }
+// how much light gets from outer space to p along L
+vec3 toLight(vec3 p, vec3 L) {
+  if (hitGround(p, L) > 0.) {
+    // the earth's shadow, softened a little so twilight fades instead of switching off
+    float b = dot(p, L), c = dot(p, p) - RE * RE; float miss = (b * b - c);
+    if (miss > 0. && b < 0.) return vec3(0);
+  }
+  float ta = exitSphere(p, L, RA); float dt = ta / 8.; vec3 od = vec3(0);
+  for (int i = 0; i < 8; i++) od += ext(dens(length(p + L * (float(i) + 0.5) * dt) - RE)) * dt;
+  return exp(-od);
+}
+float phaseR(float c) { return 3. / (16. * PI) * (1. + c * c); }
+float phaseM(float c) { const float g = 0.8; float g2 = g * g; return 3. / (8. * PI) * ((1. - g2) * (1. + c * c)) / ((2. + g2) * pow(1. + g2 - 2. * g * c, 1.5)); }
+// light scattered towards the eye along a ray, and what passes straight through
+vec3 scatter(vec3 ro, vec3 rd, float tmax, int N, out vec3 trans) {
+  float ta = exitSphere(ro, rd, RA); tmax = min(tmax, ta);
+  float tg = hitGround(ro, rd); if (tg > 0.) tmax = min(tmax, tg);
+  float dt = tmax / float(N); vec3 od = vec3(0), acc = vec3(0);
+  float cs = dot(rd, sun), cm = dot(rd, moon);
+  for (int i = 0; i < 64; i++) {
+    if (i >= N) break;
+    vec3 p = ro + rd * (float(i) + 0.5) * dt; vec3 d = dens(length(p) - RE);
+    vec3 e = ext(d) * dt; vec3 T = exp(-od - e * 0.5); od += e;
+    vec3 sR = BR * d.x, sM = vec3(BM * haze * d.y);
+    vec3 ls = toLight(p, sun) * sunI, lm = toLight(p, moon) * moonI;
+    // single scattering, plus an isotropic share standing in for light that bounced more than once
+    acc += T * dt * (ls * (sR * phaseR(cs) + sM * phaseM(cs)) + lm * (sR * phaseR(cm) + sM * phaseM(cm)) + (ls + lm) * (sR + sM) * 0.08);
+  }
+  trans = exp(-od);
+  return acc;
+}
+</script>
+
+<script id="skyfs" type="x-shader/x-fragment">
+// sky colour for every direction around the camera, into a small table
+uniform vec2 lutSize;
+out vec4 outColor;
+void main() {
+  vec2 uv = gl_FragCoord.xy / lutSize;
+  float az = uv.x * 2. * PI; float v = uv.y * 2. - 1.;
+  float el = sign(v) * v * v * PI * 0.5;
+  vec3 rd = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el));
+  vec3 T; vec3 c = scatter(vec3(0, RE + camAlt, 0), rd, 1e9, 32, T);
+  outColor = vec4(c, 1);
+}
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+uniform sampler2D dem, cover, color, skyLut;
+uniform vec2 demSize, coverSize;
+uniform float mpp, coverStep;
+uniform bool hasCover, hasColor;
+uniform vec2 res, jitter;
+uniform vec3 eye, fwd, right, up;
+uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
+uniform vec3 satSun;
+uniform float fogTop, fogDensity;         // where the sun was when the satellite took the colour
+out vec4 outColor;
+
+float LOD = 1.;              // metres one pixel covers at the current distance
+
+// ---- noise
+float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+vec2 hash2(vec2 p){ return vec2(hash(p), hash(p + 17.31)); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+const mat2 ROT = mat2(1.6, 1.2, -1.2, 1.6);
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * noise(p); p = ROT * p; a *= .5; } return s; }
+
+// ---- the data
+float texH(ivec2 i) {
+  vec3 c = texelFetch(dem, clamp(i, ivec2(0), ivec2(demSize) - 1), 0).rgb * 255.;
+  return c.r * 256. + c.g + c.b / 256. - 32768.;
+}
+// height and gradient (metres per metre), both without seams
+float hData(vec2 xz, out vec2 grad) {
+  vec2 t = xz / mpp - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
+  float v[16];
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y * 4 + x] = texH(i + ivec2(x - 1, y - 1));
+  vec2 g00 = vec2(v[6] - v[4], v[9] - v[1]), g10 = vec2(v[7] - v[5], v[10] - v[2]);
+  vec2 g01 = vec2(v[10] - v[8], v[13] - v[5]), g11 = vec2(v[11] - v[9], v[14] - v[6]);
+  grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y) * 0.5 / mpp;
+  return mix(mix(v[5], v[6], f.x), mix(v[9], v[10], f.x), f.y);
+}
+float hLow(vec2 xz) {
+  vec2 t = xz / mpp - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
+  return mix(mix(texH(i), texH(i + ivec2(1, 0)), f.x), mix(texH(i + ivec2(0, 1)), texH(i + ivec2(1, 1)), f.x), f.y);
+}
+// land cover classes (ESA WorldCover): weights for forest, grass, bare, snow, water, built
+int coverAt(ivec2 i) { return int(texelFetch(cover, clamp(i, ivec2(0), ivec2(coverSize) - 1), 0).r * 255. + 0.5); }
+void addClass(int c, float w, inout vec3 a, inout vec3 b) {
+  if (c == 10) a.x += w; else if (c == 20 || c == 30 || c == 40 || c == 90 || c == 100) a.y += w;
+  else if (c == 60) a.z += w; else if (c == 70) b.x += w; else if (c == 80) b.y += w; else if (c == 50) b.z += w;
+  else a.z += w;
+}
+void coverW(vec2 xz, out vec3 a, out vec3 b) {
+  a = vec3(0); b = vec3(0);
+  // a ragged border reads better than 13 m squares
+  xz += (vec2(noise(xz / 9.), noise(xz / 9. + 5.)) - .5) * 16.;
+  vec2 t = xz / (mpp * coverStep) - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
+  addClass(coverAt(i), (1. - f.x) * (1. - f.y), a, b); addClass(coverAt(i + ivec2(1, 0)), f.x * (1. - f.y), a, b);
+  addClass(coverAt(i + ivec2(0, 1)), (1. - f.x) * f.y, a, b); addClass(coverAt(i + ivec2(1, 1)), f.x * f.y, a, b);
+}
+float forestAt(vec2 xz) { vec3 a, b; coverW(xz, a, b); return a.x; }
+
+// ---- detail the data does not have
+// gullies that run down the slope and branch (after clayjohn's eroded terrain noise)
+vec3 erosion(vec2 p, vec2 dir) {
+  vec2 ip = floor(p), fp = fract(p); vec3 va = vec3(0); float wt = 0.;
+  for (int i = -2; i <= 1; i++) for (int j = -2; j <= 1; j++) {
+    vec2 o = vec2(i, j); vec2 pp = fp - o - hash2(ip + o) * 0.5 - 0.25;
+    float w = exp(-dot(pp, pp) * 2.); wt += w;
+    float mag = dot(pp, dir) * 2. * PI;
+    va += vec3(cos(mag), -sin(mag) * 2. * PI * dir) * w;
+  }
+  return va / wt;
+}
+// one conifer per jittered cell, where the forest is; returns canopy height above ground
+// rel: how far up its own crown the point is (0 bottom, 1 tip); id: which tree
+float trees(vec2 xz, float density, out float rel, out float id) {
+  vec2 p = xz / 4.2; vec2 ip = floor(p), fp = fract(p);
+  float best = 0.; rel = 0.; id = 0.;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+    vec2 o = vec2(i, j); vec2 cid = ip + o;
+    if (hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
+    vec2 c = o + 0.15 + hash2(cid) * 0.7;
+    float ht = 13. + 14. * hash(cid + 5.3);            // 13 to 27 m tall
+    float r = (0.16 + 0.06 * hash(cid + 8.1)) * ht / 4.2; // narrow, like spruce and fir
+    float d = length(fp - c) / r;
+    if (d >= 1.) continue;
+    // a cone that bulges a little and droops at the skirt
+    float z = ht * (1. - pow(d, 0.85)) * (0.92 + 0.08 * sin(d * 18. + hash(cid) * 6.));
+    if (z > best) { best = z; rel = 1. - d; id = hash(cid + 2.2); }
+  }
+  return best;
+}
+float crowns(vec2 xz) { float r, i; return trees(xz, 1., r, i) / 27.; }
+
+// ---- trees as solids, near the camera: tiers of drooping branches, a ragged edge, a trunk below
+const float TREE_LOD = 1.4;     // metres per pixel up to which trees are drawn as solids
+const float CELL = 4.2;
+vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..1), id, trunk, height
+float treeSDF(vec3 p) {
+  float ground = hLow(p.xz);
+  if (p.y - ground > 30.) return p.y - ground - 28.;
+  float dens = smoothstep(0.2, 0.8, forestAt(p.xz));
+  if (dens <= 0.) return 6.;
+  float density = 0.35 + 0.6 * dens;
+  vec2 ic = floor(p.xz / CELL);
+  float best = 1e3;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+    vec2 cid = ic + vec2(i, j);
+    if (hash(cid + 11.7) > density) continue;
+    vec2 ctr = (cid + 0.15 + hash2(cid) * 0.7) * CELL;
+    float id = hash(cid + 2.2);
+    float ht = 12. + 15. * hash(cid + 5.3);
+    float rmax = (0.15 + 0.07 * hash(cid + 8.1)) * ht;
+    vec3 q = p - vec3(ctr.x, hLow(ctr), ctr.y);
+    q.xz -= (hash2(cid + 4.) - .5) * 0.05 * q.y;               // a slight lean
+    float y = q.y, r = length(q.xz);
+    float crownBase = 1. + 2.5 * hash(cid + 6.6);
+    float tt = clamp((y - crownBase) / (ht - crownBase), 0., 1.);
+    float R = rmax * pow(1. - tt, 0.9);
+    // whorls: each tier flares out and droops
+    float tier = fract(y / (0.8 + 0.5 * hash(cid + 1.1)) + id);
+    R *= 0.66 + 0.34 * tier;
+    // a ragged, uneven outline
+    vec2 dir = q.xz / max(r, 1e-3);
+    R *= 0.78 + 0.44 * noise(dir * 1.8 + vec2(y * 0.9, id * 37.));
+    float dC = max((r - R) * 0.45, max(crownBase - 0.4 - y, y - ht));
+    float dT = max(r - 0.1 - 0.012 * ht, max(-y - 1., y - ht * 0.7));
+    float d = min(dC, dT);
+    if (d < best) { best = d; TREE = vec4(tt, id, dT < dC ? 1. : 0., ht); }
+  }
+  return best;
+}
+vec3 treeNormal(vec3 p) {
+  const vec2 e = vec2(0.12, 0);
+  return normalize(vec3(treeSDF(p + e.xyy) - treeSDF(p - e.xyy), treeSDF(p + e.yxy) - treeSDF(p - e.yxy), treeSDF(p + e.yyx) - treeSDF(p - e.yyx)));
+}
+// shade cast by trees, soft at the edges
+float treeShadow(vec3 p, vec3 L) {
+  if (!hasCover || L.y <= 0.) return 1.;
+  float s = 1., t = 0.25;
+  for (int i = 0; i < 28; i++) {
+    float d = treeSDF(p + L * t);
+    s = min(s, 5. * d / t);
+    if (s < 0.02) return 0.;
+    t += clamp(d * 0.7, 0.2, 3.);
+    if (t > 45.) break;
+  }
+  return clamp(s, 0., 1.);
+}
+
+// how much snow can lie here: line, slope, hollows, and the shady side
+uniform float pole;          // -1: north is shady side (northern hemisphere), 1: south
+float snowLying(float alt, float slope, vec2 nxz, float cav, float glacier, vec2 xz) {
+  float sl = snowAlt + (fbm(xz / 400.) - .5) * 300.;
+  float shady = dot(nxz, vec2(0, pole));                 // > 0 faces away from the sun
+  float s = slope + shady * 0.12 - cav * 0.04;           // hollows and shady faces hold it on steeper ground
+  float lie = smoothstep(0.52, 0.68, s);
+  float line = smoothstep(sl - 120., sl + 120., alt + shady * 150.);
+  return max(line, glacier) * lie;
+}
+
+float h(vec2 xz) {
+  vec2 g; float base = hData(xz, g); float hh = base;
+  float s = length(g);
+  // give back the crests the data lost: an unsharp mask on the heights
+  float r1 = mpp * 2., r2 = mpp * 5.;
+  float blur1 = (hLow(xz + vec2(r1, 0)) + hLow(xz - vec2(r1, 0)) + hLow(xz + vec2(0, r1)) + hLow(xz - vec2(0, r1))) * 0.25;
+  float blur2 = (hLow(xz + vec2(r2, r2) * .7) + hLow(xz - vec2(r2, r2) * .7) + hLow(xz + vec2(-r2, r2) * .7) + hLow(xz + vec2(r2, -r2) * .7)) * 0.25;
+  float sharpen = smoothstep(0.3, 0.9, s);
+  hh += (clamp(base - blur1, -30., 30.) * 0.9 + clamp(base - blur2, -60., 60.) * 0.35) * sharpen;
+  vec3 ca = vec3(0), cb = vec3(0);
+  if (hasCover && LOD < 60.) coverW(xz, ca, cb);
+  float snowy = snowLying(base, inversesqrt(1. + s * s), -g / max(s, 1e-4) * min(s * 3., 1.), 0., cb.x, xz) * smoothstep(1.1, 0.6, s);
+  // erosion, fading out on flat ground, under snow, and where it would be smaller than a pixel
+  float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy);
+  float amp = 7., wl = 70.;
+  for (int o = 0; o < 4; o++) {
+    float w = smoothstep(1.5 * LOD, 4. * LOD, wl);
+    if (w <= 0.) break;
+    vec2 gw = g + (vec2(noise(xz / (wl * 3.)), noise(xz / (wl * 3.) + 4.)) - .5) * s * 0.8;
+    vec2 dir = normalize(vec2(-gw.y, gw.x) + vec2(1e-5, 0));
+    vec3 e = erosion(xz / wl, dir);
+    hh += (e.x + 0.3) * amp * strength * w;
+    g += e.yz * amp * strength * w / wl;
+    amp *= 0.5; wl *= 0.5;
+  }
+  // steep rock: tilted beds, each a ledge on top and a wall below, then blocks and cracks
+  float rk = smoothstep(0.55, 1.2, s) * (1. - 0.6 * snowy);
+  if (rk > 0.) {
+    float bed = 9. + 8. * noise(xz / 400.);
+    float wL = smoothstep(1.5 * LOD, 4. * LOD, bed);
+    if (wL > 0.) {
+      float dip = dot(xz, vec2(0.09, 0.05)) + (fbm(xz / 350.) - .5) * 40.;
+      float f = fract((hh + dip) / bed);
+      hh += (smoothstep(0.3, 0.7, f) - f) * bed * 0.85 * rk * wL * (0.4 + 0.8 * noise(xz / 80.));
+    }
+    float wl2 = 18.; float w2 = smoothstep(1.5 * LOD, 4. * LOD, wl2);
+    if (w2 > 0.) {
+      float r = 1. - abs(noise(xz / wl2) * 2. - 1.); r += 0.5 * (1. - abs(noise(xz / (wl2 * .45) + 3.) * 2. - 1.));
+      hh += (r * r - .6) * 5. * rk * w2;
+    }
+  }
+  // snow smooths what is under it and drifts into soft waves
+  if (snowy > 0.) hh += snowy * (noise(xz / 35.) - .5) * 2. * smoothstep(1.5 * LOD, 4. * LOD, 35.);
+  // forests: real trees up close, a rough canopy further off
+  float f = smoothstep(0.2, 0.8, ca.x) * (1. - smoothstep(25., 60., LOD));
+  if (f > 0.) {
+    if (LOD >= TREE_LOD || !hasCover) hh += f * (10. + 6. * noise(xz / 9.) + 4. * noise(xz / 37.));
+  }
+  hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
+  // lakes lie flat; their shores keep the land's shape
+  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y));
+}
+float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
+
+// ---- sky
+vec3 skyLook(vec3 d) {
+  float az = atan(d.x, -d.z); if (az < 0.) az += 2. * PI;
+  float el = asin(clamp(d.y, -1., 1.)); float v = sign(el) * sqrt(abs(el) / (PI * 0.5));
+  return texture(skyLut, vec2(az / (2. * PI), v * 0.5 + 0.5)).rgb;
+}
+float night() { return 1. - smoothstep(-0.2, -0.02, sun.y); }
+vec3 discs(vec3 rd) {
+  vec3 T; vec3 c = vec3(0);
+  float ss = dot(rd, sun), sm = dot(rd, moon);
+  vec3 tr = toLight(vec3(0, RE + camAlt, 0), rd);
+  c += tr * sunI * 40. * smoothstep(0.99996, 0.99999, ss);
+  c += tr * vec3(0.9, 0.92, 1.) * sunI * 0.0016 * smoothstep(0.99994, 0.99997, sm) * night();
+  if (night() > 0. && rd.y > 0.) {
+    vec3 cell = floor(rd * focal * 0.9); float st = hash(cell.xy + cell.z * 17.13), mag = hash(cell.yz + 3.7);
+    c += tr * step(0.9986, st) * mag * mag * 0.012 * night();
+  }
+  return c;
+}
+// a layer of cloud: coverage, and how it is lit
+float cloudDens(vec2 p) {
+  p += vec2(seed * 3000., seed * 1700.);
+  float d = fbm(p / 6000.) * 0.65 + fbm(p / 1400. + 7.) * 0.35;
+  return smoothstep(0.62 - cloudAmount * 0.3, 0.9 - cloudAmount * 0.2, d);
+}
+vec4 clouds(vec3 ro, vec3 rd, float tLimit) {
+  if (cloudAmount <= 0. || rd.y < 0.003 || ro.y > cloudAlt) return vec4(0);
+  float t = (cloudAlt - ro.y) / rd.y; if (t > tLimit || t > 120000.) return vec4(0);
+  vec3 p = ro + rd * t; float a = cloudDens(p.xz);
+  if (a <= 0.) return vec4(0);
+  // thickness towards the light: thick parts are dark below, edges glow when the sun is behind them
+  float towards = cloudDens(p.xz + sun.xz * 300.);
+  vec3 pa = vec3(0, RE + cloudAlt, 0);
+  vec3 lit = toLight(pa, sun) * sunI + toLight(pa, moon) * moonI;
+  float mu = dot(rd, sun);
+  vec3 c = lit * (0.06 + 0.10 * (1. - towards) + 0.25 * phaseM(mu) * (1. - a * 0.6)) + skyLook(vec3(0, 1, 0)) * 0.55;
+  vec3 T; vec3 ins = scatter(vec3(0, RE + camAlt, 0), rd, t, 8, T);
+  return vec4(c * T + ins, a * smoothstep(0.003, 0.05, rd.y) * smoothstep(120000., 60000., t));
+}
+float cloudShadow(vec3 p) {
+  if (cloudAmount <= 0. || sun.y <= 0.02) return 1.;
+  vec3 q = p + sun * (cloudAlt - p.y) / sun.y;
+  return 1. - 0.75 * cloudDens(q.xz);
+}
+
+// ---- fog lying in the valleys: dense below fogTop, thinning above it
+// ---- marching
+int HIT = 0;   // 0 ground, 1 tree
+float sceneD(vec3 q, float t) {
+  float d = q.y - curvature(t) - h(q.xz);
+  if (hasCover && LOD < TREE_LOD && d < 32.) d = min(d, treeSDF(vec3(q.x, q.y - curvature(t), q.z)));
+  return d;
+}
+float march(vec3 ro, vec3 rd, float tmax, out vec3 pos) {
+  float t = 2., lastStep = 0.;
+  HIT = 0;
+  for (int i = 0; i < 900; i++) {
+    LOD = t / focal;
+    pos = ro + rd * t;
+    float d = sceneD(pos, t);
+    if (d < 0.) {
+      float a = t - lastStep, b = t;
+      for (int k = 0; k < 7; k++) { float m = (a + b) * .5; LOD = m / focal;
+        if (sceneD(ro + rd * m, m) < 0.) b = m; else a = m; }
+      t = b; pos = ro + rd * t; LOD = t / focal;
+      if (hasCover && LOD < TREE_LOD) {
+        vec3 pf = vec3(pos.x, pos.y - curvature(t), pos.z);
+        float dt = treeSDF(pf), dg = pf.y - h(pos.xz);
+        HIT = dt < dg ? 1 : 0;
+      }
+      return t;
+    }
+    float st = max(d * 0.4, t * 0.0008 + 0.05);
+    lastStep = st; t += st;
+    if (t > tmax) break;
+  }
+  return -1.;
+}
+float softShadow(vec3 p, vec3 L, float lod0) {
+  float s = 1., t = 1.5;
+  for (int i = 0; i < 80; i++) {
+    LOD = max(lod0, t * 0.01);
+    vec3 q = p + L * t; float d = q.y - h(q.xz);
+    s = min(s, 8. * d / t);
+    if (s < 0.) break;
+    t += clamp(d * 0.5, 1. + t * 0.02, 400.);
+    if (t > 20000.) break;
+  }
+  return clamp(s, 0., 1.);
+}
+// how much of the sky a point sees: the horizon in eight directions
+float skyView(vec3 p, vec3 n) {
+  float open = 0.;
+  for (int k = 0; k < 8; k++) {
+    float a = float(k) * PI / 4. + hash(p.xz) * 0.7;
+    vec2 d = vec2(cos(a), sin(a)); float m = 0.;
+    float r = 12.;
+    for (int j = 0; j < 6; j++) { m = max(m, (hLow(p.xz + d * r) - p.y) / r); r *= 2.6; }
+    open += 1. - sin(atan(max(m, 0.)));
+  }
+  return open / 8. * (0.5 + 0.5 * n.y);
+}
+float CAV = 0.;  // > 0 on bumps and crests, < 0 in cracks and hollows
+vec3 normalAt(vec2 xz) {
+  float e = max(0.3, LOD * 0.7);
+  float a = h(xz - vec2(e, 0)), b = h(xz + vec2(e, 0)), c = h(xz - vec2(0, e)), d = h(xz + vec2(0, e));
+  float m = h(xz);
+  CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.);
+  return normalize(vec3(a - b, 2. * e, c - d));
+}
+
+float fogTopAt(vec2 xz) {
+  return fogTop + (fbm(xz / 1500. + seed) - .5) * 160. + (fbm(xz / 260. + 3.) - .5) * 60.;
+}
+vec3 valleyFog(vec3 col, vec3 rd, float t) {
+  if (fogDensity <= 0.) return col;
+  t = min(t, 60000.);
+  float od = 0.; vec3 acc = vec3(0);
+  vec3 pa = vec3(0, RE + fogTop, 0);
+  vec3 sunAt = toLight(pa, sun) * sunI + toLight(pa, moon) * moonI;
+  vec3 skyAt = skyLook(vec3(0, 1, 0)) * PI;
+  float mu = dot(rd, sun);
+  const int N = 96;
+  float prev = 0.; float lightK = -1.;
+  float jit = hash(gl_FragCoord.xy * 1.37 + seed);   // turns banding into fine grain
+  for (int i = 1; i <= N; i++) {
+    float s = t * pow(min((float(i) - jit) / float(N), 1.), 2.);
+    float ds = s - prev; prev = s;
+    vec3 p = eye + rd * (s - ds * 0.5);
+    if (p.y > fogTop + 200.) continue;
+    float top = fogTopAt(p.xz);
+    float d = fogDensity * smoothstep(top + 10., top - 30., p.y);
+    if (d <= 1e-6) continue;
+    if (lightK < 0.) {
+      // where the ray first enters: the billow's slope towards the sun, and the shadow of the mountains
+      float e = 40.;
+      vec3 n = normalize(vec3(fogTopAt(p.xz - vec2(e, 0)) - fogTopAt(p.xz + vec2(e, 0)), 2. * e, fogTopAt(p.xz - vec2(0, e)) - fogTopAt(p.xz + vec2(0, e))));
+      float lam = 0.35 + 0.65 * max(dot(n, normalize(sun + vec3(0, 0.15, 0))), 0.);
+      float sh = sun.y > -0.02 ? softShadow(vec3(p.xz.x, top + 5., p.xz.y), sun, 8.) : 0.;
+      lightK = lam * sh;
+    }
+    float T = exp(-od);
+    float depth = max(top - p.y, 0.);
+    vec3 L = sunAt * lightK * (0.12 + 0.5 * phaseM(mu)) * exp(-depth / 80.) + skyAt * (0.09 + 0.05 * exp(-depth / 80.));
+    acc += T * d * ds * L;
+    od += d * ds;
+    if (od > 8.) break;
+  }
+  return col * exp(-od) + acc;
+}
+
+// ---- surfaces
+vec3 satColor(vec2 xz) {
+  vec2 uv = xz / (mpp * coverStep * coverSize);
+  vec3 c = texture(color, uv).rgb;
+  c *= 0.2 * 1.15;   // the true-colour product maps reflectance 0..0.2 onto 0..255
+  float l = dot(c, vec3(0.3, 0.5, 0.2)); return max(l + (c - l) * 1.35, 0.);   // seen through less air than the satellite
+}
+vec3 shadeTree(vec3 pos, vec3 rd) {
+  float lod = LOD;
+  vec3 pf = pos;
+  treeSDF(pf); vec4 info = TREE;
+  vec3 n = treeNormal(pf);
+  // needles: a fine, broken surface
+  n = normalize(n + (vec3(noise(pos.xz * 3.1), noise(pos.zy * 3.3 + 5.), noise(pos.xy * 2.9 + 9.)) - .5) * 0.9);
+  vec3 base = vec3(0.028, 0.045, 0.022);
+  if (hasColor) { vec3 s0 = satColor(pos.xz); base = mix(base, mix(vec3(dot(s0, vec3(.3, .5, .2))), s0, 0.6) * 0.75, 0.5); }
+  vec3 tint = mix(vec3(0.85, 1.05, 0.85), vec3(1.1, 1.0, 0.72), info.y);
+  vec3 alb = base * tint * (0.7 + 0.6 * noise(pos.xz * 6. + pos.y * 3.));
+  if (info.z > 0.5) alb = vec3(0.07, 0.055, 0.045);
+  // deep inside and low down the crown sees little sky
+  float inner = 0.42 + 0.58 * pow(info.x, 0.6);
+  vec3 pa = vec3(0, RE + pos.y, 0);
+  vec3 Lsun = toLight(pa, sun) * sunI;
+  float sh = sun.y > -0.02 ? softShadow(pos + vec3(0, 1, 0), sun, 1.) * treeShadow(pos + n * 0.2, sun) * cloudShadow(pos) : 0.;
+  LOD = lod;
+  float wrap = max(dot(n, sun) * 0.6 + 0.4, 0.);
+  vec3 direct = Lsun * wrap * wrap * sh;
+  // light coming through the needles when the sun is behind
+  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35;
+  vec3 sky = skyLook(normalize(n + vec3(0, 1.5, 0))) * PI * inner;
+  return alb / PI * (direct + sky) + alb * through;
+}
+vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
+  float lod = LOD;
+  if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
+  vec3 n = normalAt(pos.xz);
+  vec2 g; float alt = hData(pos.xz, g);
+  float cav = CAV;
+  float grain = fbm(pos.xz / 6.), patch_ = fbm(pos.xz / 120.);
+  vec3 fa, fb;
+  if (hasCover) coverW(pos.xz, fa, fb);
+  else { fa = vec3(0, smoothstep(0.75, 0.9, n.y) * (1. - smoothstep(2200., 2600., alt)), 1); fb = vec3(0); }
+  float wsum = max(dot(fa, vec3(1)) + dot(fb, vec3(1)), 1e-3); fa /= wsum; fb /= wsum;
+  // what the satellite saw, with the shading of its own sun taken out
+  vec3 sat = vec3(0.1);
+  if (hasColor) {
+    vec3 nLow = normalize(vec3(-g.x, 1., -g.y));
+    float lit = 0.3 + 0.7 * max(dot(nLow, satSun), 0.), litFlat = 0.3 + 0.7 * satSun.y;
+    sat = satColor(pos.xz) * clamp(litFlat / lit, 0.5, 2.2);
+  }
+  float fine = smoothstep(0.08, 0.02, lod);       // texture detail only where a pixel is small enough
+  float mid = smoothstep(1.5, 0.4, lod);
+
+  // --- rock: beds of slightly different stone, dark streaks where water runs, lichen
+  vec2 across = normalize(vec2(-g.y, g.x) + vec2(1e-5, 0));
+  float u = dot(pos.xz, across);
+  float dip = dot(pos.xz, vec2(0.09, 0.05)) + (fbm(pos.xz / 350.) - .5) * 40.;
+  float beds = fbm(vec2((pos.y + dip) / 5., u / 300.));
+  vec3 stone = mix(vec3(0.11, 0.105, 0.10), vec3(0.2, 0.175, 0.15), beds);
+  stone = mix(stone, vec3(0.16, 0.12, 0.09), smoothstep(0.55, 0.8, fbm(pos.xz / 40. + 7.)) * 0.6);
+  float steepF = smoothstep(0.75, 0.4, n.y);
+  float streak = smoothstep(0.55, 0.85, noise(vec2(u / 2.2, pos.y / 45.))) * steepF;
+  stone *= 1. - 0.45 * streak;
+  float lichen = smoothstep(0.68, 0.8, noise(pos.xz / 1.3 + 31.)) * fine * (1. - smoothstep(2800., 3400., alt));
+  stone = mix(stone, vec3(0.22, 0.17, 0.07), lichen * 0.5);
+  stone *= 0.8 + 0.4 * grain;
+  // scree: the loose apron below the walls
+  float scree = smoothstep(0.62, 0.72, n.y) * smoothstep(0.92, 0.82, n.y);
+  vec3 screeC = mix(vec3(0.16, 0.15, 0.14), vec3(0.24, 0.22, 0.2), noise(pos.xz / 0.7));
+  vec3 rockProc = mix(stone, screeC, scree * 0.8);
+  // the satellite gives the hue of the place; the stone gives the texture
+  vec3 bare = hasColor ? mix(sat * rockProc / 0.15, rockProc * dot(sat, vec3(.33)) / 0.13, steepF * 0.7) : rockProc;
+
+  // --- meadow: clumps, darker hollows, a few stones
+  vec3 grass = hasColor ? sat : mix(vec3(0.06, 0.08, 0.03), vec3(0.12, 0.11, 0.05), patch_);
+  grass *= 0.75 + 0.5 * mix(grain, noise(pos.xz / 0.9), fine);
+  grass = mix(grass, vec3(0.18, 0.17, 0.15), smoothstep(0.82, 0.9, noise(pos.xz / 2.5 + 3.)) * fine * 0.8);
+
+  // --- forest: each tree its own shade, dark at the skirt, black gaps between
+  vec3 forest = hasColor ? mix(vec3(dot(sat, vec3(0.3, 0.5, 0.2))), sat, 0.7) * 0.8 : vec3(0.03, 0.05, 0.025);
+  if (fa.x > 0.01) {
+    float rel, id; float th = trees(pos.xz, 0.35 + 0.6 * smoothstep(0.2, 0.8, fa.x), rel, id);
+    vec3 tint = mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 1.0, 0.75), id);
+    float needles = 0.7 + 0.6 * noise(pos.xz / 0.35 + id * 9.);
+    float inside = th > 0.5 ? (0.35 + 0.75 * pow(rel, 0.6)) * needles : 0.25;
+    forest *= mix(0.6 + 0.4 * noise(pos.xz / 6.), inside, mid) * mix(vec3(1), tint, mid);
+  }
+
+  // --- snow and ice
+  float snowPure = 0.82 + 0.06 * grain;
+  vec3 snowC = vec3(snowPure) * vec3(0.96, 0.98, 1.);
+  if (hasColor) { float l = dot(sat, vec3(0.3, 0.5, 0.2)); snowC = mix(sat * 1.1 * (0.8 + 0.4 * grain), snowC, smoothstep(0.13, 0.2, l)); }
+  vec3 water = vec3(0.02, 0.03, 0.035);
+  vec3 built = hasColor ? sat * (0.7 + 0.6 * grain) : vec3(0.15);
+  vec3 alb = forest * fa.x + grass * fa.y + bare * fa.z + snowC * fb.x + water * fb.y + built * fb.z;
+  float snow = snowLying(alt, n.y, n.xz, cav, fb.x, pos.xz);
+  // thin cover lets rock show through at the edges
+  snow *= smoothstep(0.15, 0.45, snow + (grain - .5) * 0.5);
+  alb = mix(alb, snowC, snow);
+  // cracks and hollows hold shadow, crests catch light
+  float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
+
+  // --- small relief for the light only: rock grain, snow crust, grass clumps
+  if (mid > 0.) {
+    float e = max(0.15, lod);
+    vec2 q = pos.xz;
+    float k1 = (1. - snow) * fa.z * 1.2 + snow * 0.25 + fa.y * 0.5;
+    float m0 = fbm(q / 1.6), mx = fbm((q + vec2(e, 0)) / 1.6), mz = fbm((q + vec2(0, e)) / 1.6);
+    vec3 dn = vec3(-(mx - m0) / e, 0, -(mz - m0) / e) * k1 * mid * 1.6;
+    n = normalize(n + dn);
+  }
+  float slope = n.y;
+  float wat = fb.y * smoothstep(0.98, 0.995, slope);
+
+  // light
+  vec3 pa = vec3(0, RE + pos.y, 0) + vec3(pos.x - eye.x, 0, pos.z - eye.z) * 0.;
+  float nt = night();
+  vec3 Lsun = toLight(pa, sun) * sunI, Lmoon = toLight(pa, moon) * moonI;
+  float shS = sun.y > -0.02 ? softShadow(pos + n * 1.5, sun, lod) * cloudShadow(pos) : 0.;
+  float shM = nt > 0. ? softShadow(pos + n * 1.5, moon, lod) : 0.;
+  LOD = lod;
+  float view = skyView(pos, n);
+  // sky light from the table, gathered around the normal
+  vec3 sky = vec3(0);
+  vec3 t1 = normalize(cross(n, vec3(0, 0, 1))), t2 = cross(n, t1);
+  for (int k = 0; k < 6; k++) {
+    float a = float(k) * PI / 3.; vec3 d = normalize(n + 0.75 * (cos(a) * t1 + sin(a) * t2));
+    d.y = max(d.y, 0.02); sky += skyLook(normalize(d));
+  }
+  sky = sky / 6. * PI * view;
+  // light bounced from the ground around, strongest on steep faces
+  vec3 bounce = Lsun * max(sun.y, 0.) * 0.25 * (1. - n.y) * 0.5;
+  vec3 direct = Lsun * max(dot(n, sun), 0.) * shS + Lmoon * max(dot(n, moon), 0.) * shM;
+  if (hasCover && lod < TREE_LOD && fa.x > 0.05) {
+    float ts = treeShadow(pos + n * 0.3, sun);
+    direct *= ts;
+    ao *= clamp(0.35 + treeSDF(pos) / 4., 0.35, 1.);
+  }
+  vec3 col = alb / PI * (direct + (sky + bounce) * ao);
+  // light travels a little inside snow: shadows in it stay soft and blue
+  col += snow * alb / PI * sky * vec3(0.55, 0.75, 1.0) * 0.25;
+  // glitter on snow up close
+  vec2 gq = floor(pos.xz * 4.);
+  col += snow * fine * step(0.997, hash(gq + seed)) * Lsun * shS * 0.05;
+  // snow and ice glint a little; wet rock barely
+  vec3 hv = normalize(sun - rd);
+  col += snow * Lsun * shS * pow(max(dot(n, hv), 0.), 40.) * 0.04;
+  specMask = wat;
+  if (wat > 0.) {
+    // waves: chop over a longer swell, calm in sheltered patches; far off they average into a mirror
+    float calm = smoothstep(0.35, 0.75, noise(pos.xz / 80. + seed * 7.));
+    float fade = smoothstep(0.5, 0.03, lod);
+    vec2 w1 = vec2(noise(pos.xz / 4.), noise(pos.xz / 4. + 9.)) - .5;
+    vec2 w2 = vec2(noise(pos.xz / 0.9 + 3.), noise(pos.xz / 0.9 + 13.)) - .5;
+    vec2 ws = (w1 * 0.04 + w2 * 0.025 * smoothstep(0.08, 0.01, lod)) * fade * mix(1., 0.2, calm);
+    vec3 wn = normalize(vec3(ws.x, 1., ws.y));
+    vec3 rr = reflect(rd, wn); rr.y = max(rr.y, 0.004); rr = normalize(rr);
+    float fres = 0.02 + 0.98 * pow(1. - max(dot(-rd, wn), 0.), 5.);
+    vec3 rp; vec3 refl;
+    LOD = lod;
+    float tr = march(pos + vec3(0, 0.3, 0), rr, 30000., rp);
+    if (tr > 0.) {
+      vec3 rn = normalAt(rp.xz);
+      vec3 rf, rb; vec3 ralb = vec3(0.1);
+      if (hasColor) ralb = satColor(rp.xz);
+      if (hasCover) { coverW(rp.xz, rf, rb); float rw = max(dot(rf, vec3(1)) + dot(rb, vec3(1)), 1e-3);
+        ralb = mix(ralb, ralb * 0.6, rf.x / rw); ralb = mix(ralb, vec3(0.82), rb.x / rw * smoothstep(0.5, 0.7, rn.y)); }
+      vec3 Lr = toLight(vec3(0, RE + rp.y, 0), sun) * sunI;
+      vec3 rl = ralb / PI * (Lr * max(dot(rn, sun), 0.) * softShadow(rp + rn * 2., sun, 5.) + skyLook(normalize(rn + vec3(0, 1, 0))) * PI * 0.7);
+      vec3 T; vec3 ins = scatter(vec3(0, RE + pos.y, 0), rr, tr, 8, T);
+      refl = rl * T + ins;
+      vec4 cl = clouds(rp, rr, 0.); // nothing: the ray ended on land
+    } else {
+      refl = skyLook(rr) + discs(rr);
+      vec4 cl = clouds(pos, rr, 1e9); refl = mix(refl, cl.rgb, cl.a);
+    }
+    // the water itself: glacial lakes are milky turquoise, the satellite knows which
+    vec3 body = hasColor ? max(satColor(pos.xz) * 0.9, vec3(0.004)) : water;
+    // shallows near the shore show the bed
+    float shallow = 1. - smoothstep(0.55, 1., fb.y);
+    body = mix(body, vec3(0.09, 0.08, 0.06), shallow * 0.6);
+    vec3 under = body / PI * (sky + direct);
+    // the sun's path on the water
+    vec3 glint = Lsun * shS * pow(max(dot(rr, sun), 0.), 900.) * 60. * fres;
+    col = mix(col, under * (1. - fres) + refl * fres + glint, wat);
+  }
+  return col;
+}
+
+// ---- tone: AgX
+vec3 agxCurve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
+vec3 agx(vec3 c) {
+  const mat3 m = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+  const mat3 mi = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+  const float lo = -12.47393, hi = 4.026069;
+  c = m * max(c, 1e-10); c = clamp(log2(c), lo, hi); c = (c - lo) / (hi - lo);
+  c = agxCurve(c);
+  // a little more contrast and colour than the base look
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = pow(max(c, 0.), vec3(1.12)); c = l + (c - l) * 1.25;
+  c = mi * c; return pow(max(c, 0.), vec3(2.2));
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy + jitter - res * 0.5) / focal;
+  vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
+  vec3 pos;
+  float t = march(eye, rd, 90000., pos);
+  vec3 col;
+  vec3 ro = vec3(0, RE + camAlt, 0);
+  if (t < 0.) {
+    col = skyLook(rd) + discs(rd);
+    vec4 c = clouds(eye, rd, 1e9);
+    col = mix(col, c.rgb, c.a);
+  } else {
+    float spec;
+    vec3 surf = shade(pos, rd, t, spec);
+    vec3 T; vec3 ins = scatter(ro, rd, t, 12, T);
+    col = surf * T + ins;
+  }
+  col = valleyFog(col, rd, t < 0. ? 1e9 : t);
+  // at night the eye loses colour
+  float nt = night();
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, l * vec3(0.55, 0.7, 1.0), nt * 0.75);
+  col = agx(col * exposure);
+  col = pow(col, vec3(1. / 2.2));
+  col += (hash(gl_FragCoord.xy + seed * 91.) - 0.5) / 255.;
+  outColor = vec4(col, 1.);
+}
+</script>
+
+<script>
+const q = new URLSearchParams(location.search);
+const name = q.get("dem"), DATA = q.get("data") || "../data/";
+const W = +q.get("w"), H = +q.get("h");
+const view = q.get("view").split(",").map(Number);
+const look = q.get("look").split(",").map(Number);
+const fov = +q.get("fov");
+const rad = Math.PI / 180;
+const sunAz = +q.get("sunaz") * rad, sunEl = +q.get("sunel") * rad;
+const exposure = +(q.get("exp") || 1);
+const snowAlt = +(q.get("snow") || 99999);
+const haze = +(q.get("haze") || 1), fogTop = +(q.get("fogtop") || 0), fogDensity = +(q.get("fog") || 0);
+const cloudAmount = +(q.get("clouds") || 0), cloudAlt = +(q.get("cloudalt") || 0);
+const seed = +(q.get("seed") || 0.37);
+const c = document.getElementById("c"); c.width = W; c.height = H;
+const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
+if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float targets");
+const common = document.getElementById("common").text;
+function program(fsId) {
+  const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(fsId + ": " + gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, document.getElementById("vs").text.trim()));
+  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float;\n" + common + document.getElementById(fsId).text));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+function use(p) { gl.useProgram(p); const l = gl.getAttribLocation(p, "p"); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+  return n => gl.getUniformLocation(p, n); }
+async function image(src) { const i = new Image(); i.src = src; try { await i.decode(); return i; } catch (e) { return null; } }
+function texture(unit, img, internal, format, filter) {
+  gl.activeTexture(gl.TEXTURE0 + unit); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  if (img) gl.texImage2D(gl.TEXTURE_2D, 0, internal, format, gl.UNSIGNED_BYTE, img);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, internal, 1, 1, 0, format, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+// sun direction: azimuth from north, clockwise; x east, z south
+const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+(async () => {
+  const meta = await (await fetch(DATA + name + ".json")).json();
+  const demImg = await image(DATA + name + ".png"), coverImg = await image(DATA + name + "-cover.png"), colorImg = q.get("nocolor") ? null : await image(DATA + name + "-color.png");
+  const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
+    return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
+  const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
+  const cx = cv.getContext("2d"); cx.drawImage(demImg, 0, 0); const data = cx.getImageData(0, 0, meta.w, meta.h).data;
+  const hAt = (x, z) => { let best = -1e9; const i0 = Math.floor(x / meta.m), j0 = Math.floor(z / meta.m);
+    for (let j = j0 - 2; j <= j0 + 2; j++) for (let i = i0 - 2; i <= i0 + 2; i++) { const k = (j * meta.w + i) * 4;
+      best = Math.max(best, data[k] * 256 + data[k + 1] + data[k + 2] / 256 - 32768); } return best; };
+  const [ex, ez] = merc(view[0], view[1]); const ey = hAt(ex, ez) + view[2];
+  const [lx, lz] = merc(look[0], look[1]); const ly = hAt(lx, lz) + look[2];
+  const norm = v => { const l = Math.hypot(...v); return v.map(a => a / l); };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const f = norm([lx - ex, ly - ey, lz - ez]); const r = norm(cross(f, [0, 1, 0])); const up = cross(r, f);
+  const focal = (W / 2) / Math.tan(fov * rad / 2);
+  const sun = dirOf(sunAz, sunEl);
+  // the moon: opposite the sun, fairly high
+  const moon = norm([-sun[0], 0.8, -sun[2]]);
+  // satellite sun: mid-morning near the end of summer
+  const lat = view[0] * rad, dec = (view[0] > 0 ? 8 : -8) * rad, ha = -20 * rad;
+  const sEl = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha));
+  let sAz = Math.acos((Math.sin(dec) - Math.sin(sEl) * Math.sin(lat)) / (Math.cos(sEl) * Math.cos(lat))); // acos gives the morning side, east of the meridian
+  const satSun = dirOf(view[0] > 0 ? sAz : Math.PI - sAz, sEl);
+  const camAlt = ey;
+  const sunI = 20, moonI = 20 * 0.0025 * (sunEl < -6 * rad ? 1 : 0);
+
+  // pass 1: the sky table
+  const LW = 256, LH = 128;
+  const sky = use(program("skyfs"));
+  const lut = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, lut);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, LW, LH, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lut, 0);
+  gl.uniform3fv(sky("sun"), sun); gl.uniform3fv(sky("moon"), moon); gl.uniform1f(sky("sunI"), sunI); gl.uniform1f(sky("moonI"), moonI);
+  gl.uniform1f(sky("camAlt"), camAlt); gl.uniform1f(sky("haze"), haze); gl.uniform2f(sky("lutSize"), LW, LH);
+  gl.viewport(0, 0, LW, LH); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish();
+  const px = new Float32Array(LW * LH * 4); gl.readPixels(0, 0, LW, LH, gl.RGBA, gl.FLOAT, px);
+  let sum = 0, cnt = 0;
+  for (let y = LH / 2; y < LH; y++) for (let x = 0; x < LW; x++) { const k = (y * LW + x) * 4; sum += 0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]; cnt++; }
+  const skyLum = sum / cnt;
+  // brighter scenes get less exposure, darker ones more, but night stays night
+  const autoExp = 0.42 * Math.pow(1.6 / Math.max(skyLum, 0.005), 0.7);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  // pass 2: the picture
+  texture(0, demImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
+  texture(1, coverImg, gl.R8, gl.RED, gl.NEAREST);
+  texture(2, colorImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  const u = use(program("fs"));
+  gl.uniform1i(u("dem"), 0); gl.uniform1i(u("cover"), 1); gl.uniform1i(u("color"), 2); gl.uniform1i(u("skyLut"), 3);
+  gl.uniform2f(u("demSize"), meta.w, meta.h); gl.uniform1f(u("mpp"), meta.m);
+  gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
+  gl.uniform1f(u("coverStep"), coverImg ? meta.w / coverImg.width : 1);
+  gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
+  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0);
+  gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
+  gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt);
+  gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
+  gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
+  // several passes, each shifted inside the pixel, averaged as they come
+  const ss = +(q.get("ss") || 1), passes = ss * ss, strip = 32;
+  gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+  for (let k = 0; k < passes; k++) {
+    gl.uniform2f(u("jitter"), ((k % ss) + 0.5) / ss - 0.5, (Math.floor(k / ss) + 0.5) / ss - 0.5);
+    gl.blendColor(0, 0, 0, 1 / (k + 1));
+    for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish(); }
+  }
+  window.info = { eye: [ex, ey, ez], skyLum, autoExp };
+  window.done = true;
+})().catch(e => { window.error = String(e); });
+</script>
