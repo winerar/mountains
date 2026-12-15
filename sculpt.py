@@ -2,12 +2,13 @@
 Radar and satellite stereo lose thin towers (Fitz Roy is 540 m short in every open model).
 Usage: python3 -I sculpt.py DATA NAME PEAKS
 PEAKS is a text file, one tower per line:
-  name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime|cap
+  name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime|cap|taper
   top, foot: the summit and the height where the tower's walls meet the snow or scree below, in metres
   half-width, half-length: the tower's plan at its foot, in metres; azimuth turns the long side (degrees)
   tip: how far below the summit the walls start to close into a point (whole tower: top - foot)
   rime: 1 if the summit carries an ice mushroom, as on Cerro Torre
   cap (optional, default 1): 1 the faces meet in a point; 1.2-1.5 a broader, blunter top
+  taper (optional, default 0.82): the plan at the top of the walls as a share of the foot; lower leans the walls in
 Shape it from photos: the walls between foot and top - tip are almost vertical; above, the faces
 lean in to the summit. Each tower snaps to the highest point of the data within 250 m.
 Writes NAME.png and NAME-rock.png (red: bare granite of the towers, green: summit ice) for the renderer.
@@ -44,6 +45,7 @@ for line in open(peaks):
     la, lo, top, foot, W, L, az, tip = (float(v) for v in f[1:9])
     rime = len(f) > 9 and f[9].strip() == '1'
     cap = float(f[10]) if len(f) > 10 and f[10].strip() else 1.   # 1: the faces meet in a point; more: a rounder shoulder
+    s_body = float(f[11]) if len(f) > 11 and f[11].strip() else 0.82   # how much the plan shrinks up the walls
     cx, cy = px(la, lo); r = int(250 / mpp)
     x0, y0 = int(cx) - r, int(cy) - r
     win = h[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
@@ -68,7 +70,6 @@ for line in open(peaks):
     q = q * (1 + (0.07 * (panel - .5) + 0.012 * cracks) * np.clip(1.3 - q, 0, 1)) + (noise(dx, dy, 60, len(nm)) - .5) * 0.05
     # height of the tower over each point: steep walls, then the faces close into the summit
     body = top - tip
-    s_body = 0.82                                               # how much the plan shrinks up the walls
     z = np.where(q <= s_body,
                  top - tip * (np.maximum(q, 0) / s_body) ** cap,
                  foot + (1 - q) / (1 - s_body) * (body - foot))

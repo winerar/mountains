@@ -1,7 +1,7 @@
 # Fitz Roy massif and the Torres, shaped from photos. Positions are the tops the data does have.
 # name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime
 # Fitz Roy: broad, ~1100 m of granite above the glacier; sheer walls, then a summit pyramid
-Fitz Roy|-49.2728|-73.0464|3405|2300|580|430|25|430|0|1.3
+Fitz Roy|-49.2728|-73.0464|3405|2300|580|430|25|480|0|1.3|0.6
 # Poincenot: a slender tower left of Fitz Roy from the east
 Poincenot|-49.2802|-73.0402|3002|2400|210|150|10|300|0
 Rafael Juarez|-49.2872|-73.0385|2482|2200|80|70|0|120|0
