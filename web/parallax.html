@@ -1,0 +1,170 @@
+<title>Mountain parallax preview</title>
+<meta name="claude:search" content="An interactive preview of a live mountain wallpaper on a phone. Unlock the phone to see the camera step into the scene, and swipe between home screen pages to turn the view; near trees and houses move more than the far peak. It looks like a phone frame on a dark alpine night background.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e1420;--ink:#e8edf5;--mute:#9aa6b8;--acc:#ffb36b;--line:#2a3446}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#1b2740 0%,var(--bg) 60%);color:var(--ink);font:16px/1.5 "Inter Tight",system-ui,sans-serif;overflow-x:clip;
+  padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));padding-block:24px}
+main{max-width:980px;margin:0 auto;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:40px;align-items:center}
+@media(max-width:720px){main{grid-template-columns:minmax(0,1fr);justify-items:center;gap:24px}}
+.phone{position:relative;width:min(340px,86vw);aspect-ratio:9/19.5;border-radius:44px;padding:10px;background:#05070b;box-shadow:0 0 0 2px #39404d,0 30px 80px #0009}
+.screen{position:relative;width:100%;height:100%;border-radius:36px;overflow:hidden;background:#000;touch-action:pan-y;cursor:grab;user-select:none}
+canvas{width:100%;height:100%;display:block}
+.lock,.home{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;color:#fff;text-shadow:0 1px 12px #0008;transition:opacity .45s}
+.lock{padding-top:18%}
+.lock b{font-weight:300;font-size:clamp(56px,20vw,76px);line-height:1}
+.lock span{font-size:15px;opacity:.9}
+.lock i{margin-top:auto;margin-bottom:10%;font-style:normal;font-size:13px;opacity:.85}
+.home{justify-content:flex-end;padding-bottom:9%}
+.dots{display:flex;gap:7px}.dots u{width:7px;height:7px;border-radius:50%;background:#fff6;text-decoration:none}.dots u.on{background:#fff}
+.dock{display:flex;gap:14px;margin-top:16px}.dock s{width:46px;height:46px;border-radius:14px;background:#ffffff2e;backdrop-filter:blur(8px)}
+[hidden]{display:none!important}
+h1{font-weight:300;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 14px}
+p{color:var(--mute);margin:0 0 18px;max-width:46ch}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+button{font:500 16px "Inter Tight",system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:#182133;color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:#1b1206}
+.knobs{display:grid;gap:12px;max-width:420px}
+label{display:grid;grid-template-columns:9em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+output{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:46ch}
+</style>
+
+<main>
+  <div class="phone"><div class="screen" id="scr">
+    <canvas id="cv"></canvas>
+    <div class="lock" id="lock"><b id="clock">9:41</b><span id="date"></span><i>нажмите, чтобы разблокировать</i></div>
+    <div class="home" id="home" hidden><div class="dots" id="dots"></div><div class="dock"><s></s><s></s><s></s><s></s></div></div>
+  </div></div>
+  <section>
+    <h1>Церматт, движения камеры</h1>
+    <p>На экране блокировки — один ракурс. При разблокировке камера делает шаг вперёд и чуть вниз. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
+    <div class="ctl">
+      <button class="main" id="lockBtn">Разблокировать</button>
+      <button id="prev" aria-label="Предыдущий стол">←</button>
+      <button id="next" aria-label="Следующий стол">→</button>
+    </div>
+    <div class="knobs">
+      <label for="kStep">Шаг при входе<input id="kStep" type="range" min="0" max="12" step="0.5" value="6"><output id="oStep"></output></label>
+      <label for="kSide">Сдвиг при листании<input id="kSide" type="range" min="0" max="6" step="0.25" value="2.5"><output id="oSide"></output></label>
+      <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="4" step="0.25" value="2"><output id="oYaw"></output></label>
+    </div>
+    <small>Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадр запечён один раз вместе с картой глубины; на телефоне остаётся только этот лёгкий шейдер.</small>
+  </section>
+</main>
+
+<script>
+{
+const COLOR = "__COLOR__", DEPTH = "__DEPTH__";
+const SRC_W = 640, SRC_H = 900, FOCAL = (SRC_W / 2) / Math.tan(31.65 * Math.PI / 360);
+const PAGES = 5;
+const $ = id => document.getElementById(id);
+const cv = $("cv"), scr = $("scr");
+const gl = cv.getContext("webgl2", { antialias: false });
+const vs = `#version 300 es
+in vec2 p; out vec2 sp; void main(){ sp = p; gl_Position = vec4(p, 0., 1.); }`;
+const fs = `#version 300 es
+precision highp float;
+in vec2 sp; out vec4 o;
+uniform sampler2D col, dep;
+uniform vec2 src, view; uniform float f, yaw, zoom; uniform vec3 T;
+float disp(vec2 px){ vec2 rg = texture(dep, (px + src * .5) / src).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
+void main(){
+  // this screen pixel, in source pixels from the centre (y up)
+  vec2 q = sp * view * .5 / zoom - vec2(yaw * f * 0.01745, 0.);
+  // find the source pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), solved by a few steps
+  vec2 p = q;
+  for (int i = 0; i < 6; i++) {
+    float v = disp(p);
+    p = q * (1. - min(T.z * v / 10., .7)) + f * T.xy * v / 10.;
+  }
+  vec2 uv = (p + src * .5) / src;
+  o = texture(col, clamp(uv, vec2(.5) / src, 1. - vec2(.5) / src));
+}`;
+function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; }
+const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const U = n => gl.getUniformLocation(pr, n);
+function tex(unit, img, filter){
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+}
+const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = s; });
+
+// state: unlocked 0..1 (eased), page offset in pages
+let unlocked = 0, unlockTo = 0, page = 2, pageTo = 2, drag = null;
+const knob = id => +$(id).value;
+function setOut(){ $("oStep").textContent = knob("kStep") + " м"; $("oSide").textContent = knob("kSide") + " м"; $("oYaw").textContent = knob("kYaw") + "°"; }
+for (const id of ["kStep","kSide","kYaw"]) $(id).addEventListener("input", setOut);
+setOut();
+$("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
+
+function setLock(open){
+  unlockTo = open ? 1 : 0;
+  $("lockBtn").textContent = open ? "Заблокировать" : "Разблокировать";
+  $("lock").hidden = open; $("home").hidden = !open;
+  if (!open) pageTo = 2;
+}
+$("lockBtn").onclick = () => setLock(unlockTo < .5);
+const go = d => { if (unlockTo < .5) setLock(true); pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo) + d)); };
+$("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
+addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
+
+scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
+scr.addEventListener("pointermove", e => {
+  if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 6) drag.moved = true;
+  if (unlockTo > .5 && drag.moved) { pageTo = page = Math.max(-.3, Math.min(PAGES - .7, drag.p - dx / scr.clientWidth)); }
+});
+scr.addEventListener("pointerup", () => {
+  if (!drag) return;
+  if (!drag.moved) { if (unlockTo < .5) setLock(true); }
+  else pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo)));
+  drag = null;
+});
+
+function tick(){
+  const d = new Date();
+  $("clock").textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+  $("date").textContent = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+}
+tick(); setInterval(tick, 10000);
+
+Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
+  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("dep"), 1);
+  gl.uniform2f(U("src"), SRC_W, SRC_H); gl.uniform1f(U("f"), FOCAL);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let last = performance.now();
+  function frame(now){
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const k = reduce ? 1 : 1 - Math.exp(-dt * 6);
+    unlocked += (unlockTo - unlocked) * k;
+    if (!drag) page += (pageTo - page) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
+    const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    gl.viewport(0, 0, cv.width, cv.height);
+    // the screen shows the frame's full height; its width is the phone's share of it
+    gl.uniform2f(U("view"), SRC_H * w / h, SRC_H);
+    const e = unlocked * unlocked * (3 - 2 * unlocked);
+    const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);   // -1 .. 1 across the pages
+    gl.uniform3f(U("T"), o * knob("kSide") * e, -1.2 * e, knob("kStep") * e);
+    gl.uniform1f(U("yaw"), o * knob("kYaw") * e);
+    gl.uniform1f(U("zoom"), 1.04);
+    [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+});
+}
+</script>

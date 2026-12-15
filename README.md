@@ -64,6 +64,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
 | `lights` | lit windows in the village, 0..1. Houses stand wherever the land cover map says built-up: chalets with a stone ground floor, larch walls and snow on the roofs. |
+| `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low. Bake it beside each frame for parallax on the phone. |
 | `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
 | `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
 | `seed` | varies clouds, fog and grain |
@@ -139,3 +140,8 @@ Even good data is about 6–7 m per pixel. A viewpoint works best when its neare
 - ESA WorldCover: © ESA WorldCover project 2021, CC BY 4.0.
 - swissALTI3D: © swisstopo, free geodata (OGD), attribution required.
 - Sentinel-2: contains modified Copernicus Sentinel data, free and open.
+
+## Camera moves on the phone
+
+A baked frame plus its depth map is enough for small camera moves without rendering the mountains again: a pixel at disparity v moves to (p - f·T.xy·v/10) / (1 - T.z·v/10) when the camera moves by T metres. `web/parallax.html` tries it: a step in when the phone unlocks, and a turn with parallax when swiping home screens. Bake the frame a little wider than the screen (e.g. 640×900 at `fov=31.65` for a 24° view at 480 wide) so a turn has room. Put the frame and its depth as data: URLs (or paths) in `COLOR` and `DEPTH` at the top of the script.
+

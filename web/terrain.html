@@ -84,6 +84,7 @@ uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
 uniform vec2 res, jitter;
+uniform int depthOut;      // 1: write the distance instead of the colour, for parallax on the phone
 uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform vec3 satSun;
@@ -808,6 +809,13 @@ void main() {
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
   float t = march(eye, rd, 90000., pos);
+  if (depthOut == 1) {
+    // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
+    float v = t < 0. ? 0. : 10. / max(t, 10.);
+    float q16 = floor(v * 65535. + 0.5);
+    outColor = vec4(floor(q16 / 256.) / 255., mod(q16, 256.) / 255., 0., 1.);
+    return;
+  }
   vec3 col;
   vec3 ro = vec3(0, RE + camAlt, 0);
   if (t < 0.) {
@@ -941,7 +949,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
   gl.uniform1f(u("coverStep"), coverImg ? meta.w / coverImg.width : 1);
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
-  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0);
+  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt);
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
