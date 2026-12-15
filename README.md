@@ -37,7 +37,9 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `dem.py`: merges terrarium tiles around a place into one PNG. At zoom 14 a tile is about 6.6 m per pixel.
 - `cover.py`: cuts WorldCover onto the same grid at half its size.
 - `color.py`: builds the Sentinel-2 composite on the same grid.
-- `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, a weight map `NAME-detail-w.png` that fades out at the edges of the survey, and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
+- `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, `NAME-detail-w.png` (red: a weight that fades out at the edges of the survey; green: still water, found where the survey is flat to the centimetre), and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
+- `sculpt.py`: gives back towers the data cut off, at their true heights, as faceted spires with near-vertical walls. Peaks come from a list like `peaks/fitzroy.txt`; each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It keeps the data as `NAME-raw.png` and starts from it each run.
+- `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
 - `web/terrain.html`: the renderer.
@@ -52,6 +54,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `ss` | supersampling: `ss`² jittered passes, averaged |
 | `view` | camera: lat, lon, metres above ground |
 | `look` | aim point: lat, lon, metres relative to the ground there |
+| `alt`, `lookalt` | camera and aim heights in metres above sea level, instead of above the ground. Use them with `detail.py`, whose ground can be metres off the base heights. |
 | `fov` | horizontal field of view, degrees |
 | `sunaz`, `sunel` | sun azimuth from north, clockwise, and elevation, in degrees. Below −6° the moon takes over. |
 | `exp` | exposure on top of the automatic exposure |
@@ -59,6 +62,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
 | `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
+| `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
 | `seed` | varies clouds, fog and grain |
 | `nocolor` | ignore the satellite colour |
 
@@ -82,7 +86,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 
 `look=realistic|cinematic|film` grades a finished frame, so one bake can carry any look. `amount` blends it with the original.
 
-- **realistic**: clarity, a little vibrance, a faint bloom and grain.
+- **realistic**: clarity, a polariser that deepens clear blue sky and its reflection, a little vibrance, a faint bloom and grain.
 - **cinematic**: an S-curve, teal shadows and warm highlights, quieter greens, bloom, vignette.
 - **film**: matte blacks, a soft shoulder, warm highlights, red halation around bright edges, and grain that is finer in the light.
 
@@ -94,7 +98,7 @@ Summit height in the data against the real height (`probe.py`). Terrain Tiles is
 |---|---|
 | Mont Blanc −16, Grossglockner −5, Rainier +1, Grand Teton −2, Half Dome +2, Denali −23, Aoraki/Cook +14, Elbrus −10, Ushba −59, Fuji −16, Kilimanjaro −8, Aconcagua −15, K2 −36, Robson −5, Assiniboine −43, Eiger +73 | Matterhorn −124, Jungfrau −95, Everest −100, Ama Dablam −142, Machapuchare −127, Tre Cime −179, Cerro Torre −251, Fitz Roy −537 |
 
-With `detail.py` the Matterhorn comes out at 4477 m (real 4478) and keeps its true summit shape. Other 1–2 m surveys that could feed it later: USGS 3DEP 1 m lidar (Rainier, Tetons), LINZ in New Zealand (Aoraki/Cook).
+With `detail.py` the Matterhorn comes out at 4477 m (real 4478) and keeps its true summit shape. Fitz Roy and the Torres are 140–550 m short in Terrain Tiles and in Copernicus alike; `sculpt.py` with `peaks/fitzroy.txt` puts them back. Other 1–2 m surveys that could feed it later: USGS 3DEP 1 m lidar (Rainier, Tetons), LINZ in New Zealand (Aoraki/Cook).
 
 Even good data is about 6–7 m per pixel. A viewpoint works best when its nearest ground is a few hundred metres away, or when the foreground is water or forest. Bare ground a few metres from the camera looks blurred.
 
