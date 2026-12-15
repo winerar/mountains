@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every string is lowercase. values-es/strings.xml has the same keys. -->
+<resources>
+	<string name="app_name" translatable="false">mountains</string>
+
+	<string name="wallpaper_name">mountains</string>
+	<string name="wallpaper_description">the matterhorn, drawn close to a photograph from open survey data. the lock screen is in focus on the peak; unlocking steps in, and the home screens turn the view.</string>
+
+	<string name="preview_description">the frame the wallpaper shows now.</string>
+
+	<string name="place_title">place</string>
+	<string name="place_zermatt">zermatt</string>
+	<string name="place_riffelsee">riffelsee</string>
+
+	<string name="time_title">light</string>
+	<string name="time_auto">clock</string>
+	<string name="time_day">day</string>
+	<string name="time_sunrise">sunrise</string>
+	<string name="time_night">night</string>
+
+	<string name="dof_title">depth of field</string>
+	<string name="breathing_title">camera breathes</string>
+	<string name="pages_title">pages turn it</string>
+	<string name="on">on</string>
+	<string name="off">off</string>
+
+	<string name="set_live">set as wallpaper →</string>
+	<string name="lock_note">if hyperos gives the lock screen no live wallpaper, put the still frame there.</string>
+	<string name="set_still">still frame on the lock screen →</string>
+	<string name="still_done">done. lock the phone to see it.</string>
+	<string name="still_failed">android did not allow it.</string>
+
+	<string name="version">version %1$s</string>
+</resources>

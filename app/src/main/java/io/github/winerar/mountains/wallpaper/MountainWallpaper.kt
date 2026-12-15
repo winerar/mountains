@@ -1,0 +1,119 @@
+package io.github.winerar.mountains.wallpaper
+
+import android.app.KeyguardManager
+import android.app.WallpaperColors
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.BitmapFactory
+import android.os.PowerManager
+import android.os.SystemClock
+import android.service.wallpaper.WallpaperService
+import android.view.SurfaceHolder
+import androidx.core.content.ContextCompat
+import io.github.winerar.mountains.Prefs
+import io.github.winerar.mountains.motion.Motion
+import io.github.winerar.mountains.motion.Stage
+
+/**
+ * The mountains as a live wallpaper. Three stages, as the phone goes: the screen off (a dim
+ * silhouette from further back), the lock screen (the peak in focus, the near ground soft)
+ * and the home screens (a step in, all sharp, turning with the pages). Between them the
+ * camera moves smoothly. It draws only while seen and while the camera moves.
+ */
+class MountainWallpaper : WallpaperService() {
+	override fun onCreateEngine(): Engine = MountainEngine()
+
+	private inner class MountainEngine : Engine() {
+		private val prefs = Prefs(this@MountainWallpaper)
+		private val painter = Painter(assets, Motion(prefs.look()))
+		private val keyguard = getSystemService(KeyguardManager::class.java)
+		private val power = getSystemService(PowerManager::class.java)
+		private var unlisten: () -> Unit = {}
+
+		/** The screen going on and off, and the phone unlocking. */
+		private val screen = object : BroadcastReceiver() {
+			override fun onReceive(context: Context, intent: Intent) {
+				val now = SystemClock.uptimeMillis()
+				when (intent.action) {
+					// off is a cut: nobody sees it, and the next screen-on starts from there
+					Intent.ACTION_SCREEN_OFF -> painter.act { it.go(Stage.Off, now, jump = true) }
+					Intent.ACTION_SCREEN_ON -> painter.act { it.go(if (keyguard.isKeyguardLocked) Stage.Lock else Stage.Home, now) }
+					Intent.ACTION_USER_PRESENT -> painter.act { it.go(Stage.Home, now) }
+				}
+			}
+		}
+
+		override fun onCreate(surfaceHolder: SurfaceHolder) {
+			super.onCreate(surfaceHolder)
+			val filter = IntentFilter().apply {
+				addAction(Intent.ACTION_SCREEN_OFF)
+				addAction(Intent.ACTION_SCREEN_ON)
+				addAction(Intent.ACTION_USER_PRESENT)
+			}
+			ContextCompat.registerReceiver(this@MountainWallpaper, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+			unlisten = prefs.listen {
+				val look = prefs.look()
+				painter.act { it.look = look }
+				painter.scene(prefs.place, prefs.timeNow())
+				notifyColorsChanged()
+			}
+			// where the phone is now: the picker's preview and a fresh start are on the home screen
+			val stage = when {
+				isPreview || !keyguard.isKeyguardLocked -> Stage.Home
+				power.isInteractive -> Stage.Lock
+				else -> Stage.Off
+			}
+			val now = SystemClock.uptimeMillis()
+			painter.act { it.go(stage, now, jump = true) }
+			painter.scene(prefs.place, prefs.timeNow())
+		}
+
+		override fun onDestroy() {
+			unlisten()
+			unregisterReceiver(screen)
+			painter.release()
+			super.onDestroy()
+		}
+
+		override fun onSurfaceCreated(holder: SurfaceHolder) {
+			super.onSurfaceCreated(holder)
+			painter.attach(holder.surface)
+		}
+
+		override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+			super.onSurfaceChanged(holder, format, width, height)
+			painter.resize(width, height)
+		}
+
+		override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+			painter.detach()
+			super.onSurfaceDestroyed(holder)
+		}
+
+		override fun onVisibilityChanged(visible: Boolean) {
+			if (visible) {
+				// the hour may have turned while hidden; and an unlock may have come unheard
+				painter.scene(prefs.place, prefs.timeNow())
+				if (!isPreview && !keyguard.isKeyguardLocked) {
+					val now = SystemClock.uptimeMillis()
+					painter.act { if (it.target != Stage.Home) it.go(Stage.Home, now) }
+				}
+			}
+			painter.show(visible)
+		}
+
+		override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) =
+			painter.act { it.scroll(xOffset) }
+
+		/** The frame's own colours, so the system's theme and text fit the wallpaper. */
+		override fun onComputeColors(): WallpaperColors? = runCatching {
+			val place = prefs.place
+			assets.open(place.colorAsset(prefs.timeNow())).use {
+				val small = BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 })
+				small?.let { b -> WallpaperColors.fromBitmap(b).also { b.recycle() } }
+			}
+		}.getOrNull()
+	}
+}

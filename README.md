@@ -1,6 +1,20 @@
 # mountains
 
-A live wallpaper of real mountains, drawn close to a photograph. For now this repository holds the tools: they fetch open data for a real place, render it with a WebGL2 shader in headless Chromium, and grade the frames. Use them to try ideas, match views to photos, and bake frames for the wallpaper.
+A live wallpaper of real mountains, drawn close to a photograph: an Android app (`app/`) and the tools that bake its frames. The tools fetch open data for a real place, render it with a WebGL2 shader in headless Chromium, and grade the frames; the app shows the baked frames with a small parallax shader.
+
+## The app
+
+A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise and at night, following the clock. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. It draws only while seen and while the camera moves (60 frames a second for a move, 20 for the slow breathing at rest).
+
+```sh
+scripts/setup-sdk.sh        # once per machine: Android SDK 36 into /opt/android-sdk
+scripts/build.sh [debug]    # build the APK and print its path and size
+scripts/check.sh            # strings, lint, tests, release build: run before every commit
+```
+
+CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share, all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 

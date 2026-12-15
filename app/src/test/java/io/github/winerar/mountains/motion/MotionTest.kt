@@ -1,0 +1,68 @@
+package io.github.winerar.mountains.motion
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MotionTest {
+	private val still = Look(step = 15f, side = 8f, depthOfField = true, breathing = false, pages = true)
+
+	@Test
+	fun easeStartsAndStopsSoftly() {
+		assertEquals(0f, ease(0f), 1e-6f)
+		assertEquals(0.5f, ease(0.5f), 1e-6f)
+		assertEquals(1f, ease(1f), 1e-6f)
+		// slow at both ends: the first and last tenth move less than a tenth
+		assertTrue(ease(0.1f) < 0.01f)
+		assertTrue(1f - ease(0.9f) < 0.01f)
+	}
+
+	@Test
+	fun unlockStepsInAndSharpens() {
+		val m = Motion(still)
+		m.go(Stage.Lock, 0, jump = true)
+		val lock = m.at(0)
+		assertEquals(0f, lock.tz, 1e-4f)
+		assertTrue(lock.aperture > 0f)
+		m.go(Stage.Home, 1000)
+		assertTrue(m.moving(1000 + (STAGE_MS / 2).toLong()))
+		val home = m.at(1000 + STAGE_MS.toLong())
+		assertFalse(m.moving(1000 + STAGE_MS.toLong()))
+		assertEquals(15f, home.tz, 1e-4f)
+		assertEquals(0f, home.aperture, 1e-4f)
+	}
+
+	@Test
+	fun screenOffIsDimAndFurtherBack() {
+		val m = Motion(still)
+		m.go(Stage.Off, 0, jump = true)
+		val off = m.at(0)
+		assertEquals(0f, off.awake, 1e-6f)
+		assertTrue(off.tz < 0f)
+	}
+
+	@Test
+	fun reversingHalfWayStartsFromWhereTheCameraIs() {
+		val m = Motion(still)
+		m.go(Stage.Lock, 0, jump = true)
+		m.go(Stage.Home, 0)
+		val half = STAGE_MS.toLong() / 2
+		val mid = m.stageAt(half)
+		m.go(Stage.Lock, half)
+		assertEquals(mid, m.stageAt(half), 1e-5f)
+	}
+
+	@Test
+	fun pagesTurnOnlyAtHome() {
+		val m = Motion(still)
+		m.go(Stage.Lock, 0, jump = true)
+		m.scroll(1f)
+		assertEquals(0f, m.at(0).tx, 1e-6f)
+		m.go(Stage.Home, 0, jump = true)
+		assertEquals(8f, m.at(0).tx, 1e-4f)
+		m.look = still.copy(pages = false)
+		m.scroll(1f)
+		assertEquals(0f, m.at(0).tx, 1e-6f)
+	}
+}

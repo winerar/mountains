@@ -1,0 +1,15 @@
+# Weekly pull requests for Gradle dependencies and GitHub Actions. Compose, AGP, activity
+# and core move together (see gradle/libs.versions.toml), so they come as one group.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      androidx:
+        patterns: ["androidx.*", "com.android.*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

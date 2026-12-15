@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="wallpaper_name">mountains</string>
+	<string name="wallpaper_description">el cervino, dibujado casi como una foto a partir de datos abiertos. la pantalla de bloqueo enfoca la cima; al desbloquear la cámara avanza, y las pantallas de inicio giran la vista.</string>
+
+	<string name="preview_description">la imagen que muestra el fondo ahora.</string>
+
+	<string name="place_title">lugar</string>
+	<string name="place_zermatt">zermatt</string>
+	<string name="place_riffelsee">riffelsee</string>
+
+	<string name="time_title">luz</string>
+	<string name="time_auto">reloj</string>
+	<string name="time_day">día</string>
+	<string name="time_sunrise">amanecer</string>
+	<string name="time_night">noche</string>
+
+	<string name="dof_title">profundidad de campo</string>
+	<string name="breathing_title">la cámara respira</string>
+	<string name="pages_title">las páginas la giran</string>
+	<string name="on">sí</string>
+	<string name="off">no</string>
+
+	<string name="set_live">poner como fondo →</string>
+	<string name="lock_note">si hyperos no permite un fondo animado en la pantalla de bloqueo, pon allí la imagen quieta.</string>
+	<string name="set_still">imagen quieta en la pantalla de bloqueo →</string>
+	<string name="still_done">listo. bloquea el teléfono para verlo.</string>
+	<string name="still_failed">android no lo permitió.</string>
+
+	<string name="version">versión %1$s</string>
+</resources>

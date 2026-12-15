@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<!-- the still frame on the lock screen; a normal permission, granted at install -->
+	<uses-permission android:name="android.permission.SET_WALLPAPER" />
+
+	<application
+		android:icon="@mipmap/ic_launcher"
+		android:label="@string/app_name"
+		android:localeConfig="@xml/locales_config"
+		android:supportsRtl="false"
+		android:theme="@style/Theme.Mountains">
+
+		<!-- The settings screen: in the app list, and behind the wallpaper picker's settings button. -->
+		<activity
+			android:name=".settings.SettingsActivity"
+			android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+
+		<!-- The mountains: a live wallpaper that draws only while seen and moving. -->
+		<service
+			android:name=".wallpaper.MountainWallpaper"
+			android:directBootAware="false"
+			android:exported="true"
+			android:label="@string/wallpaper_name"
+			android:permission="android.permission.BIND_WALLPAPER">
+			<intent-filter>
+				<action android:name="android.service.wallpaper.WallpaperService" />
+			</intent-filter>
+			<meta-data
+				android:name="android.service.wallpaper"
+				android:resource="@xml/wallpaper" />
+		</service>
+	</application>
+</manifest>

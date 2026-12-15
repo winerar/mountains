@@ -811,6 +811,12 @@ void main() {
   float t = march(eye, rd, 90000., pos);
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
+    // still water is a mirror: what shows in it is as far as the reflected ray goes
+    if (t > 0. && detLake(pos.xz).y > 0.5) {
+      vec3 rr = reflect(rd, vec3(0, 1, 0)); vec3 rp;
+      float tr = march(pos + vec3(0, 0.3, 0), rr, 30000., rp);
+      t = tr < 0. ? -1. : t + tr;
+    }
     float v = t < 0. ? 0. : 10. / max(t, 10.);
     float q16 = floor(v * 65535. + 0.5);
     outColor = vec4(floor(q16 / 256.) / 255., mod(q16, 256.) / 255., 0., 1.);
