@@ -16,6 +16,7 @@ main{max-width:980px;margin:0 auto;display:grid;grid-template-columns:minmax(0,3
 canvas{width:100%;height:100%;display:block}
 .lock,.home{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;color:#fff;text-shadow:0 1px 12px #0008;transition:opacity .45s}
 .lock{padding-top:18%}
+.lock.off{opacity:.55}.lock.off span,.lock.off i{visibility:hidden}.lock.off b{font-size:clamp(40px,14vw,54px)}
 .lock b{font-weight:300;font-size:clamp(56px,20vw,76px);line-height:1}
 .lock span{font-size:15px;opacity:.9}
 .lock i{margin-top:auto;margin-bottom:10%;font-style:normal;font-size:13px;opacity:.85}
@@ -44,9 +45,10 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
   </div></div>
   <section>
     <h1>Церматт, движения камеры</h1>
-    <p>На экране блокировки — один ракурс, фокус на вершине, передний план мягко размыт. При разблокировке камера плавно делает шаг вперёд и чуть вниз, и резкость расходится на всю сцену. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
+    <p>Три состояния, как у «супер-обоев»: выключенный экран — тёмный силуэт издалека, экран блокировки — фокус на вершине, передний план мягко размыт. При разблокировке камера плавно делает шаг вперёд и чуть вниз, и резкость расходится на всю сцену. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
     <div class="ctl">
       <button class="main" id="lockBtn">Разблокировать</button>
+      <button id="powerBtn">Выключить экран</button>
       <button id="prev" aria-label="Предыдущий стол">←</button>
       <button id="next" aria-label="Следующий стол">→</button>
     </div>
@@ -57,6 +59,8 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
       <label for="kAp">Размытие фона<input id="kAp" type="range" min="0" max="160" step="5" value="90"><output id="oAp"></output></label>
       <label for="kVig">Виньетка<input id="kVig" type="range" min="0" max="0.6" step="0.05" value="0.25"><output id="oVig"></output></label>
+      <label for="kBl">Ореол<input id="kBl" type="range" min="0" max="1" step="0.05" value="0.35"><output id="oBl"></output></label>
+      <label for="kBr">Дыхание камеры<input id="kBr" type="range" min="0" max="1" step="0.05" value="0.5"><output id="oBr"></output></label>
       <label for="kGr">Зерно<input id="kGr" type="range" min="0" max="0.08" step="0.005" value="0.025"><output id="oGr"></output></label>
     </div>
     <small>На рабочем столе нажмите на любую точку кадра — фокус переедет туда. Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадр запечён один раз вместе с картой глубины; на телефоне остаётся только этот лёгкий шейдер.</small>
@@ -77,7 +81,7 @@ const fs = `#version 300 es
 precision highp float;
 in vec2 sp; out vec4 o;
 uniform sampler2D col, dep;
-uniform vec2 src, view; uniform float f, yaw, zoom, aperture, focus, vign, grain, seed; uniform vec3 T;
+uniform vec2 src, view; uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom; uniform vec3 T;
 float disp(vec2 px){ vec2 rg = texture(dep, (px + src * .5) / src).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
 vec3 colAt(vec2 px){ return texture(col, clamp((px + src * .5) / src, vec2(.5) / src, 1. - vec2(.5) / src)).rgb; }
 float hash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -103,6 +107,19 @@ void main(){
     }
     c = acc / wsum;
   }
+  // a soft glow around the brightest light: sun on snow, lit windows at night
+  if (bloom > 0.) {
+    vec3 bl = vec3(0);
+    for (int i = 0; i < 16; i++) {
+      float a = float(i) * 2.39996, r = 4. + 22. * sqrt(float(i) / 16.);
+      vec3 s = colAt(p + vec2(cos(a), sin(a)) * r);
+      bl += max(s - .82, 0.) * (1. - r / 30.);
+    }
+    c += bloom * bl / 16. * 6. * vec3(1., .86, .72);
+  }
+  // screen off: a dim, cold silhouette, as the always-on display would show it
+  float l = dot(c, vec3(.2126, .7152, .0722));
+  c = mix(pow(l, 1.4) * vec3(.5, .6, .8) * .22, c, awake);
   // vignette and a fine film grain
   vec2 n = sp * vec2(view.x / view.y, 1.);
   c *= 1. - vign * smoothstep(.4, 1.5, dot(n, n));
@@ -124,29 +141,35 @@ function tex(unit, img, filter){
 const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = s; });
 
 // state: unlocked 0..1 (eased), page offset in pages
-let unlocked = 0, unlockTo = 0, page = 2, pageTo = 2, drag = null;
+// stage: 0 screen off, 1 lock screen, 2 home screen
+let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null;
 // the lock move runs on a clock: a smooth start and a smooth stop, reversible mid-way
-let tw = { from: 0, to: 0, t0: 0 };
+let tw = { from: 1, to: 1, t0: 0 };
 const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 // focus, in disparity: the peak on the lock screen; a tap on the home screen moves it there
 const PEAK = 10 / 11500; let focusTo = PEAK, focusNow = PEAK, depthPx = null;
 const knob = id => +$(id).value;
 function setOut(){ $("oStep").textContent = knob("kStep") + " м"; $("oSide").textContent = knob("kSide") + " м"; $("oYaw").textContent = knob("kYaw") + "°";
-  $("oDur").textContent = knob("kDur") + " с"; $("oAp").textContent = knob("kAp"); $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000); }
-for (const id of ["kStep","kSide","kYaw","kDur","kAp","kVig","kGr"]) $(id).addEventListener("input", setOut);
+  $("oDur").textContent = knob("kDur") + " с"; $("oAp").textContent = knob("kAp"); $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000);
+  $("oBl").textContent = Math.round(knob("kBl") * 100) + "%"; $("oBr").textContent = Math.round(knob("kBr") * 100) + "%"; }
+for (const id of ["kStep","kSide","kYaw","kDur","kAp","kVig","kGr","kBl","kBr"]) $(id).addEventListener("input", setOut);
 setOut();
 $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
 
-function setLock(open){
-  unlockTo = open ? 1 : 0;
+function setStage(n){
+  unlockTo = n;
   tw = { from: unlocked, to: unlockTo, t0: performance.now() };
   focusTo = PEAK;
-  $("lockBtn").textContent = open ? "Заблокировать" : "Разблокировать";
-  $("lock").hidden = open; $("home").hidden = !open;
-  if (!open) pageTo = 2;
+  $("lockBtn").textContent = n === 2 ? "Заблокировать" : "Разблокировать";
+  $("powerBtn").textContent = n === 0 ? "Включить экран" : "Выключить экран";
+  $("lock").hidden = n === 2; $("home").hidden = n !== 2;
+  $("lock").classList.toggle("off", n === 0);
+  if (n < 2) pageTo = 2;
 }
-$("lockBtn").onclick = () => setLock(unlockTo < .5);
-const go = d => { if (unlockTo < .5) setLock(true); pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo) + d)); };
+const setLock = open => setStage(open ? 2 : 1);
+$("lockBtn").onclick = () => setStage(unlockTo === 2 ? 1 : 2);
+$("powerBtn").onclick = () => setStage(unlockTo === 0 ? 1 : 0);
+const go = d => { if (unlockTo < 2) setStage(2); pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo) + d)); };
 $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
 addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
 
@@ -161,11 +184,11 @@ function focusAt(cx, cy){
 scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, cx: e.clientX, cy: e.clientY, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
 scr.addEventListener("pointermove", e => {
   if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 6) drag.moved = true;
-  if (unlockTo > .5 && drag.moved) { pageTo = page = Math.max(-.3, Math.min(PAGES - .7, drag.p - dx / scr.clientWidth)); }
+  if (unlockTo === 2 && drag.moved) { pageTo = page = Math.max(-.3, Math.min(PAGES - .7, drag.p - dx / scr.clientWidth)); }
 });
 scr.addEventListener("pointerup", () => {
   if (!drag) return;
-  if (!drag.moved) { if (unlockTo < .5) setLock(true); else focusAt(drag.cx, drag.cy); }
+  if (!drag.moved) { if (unlockTo < 2) setStage(unlockTo + 1); else focusAt(drag.cx, drag.cy); }
   else pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo)));
   drag = null;
 });
@@ -197,10 +220,14 @@ Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
     gl.viewport(0, 0, cv.width, cv.height);
     // the screen shows the frame's full height; its width is the phone's share of it
     gl.uniform2f(U("view"), SRC_H * w / h, SRC_H);
-    const e = unlocked;
+    const eL = Math.min(1, unlocked), e = Math.max(0, unlocked - 1);
     const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);   // -1 .. 1 across the pages
-    gl.uniform3f(U("T"), o * knob("kSide") * e, -1.2 * e, knob("kStep") * e);
-    gl.uniform1f(U("yaw"), o * knob("kYaw") * e);
+    // at rest the camera breathes: slow, tiny, out of step on each axis
+    const ts = now / 1000, br = reduce ? 0 : knob("kBr") * eL;
+    gl.uniform3f(U("T"), o * knob("kSide") * e + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
+      knob("kStep") * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
+    gl.uniform1f(U("yaw"), o * knob("kYaw") * e + Math.sin(ts * .29) * .08 * br);
+    gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
     gl.uniform1f(U("zoom"), 1.04);
     // the lock screen is shot wide open on the peak; unlocking stops the lens down, so the whole scene sharpens
     gl.uniform1f(U("aperture"), knob("kAp") * (1 - .7 * e)); gl.uniform1f(U("focus"), focusNow);
