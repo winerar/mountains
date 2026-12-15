@@ -1,13 +1,17 @@
-"""Give back the peaks the data cut off: steep spires, faceted like rock towers, at their true heights.
+"""Give back the towers the data cut off: granite spires with flat faces, at their true heights.
 Radar and satellite stereo lose thin towers (Fitz Roy is 540 m short in every open model).
 Usage: python3 -I sculpt.py DATA NAME PEAKS
-PEAKS is a text file, one peak per line: name|lat|lon|height[|slope[|faces[|turn[|cap]]]]
-  slope: how steep the walls are near the top (rise per metre, default 2.6, about 69 degrees)
-  faces: how many flat faces the tower has (default 4); turn: their rotation in degrees
-  cap: radius in metres of the summit block, so the top is a tower, not a needle (default 0)
+PEAKS is a text file, one tower per line:
+  name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime
+  top, foot: the summit and the height where the tower's walls meet the snow or scree below, in metres
+  half-width, half-length: the tower's plan at its foot, in metres; azimuth turns the long side (degrees)
+  tip: how far below the summit the walls start to close into a point (whole tower: top - foot)
+  rime: 1 if the summit carries an ice mushroom, as on Cerro Torre
+Shape it from photos: the walls between foot and top - tip are almost vertical; above, the faces
+lean in to the summit. Each tower snaps to the highest point of the data within 250 m.
+Writes NAME.png and NAME-rock.png (red: bare granite of the towers, green: summit ice) for the renderer.
 The data is first softened with a 1-2-1 filter: radar models carry scan-line stripes and seams
 that the renderer's sharpening would otherwise turn into terraces.
-Each peak snaps to the highest point of the data within 250 m, then the tower is raised there.
 The first run keeps the data as NAME-raw.png; later runs start again from it."""
 import json, math, os, sys, shutil
 import numpy as np
@@ -24,50 +28,58 @@ n = 2 ** m['z'] * 256; mpp = m['m']
 def px(la, lo):
     s = math.sin(math.radians(la))
     return (lo + 180) / 360 * n - m['ox'], (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * n - m['oy']
-def hash1(*v):
-    return (math.sin(sum(x * k for x, k in zip(v, (12.9898, 78.233, 37.719)))) * 43758.5453) % 1
-def noise(x, y, s):
-    # smooth value noise for ragged walls
+def noise(x, y, s, seed=0.):
+    # smooth value noise
     xi, yi = np.floor(x / s), np.floor(y / s); fx, fy = x / s - xi, y / s - yi
-    def r(i, j): return np.modf(np.sin((xi + i) * 127.1 + (yi + j) * 311.7) * 43758.5453)[0] % 1
+    def r(i, j): return np.modf(np.abs(np.sin((xi + i) * 127.1 + (yi + j) * 311.7 + seed * 74.7) * 43758.5453))[0]
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
     return (r(0, 0) * (1 - fx) + r(1, 0) * fx) * (1 - fy) + (r(0, 1) * (1 - fx) + r(1, 1) * fx) * fy
 out = h.copy()
+rock = np.zeros(h.shape + (2,))
 for line in open(peaks):
     line = line.strip()
     if not line or line.startswith('#'): continue
-    f = line.split('|'); nm = f[0]; la, lo, top = float(f[1]), float(f[2]), float(f[3])
-    slope = float(f[4]) if len(f) > 4 and f[4] else 2.6
-    faces = int(f[5]) if len(f) > 5 and f[5] else 4
-    turn = math.radians(float(f[6])) if len(f) > 6 and f[6] else hash1(la, lo) * math.pi
-    cap = float(f[7]) if len(f) > 7 and f[7] else 0.
+    f = line.split('|'); nm = f[0]
+    la, lo, top, foot, W, L, az, tip = (float(v) for v in f[1:9])
+    rime = len(f) > 9 and f[9].strip() == '1'
     cx, cy = px(la, lo); r = int(250 / mpp)
     x0, y0 = int(cx) - r, int(cy) - r
     win = h[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
     iy, ix = np.unravel_index(np.argmax(win), win.shape); cx, cy = x0 + ix, y0 + iy
     found = win[iy, ix]
-    if top <= found: print(f'{nm:14} data {found:6.0f} already at {top:.0f}'); continue
-    # the tower's reach: where its walls come down to the data
-    R = int(((top - found) / slope * 3 + cap) / mpp) + 8
+    # reach out until the walls have come down below the valleys around
+    low = float(np.percentile(h[max(cy - 400, 0):cy + 400, max(cx - 400, 0):cx + 400], 5))
+    R = int(max(W, L) * (1 + max(foot - low, 0) / (3 * min(W, L))) / mpp) + 8
     ys, xs = np.mgrid[cy - R:cy + R + 1, cx - R:cx + R + 1]
     ys = np.clip(ys, 0, m['h'] - 1); xs = np.clip(xs, 0, m['w'] - 1)
-    dx, dy = (xs - cx) * mpp, (ys - cy) * mpp
-    # plan: a polygon, so the walls are flat faces with sharp arêtes between them
-    dist = np.zeros_like(dx)
-    for k in range(faces):
-        t = turn + 2 * math.pi * k / faces
-        dist = np.maximum(dist, dx * math.cos(t) + dy * math.sin(t))
-    dist /= math.cos(math.pi / faces)
-    dist = 0.6 * dist + 0.4 * np.hypot(dx, dy)          # arêtes, but not a pyramid
-    dist += (noise(dx, dy, 40) - .5) * 25 + (noise(dx, dy, 13) - .5) * 8
-    # a summit block: its top barely falls, then the walls start
-    dist = np.where(dist < cap, dist * 0.15, dist - cap * 0.85)
-    dist = np.maximum(dist, 0)
-    # profile: a pointed summit, near-vertical walls, then the slope eases towards the base
-    drop = slope * dist * (1 - 0.35 * np.minimum(dist / max((top - found) / slope * 2, 1), 1))
-    tower = top - drop
-    out[ys, xs] = np.maximum(out[ys, xs], tower)
-    print(f'{nm:14} data {found:6.0f} -> {top:.0f}  at {cx},{cy}  reach {R * mpp:.0f} m', flush=True)
+    dx, dy = (xs - cx) * mpp, -(ys - cy) * mpp                 # east, north
+    t = math.radians(az)
+    u = dx * math.cos(t) - dy * math.sin(t); v = dx * math.sin(t) + dy * math.cos(t)
+    # plan: a superellipse, so the faces are flat with sharp arêtes; vertical flutes are the cracks
+    ang = np.arctan2(v, u)
+    q = ((np.abs(u) / W) ** 5 + (np.abs(v) / L) ** 5) ** 0.2
+    # flutes only on the walls, where q is near 1; out on the skirt they would make radial streaks
+    flutes = 0.05 * (noise(ang * 30 + 100, 0 * ang, 1., len(nm)) - .5) + 0.03 * (noise(ang * 90 + 100, 0 * ang, 1., len(nm) + 1) - .5)
+    q = q * (1 + flutes * np.clip(1.3 - q, 0, 1)) + (noise(dx, dy, 60, len(nm)) - .5) * 0.06
+    # height of the tower over each point: steep walls, then the faces close into the summit
+    body = top - tip
+    s_body = 0.82                                               # how much the plan shrinks up the walls
+    z = np.where(q <= s_body,
+                 top - tip * q / s_body,
+                 foot + (1 - q) / (1 - s_body) * (body - foot))
+    # below its foot the walls carry on down until they meet the data's own slopes
+    z = np.where(q > 1, foot - (q - 1) * W * 3, z)
+    z -= (noise(dx, dy, 9, len(nm) + 2) - .5) * 4 * (q < 1)    # blocks and flakes on the faces
+    new = np.maximum(out[ys, xs], z)
+    wall = (z > out[ys, xs] + 2) & (q < 1.02)
+    out[ys, xs] = new
+    rock[ys, xs, 0] = np.maximum(rock[ys, xs, 0], wall.astype(float))
+    if rime: rock[ys, xs, 1] = np.maximum(rock[ys, xs, 1], np.clip((z - (top - 45)) / 20, 0, 1) * (q < 0.5))
+    print(f'{nm:14} data {found:6.0f} -> {top:.0f}  at {cx},{cy}  walls {foot:.0f}-{top:.0f} m', flush=True)
 v = out + 32768
 r = np.floor(v / 256); g = np.floor(v - r * 256); b = np.floor((v - r * 256 - g) * 256)
 Image.fromarray(np.stack([r, g, b], -1).clip(0, 255).astype(np.uint8)).save(png)
+# soften the mask by a texel so the granite fades into snow and scree
+for ax in (0, 1):
+    rock = 0.5 * rock + 0.25 * (np.roll(rock, 1, ax) + np.roll(rock, -1, ax))
+Image.fromarray(np.dstack([rock[..., 0], rock[..., 1], np.zeros(h.shape)]).__mul__(255).round().clip(0, 255).astype(np.uint8)).save(os.path.join(d, name + '-rock.png'))

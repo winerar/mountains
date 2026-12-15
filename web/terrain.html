@@ -75,7 +75,8 @@ void main() {
 </script>
 
 <script id="fs" type="x-shader/x-fragment">
-uniform sampler2D dem, cover, color, skyLut, det, detW;
+uniform sampler2D dem, cover, color, skyLut, det, detW, rockTex;
+uniform bool hasRock;   // towers rebuilt by sculpt.py: red bare granite, green summit ice
 uniform bool hasDet;
 uniform vec2 detOrigin, detSize;   // metres, texels
 uniform float detMpp;
@@ -616,6 +617,21 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   }
   // thin cover lets rock show through at the edges
   snow *= smoothstep(0.15, 0.45, snow + (grain - .5) * 0.5);
+  // granite the towers were rebuilt with: warm pale stone, dark water streaks down the cracks, no snow on the walls
+  if (hasRock) {
+    vec2 rg = texture(rockTex, pos.xz / (mpp * demSize)).rg;
+    if (rg.x + rg.y > 0.) {
+      vec2 dnr = normalize(n.xz + vec2(1e-5, 0)); float ur = dot(pos.xz, vec2(-dnr.y, dnr.x));
+      float crack = smoothstep(0.62, 0.9, noise(vec2(ur / 1.6, pos.y / 70.)));
+      float tone = fbm(vec2(ur / 25., pos.y / 120.));
+      vec3 granite = mix(vec3(0.30, 0.25, 0.20), vec3(0.40, 0.35, 0.29), tone) * (1. - 0.45 * crack) * (0.85 + 0.3 * grain);
+      granite = mix(granite, vec3(0.2, 0.19, 0.18), smoothstep(0.6, 0.85, fbm(pos.xz / 30. + 3.)) * 0.4);   // lichen-dark patches
+      float wallR = rg.x * smoothstep(0.8, 0.55, n.y);
+      alb = mix(alb, granite, rg.x);
+      snow *= 1. - wallR;
+      snow = max(snow, rg.y * smoothstep(0.2, 0.5, n.y + 0.3 * noise(pos.xz / 3.)));   // rime clings even to steep ice
+    }
+  }
   alb = mix(alb, snowC, snow);
   // cracks and hollows hold shadow, crests catch light
   float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
@@ -802,6 +818,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const demImg = await image(DATA + name + ".png"), coverImg = await image(DATA + name + "-cover.png"), colorImg = q.get("nocolor") ? null : await image(DATA + name + "-color.png");
   const detMeta = await fetch(DATA + name + "-detail.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const detImg = detMeta ? await image(DATA + name + "-detail.png") : null, detWImg = detMeta ? await image(DATA + name + "-detail-w.png") : null;
+  const rockImg = await image(DATA + name + "-rock.png");
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
     return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
   const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
@@ -852,8 +869,9 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(2, colorImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(4, detImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(5, detWImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   const u = use(program("fs"));
-  gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
+  gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockTex"), 6); gl.uniform1i(u("hasRock"), rockImg ? 1 : 0); gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
   if (detMeta) { gl.uniform2f(u("detOrigin"), detMeta.x0 * meta.m, detMeta.y0 * meta.m); gl.uniform2f(u("detSize"), detMeta.w, detMeta.h); gl.uniform1f(u("detMpp"), meta.m / detMeta.step); }
   else { gl.uniform2f(u("detSize"), 1, 1); gl.uniform1f(u("detMpp"), 1); }
   gl.uniform1i(u("dem"), 0); gl.uniform1i(u("cover"), 1); gl.uniform1i(u("color"), 2); gl.uniform1i(u("skyLut"), 3);

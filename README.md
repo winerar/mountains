@@ -1,8 +1,8 @@
-# terrain tools
+# mountains
 
-Tools for the mountains wallpaper. They fetch open data for a real place, render it with a WebGL2 shader in headless Chromium, and grade the frames. Use them to try ideas, choose places and viewpoints, and bake frames.
+A live wallpaper of real mountains, drawn close to a photograph. For now this repository holds the tools: they fetch open data for a real place, render it with a WebGL2 shader in headless Chromium, and grade the frames. Use them to try ideas, match views to photos, and bake frames for the wallpaper.
 
-Nothing here ships in the app. Data and renders go to `data/`, which git ignores.
+The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
 ## Needs
 
@@ -38,7 +38,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `cover.py`: cuts WorldCover onto the same grid at half its size.
 - `color.py`: builds the Sentinel-2 composite on the same grid.
 - `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, `NAME-detail-w.png` (red: a weight that fades out at the edges of the survey; green: still water, found where the survey is flat to the centimetre), and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
-- `sculpt.py`: gives back towers the data cut off, at their true heights, as faceted spires with near-vertical walls. Peaks come from a list like `peaks/fitzroy.txt`; each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It keeps the data as `NAME-raw.png` and starts from it each run.
+- `sculpt.py`: gives back towers the data cut off, at their true heights, shaped from photos: flat granite faces, almost vertical walls from the foot up, then the faces close into the summit; an ice mushroom on top where asked. Towers come from a list like `peaks/fitzroy.txt` (top, foot, plan size and turn, where the faces start to close, rime); each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It also writes `NAME-rock.png` (red: bare granite, green: summit ice), which the renderer paints as warm pale stone with dark streaks down the cracks and keeps free of snow. It keeps the data as `NAME-raw.png` and starts from it each run.
 - `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
