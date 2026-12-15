@@ -1,13 +1,13 @@
 # Fitz Roy massif and the Torres, shaped from photos. Positions are the tops the data does have.
 # name|lat|lon|top|foot|half-width|half-length|azimuth|tip|rime
-# Fitz Roy: a broad triangle of flat faces, ~1100 m of granite above the glacier
-Fitz Roy|-49.2728|-73.0464|3405|2300|470|380|25|820|0
+# Fitz Roy: broad, ~1100 m of granite above the glacier; sheer walls, then a summit pyramid
+Fitz Roy|-49.2728|-73.0464|3405|2300|580|430|25|430|0
 # Poincenot: a slender tower left of Fitz Roy from the east
-Poincenot|-49.2802|-73.0402|3002|2450|170|130|10|260|0
+Poincenot|-49.2802|-73.0402|3002|2400|210|150|10|300|0
 Rafael Juarez|-49.2872|-73.0385|2482|2200|80|70|0|120|0
-Saint-Exupery|-49.2931|-73.0379|2558|2150|170|130|20|200|0
-Mermoz|-49.2663|-73.0408|2732|2350|190|150|30|180|0
-Guillaumet|-49.2610|-73.0335|2579|2300|150|120|30|150|0
+Saint-Exupery|-49.2931|-73.0379|2558|2150|190|140|20|140|0
+Mermoz|-49.2663|-73.0408|2732|2350|200|150|30|90|0
+Guillaumet|-49.2610|-73.0335|2579|2300|160|120|30|80|0
 # Cerro Torre and its neighbours: needles with ice mushrooms on top
 Cerro Torre|-49.2919|-73.0990|3128|2300|190|140|15|380|1
 Torre Egger|-49.2845|-73.0972|2685|2250|120|100|15|220|1
