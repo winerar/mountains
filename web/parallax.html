@@ -44,7 +44,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
   </div></div>
   <section>
     <h1>Церматт, движения камеры</h1>
-    <p>На экране блокировки — один ракурс. При разблокировке камера делает шаг вперёд и чуть вниз. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
+    <p>На экране блокировки — один ракурс, фокус на вершине, передний план мягко размыт. При разблокировке камера плавно делает шаг вперёд и чуть вниз, и резкость расходится на всю сцену. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
     <div class="ctl">
       <button class="main" id="lockBtn">Разблокировать</button>
       <button id="prev" aria-label="Предыдущий стол">←</button>
@@ -54,8 +54,12 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <label for="kStep">Шаг при входе<input id="kStep" type="range" min="0" max="12" step="0.5" value="6"><output id="oStep"></output></label>
       <label for="kSide">Сдвиг при листании<input id="kSide" type="range" min="0" max="6" step="0.25" value="2.5"><output id="oSide"></output></label>
       <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="4" step="0.25" value="2"><output id="oYaw"></output></label>
+      <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
+      <label for="kAp">Размытие фона<input id="kAp" type="range" min="0" max="160" step="5" value="90"><output id="oAp"></output></label>
+      <label for="kVig">Виньетка<input id="kVig" type="range" min="0" max="0.6" step="0.05" value="0.25"><output id="oVig"></output></label>
+      <label for="kGr">Зерно<input id="kGr" type="range" min="0" max="0.08" step="0.005" value="0.025"><output id="oGr"></output></label>
     </div>
-    <small>Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадр запечён один раз вместе с картой глубины; на телефоне остаётся только этот лёгкий шейдер.</small>
+    <small>На рабочем столе нажмите на любую точку кадра — фокус переедет туда. Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадр запечён один раз вместе с картой глубины; на телефоне остаётся только этот лёгкий шейдер.</small>
   </section>
 </main>
 
@@ -73,19 +77,37 @@ const fs = `#version 300 es
 precision highp float;
 in vec2 sp; out vec4 o;
 uniform sampler2D col, dep;
-uniform vec2 src, view; uniform float f, yaw, zoom; uniform vec3 T;
+uniform vec2 src, view; uniform float f, yaw, zoom, aperture, focus, vign, grain, seed; uniform vec3 T;
 float disp(vec2 px){ vec2 rg = texture(dep, (px + src * .5) / src).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
+vec3 colAt(vec2 px){ return texture(col, clamp((px + src * .5) / src, vec2(.5) / src, 1. - vec2(.5) / src)).rgb; }
+float hash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 void main(){
   // this screen pixel, in source pixels from the centre (y up)
-  vec2 q = sp * view * .5 / zoom - vec2(yaw * f * 0.01745, 0.);
-  // find the source pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), solved by a few steps
-  vec2 p = q;
-  for (int i = 0; i < 6; i++) {
-    float v = disp(p);
-    p = q * (1. - min(T.z * v / 10., .7)) + f * T.xy * v / 10.;
+  vec2 q = sp * view * .5 / zoom - vec2(yaw * f * .01745, 0.);
+  // the source pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), solved by a few steps
+  vec2 p = q; float v = 0.;
+  for (int i = 0; i < 6; i++) { v = disp(p); p = q * (1. - min(T.z * v / 10., .7)) + f * T.xy * v / 10.; }
+  // depth of field: the blur circle grows with the distance from the focus, in disparity like a real lens
+  float coc0 = min(aperture * abs(v - focus), 9.);
+  vec3 c = colAt(p);
+  if (aperture > 0.) {
+    vec3 acc = c; float wsum = 1.;
+    const float GA = 2.39996;
+    for (int i = 1; i < 40; i++) {
+      float r = sqrt(float(i) / 40.) * 9.; float a = float(i) * GA;
+      vec2 sp2 = p + vec2(cos(a), sin(a)) * r;
+      float vi = disp(sp2); float ci = min(aperture * abs(vi - focus), 9.);
+      // a tap counts if its own blur reaches here; a sharper one behind us is not smeared over a blurred front
+      float w = smoothstep(r - 1., r, ci) * (vi + .002 < v ? smoothstep(r - 1., r, coc0) : 1.);
+      acc += colAt(sp2) * w; wsum += w;
+    }
+    c = acc / wsum;
   }
-  vec2 uv = (p + src * .5) / src;
-  o = texture(col, clamp(uv, vec2(.5) / src, 1. - vec2(.5) / src));
+  // vignette and a fine film grain
+  vec2 n = sp * vec2(view.x / view.y, 1.);
+  c *= 1. - vign * smoothstep(.4, 1.5, dot(n, n));
+  c += (hash(gl_FragCoord.xy + seed) - .5) * grain;
+  o = vec4(c, 1.);
 }`;
 function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; }
 const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
@@ -103,14 +125,22 @@ const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i
 
 // state: unlocked 0..1 (eased), page offset in pages
 let unlocked = 0, unlockTo = 0, page = 2, pageTo = 2, drag = null;
+// the lock move runs on a clock: a smooth start and a smooth stop, reversible mid-way
+let tw = { from: 0, to: 0, t0: 0 };
+const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+// focus, in disparity: the peak on the lock screen; a tap on the home screen moves it there
+const PEAK = 10 / 11500; let focusTo = PEAK, focusNow = PEAK, depthPx = null;
 const knob = id => +$(id).value;
-function setOut(){ $("oStep").textContent = knob("kStep") + " м"; $("oSide").textContent = knob("kSide") + " м"; $("oYaw").textContent = knob("kYaw") + "°"; }
-for (const id of ["kStep","kSide","kYaw"]) $(id).addEventListener("input", setOut);
+function setOut(){ $("oStep").textContent = knob("kStep") + " м"; $("oSide").textContent = knob("kSide") + " м"; $("oYaw").textContent = knob("kYaw") + "°";
+  $("oDur").textContent = knob("kDur") + " с"; $("oAp").textContent = knob("kAp"); $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000); }
+for (const id of ["kStep","kSide","kYaw","kDur","kAp","kVig","kGr"]) $(id).addEventListener("input", setOut);
 setOut();
 $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
 
 function setLock(open){
   unlockTo = open ? 1 : 0;
+  tw = { from: unlocked, to: unlockTo, t0: performance.now() };
+  focusTo = PEAK;
   $("lockBtn").textContent = open ? "Заблокировать" : "Разблокировать";
   $("lock").hidden = open; $("home").hidden = !open;
   if (!open) pageTo = 2;
@@ -120,14 +150,22 @@ const go = d => { if (unlockTo < .5) setLock(true); pageTo = Math.max(0, Math.mi
 $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
 addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
 
-scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
+function focusAt(cx, cy){
+  if (!depthPx) return;
+  const r = scr.getBoundingClientRect(), x = (cx - r.left) / r.width - .5, y = (cy - r.top) / r.height - .5;
+  // near enough for a tap: the unwarped frame at this point of the screen
+  const vw = SRC_H * r.width / r.height / 1.04, px = Math.round(SRC_W / 2 + x * vw), py = Math.round(SRC_H / 2 + y * SRC_H / 1.04);
+  const i = (Math.max(0, Math.min(SRC_H - 1, py)) * SRC_W + Math.max(0, Math.min(SRC_W - 1, px))) * 4;
+  focusTo = (depthPx[i] * 256 + depthPx[i + 1]) / 65535 || PEAK;
+}
+scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, cx: e.clientX, cy: e.clientY, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
 scr.addEventListener("pointermove", e => {
   if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 6) drag.moved = true;
   if (unlockTo > .5 && drag.moved) { pageTo = page = Math.max(-.3, Math.min(PAGES - .7, drag.p - dx / scr.clientWidth)); }
 });
 scr.addEventListener("pointerup", () => {
   if (!drag) return;
-  if (!drag.moved) { if (unlockTo < .5) setLock(true); }
+  if (!drag.moved) { if (unlockTo < .5) setLock(true); else focusAt(drag.cx, drag.cy); }
   else pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo)));
   drag = null;
 });
@@ -141,6 +179,7 @@ tick(); setInterval(tick, 10000);
 
 Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
   tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
+  { const k = document.createElement("canvas"); k.width = SRC_W; k.height = SRC_H; const x = k.getContext("2d"); x.drawImage(dp, 0, 0); depthPx = x.getImageData(0, 0, SRC_W, SRC_H).data; }
   gl.uniform1i(U("col"), 0); gl.uniform1i(U("dep"), 1);
   gl.uniform2f(U("src"), SRC_W, SRC_H); gl.uniform1f(U("f"), FOCAL);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -148,18 +187,24 @@ Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
   function frame(now){
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const k = reduce ? 1 : 1 - Math.exp(-dt * 6);
-    unlocked += (unlockTo - unlocked) * k;
+    const dur = knob("kDur") * 1000 * Math.abs(tw.to - tw.from);
+    const x = reduce || dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / dur);
+    unlocked = tw.from + (tw.to - tw.from) * ease(x);
+    focusNow += (focusTo - focusNow) * (reduce ? 1 : 1 - Math.exp(-dt * 5));
     if (!drag) page += (pageTo - page) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
     const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     gl.viewport(0, 0, cv.width, cv.height);
     // the screen shows the frame's full height; its width is the phone's share of it
     gl.uniform2f(U("view"), SRC_H * w / h, SRC_H);
-    const e = unlocked * unlocked * (3 - 2 * unlocked);
+    const e = unlocked;
     const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);   // -1 .. 1 across the pages
     gl.uniform3f(U("T"), o * knob("kSide") * e, -1.2 * e, knob("kStep") * e);
     gl.uniform1f(U("yaw"), o * knob("kYaw") * e);
     gl.uniform1f(U("zoom"), 1.04);
+    // the lock screen is shot wide open on the peak; unlocking stops the lens down, so the whole scene sharpens
+    gl.uniform1f(U("aperture"), knob("kAp") * (1 - .7 * e)); gl.uniform1f(U("focus"), focusNow);
+    gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     requestAnimationFrame(frame);
