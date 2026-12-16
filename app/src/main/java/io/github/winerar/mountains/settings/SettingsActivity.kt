@@ -1,5 +1,6 @@
 package io.github.winerar.mountains.settings
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,6 +23,7 @@ import io.github.winerar.mountains.R
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
 import io.github.winerar.mountains.wallpaper.Wallpapers
+import io.github.winerar.mountains.weather.Sync
 import kotlin.concurrent.thread
 
 /** Space in dp. */
@@ -45,6 +48,7 @@ private const val PAGE = 0xFF0B0F16.toInt()
 class SettingsActivity : Activity() {
 	private val prefs by lazy { Prefs(this) }
 	private val wallpapers by lazy { Wallpapers(this) }
+	private val sync by lazy { Sync(this, prefs) }
 	private var shown: Bitmap? = null
 	private var status: TextView? = null
 
@@ -52,9 +56,18 @@ class SettingsActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		window.decorView.setBackgroundColor(PAGE)
 		render()
+		sync.refresh()
+	}
+
+	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+		// here, in the foreground, is where finding the phone works best
+		sync.refresh(force = true)
+		render()
 	}
 
 	override fun onDestroy() {
+		sync.release()
 		shown?.recycle()
 		super.onDestroy()
 	}
@@ -89,15 +102,38 @@ class SettingsActivity : Activity() {
 		val places = PLACES.map { getString(if (it.id == "zermatt") R.string.place_zermatt else R.string.place_riffelsee) }
 		root.addView(choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] })
 
-		val times = listOf(null, Time.Day, Time.Sunrise, Time.Night)
-		val timeNames = listOf(R.string.time_auto, R.string.time_day, R.string.time_sunrise, R.string.time_night).map(::getString)
+		val times = listOf(null, Time.Day, Time.Sunrise, Time.Evening, Time.Night)
+		val timeNames = listOf(if (prefs.sync) R.string.time_sun else R.string.time_auto, R.string.time_day, R.string.time_sunrise, R.string.time_evening, R.string.time_night).map(::getString)
 		root.addView(choice(R.string.time_title, timeNames, times.indexOf(prefs.time)) { prefs.time = times[it] })
 
 		root.addView(toggle(R.string.dof_title, prefs.depthOfField) { prefs.depthOfField = it })
 		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
 		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
 		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })
-		root.addView(toggle(R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
+		val grades = listOf(R.string.grade_natural, R.string.grade_cinema, R.string.grade_film, R.string.grade_vivid, R.string.grade_mono, R.string.grade_faded)
+		root.addView(text(getString(R.string.grade_title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })
+		root.addView(HorizontalScrollView(this).apply {
+			isHorizontalScrollBarEnabled = false
+			addView(options(grades.map(::getString), prefs.grade) { prefs.grade = it })
+		})
+
+		root.addView(toggle(R.string.sync_title, prefs.sync) { on ->
+			prefs.sync = on
+			if (on && !Sync.allowed(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+			else sync.refresh(force = true)
+		})
+		if (prefs.sync) {
+			val here = Sync.allowed(this)
+			root.addView(text(getString(if (here) R.string.sync_here else R.string.sync_zermatt), 13f, MUTE))
+			if (!here) root.addView(link(R.string.sync_ask) {
+				requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+			})
+		} else {
+			// by hand: the weather from the switches; snow brings its own clouds
+			root.addView(toggle(R.string.clouds_title, prefs.clouds) { prefs.clouds = it })
+			root.addView(toggle(R.string.fog_title, prefs.fog) { prefs.fog = it })
+			root.addView(toggle(R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
+		}
 
 		root.addView(link(R.string.set_live) {
 			try {
@@ -125,6 +161,15 @@ class SettingsActivity : Activity() {
 	private fun choice(title: Int, options: List<String>, chosen: Int, pick: (Int) -> Unit): View {
 		val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(TARGET) }
 		row.addView(text(getString(title), 15f, MUTE), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+		words(row, options, chosen, pick)
+		return row
+	}
+
+	/** The words alone, for a row too long to share with its title. */
+	private fun options(options: List<String>, chosen: Int, pick: (Int) -> Unit): View =
+		LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }.also { words(it, options, chosen, pick) }
+
+	private fun words(row: LinearLayout, options: List<String>, chosen: Int, pick: (Int) -> Unit) {
 		options.forEachIndexed { i, name ->
 			row.addView(text(name, 15f, if (i == chosen) INK else MUTE).apply {
 				setPadding(dp(S2), dp(S2), dp(S2), dp(S2))
@@ -134,7 +179,6 @@ class SettingsActivity : Activity() {
 				setOnClickListener { pick(i); render() }
 			}, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 		}
-		return row
 	}
 
 	private fun toggle(title: Int, on: Boolean, set: (Boolean) -> Unit): View =

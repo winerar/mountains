@@ -11,7 +11,7 @@ class PlacesTest {
 		assertEquals(Time.Night, timeAt(3 * 60))
 		assertEquals(Time.Sunrise, timeAt(6 * 60))
 		assertEquals(Time.Day, timeAt(12 * 60))
-		assertEquals(Time.Sunrise, timeAt(19 * 60))
+		assertEquals(Time.Evening, timeAt(19 * 60))
 		assertEquals(Time.Night, timeAt(23 * 60))
 		assertEquals(Time.Night, timeAt(24 * 60 + 3 * 60))
 	}
@@ -20,6 +20,7 @@ class PlacesTest {
 	fun aPlaceWithoutANightShowsItsSunrise() {
 		val p = Place("x", listOf(Time.Day, Time.Sunrise), 0f, 0f, 0f, Mist(0f, 0f, 0f, 0f))
 		assertEquals(Time.Sunrise, p.frame(Time.Night))
+		assertEquals(Time.Sunrise, p.frame(Time.Evening))
 		assertEquals(Time.Day, p.frame(Time.Day))
 	}
 

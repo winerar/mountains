@@ -13,6 +13,7 @@
 	<string name="time_auto">reloj</string>
 	<string name="time_day">día</string>
 	<string name="time_sunrise">amanecer</string>
+	<string name="time_evening">atardecer</string>
 	<string name="time_night">noche</string>
 
 	<string name="dof_title">profundidad de campo</string>
@@ -20,6 +21,20 @@
 	<string name="pages_title">las páginas la giran</string>
 	<string name="life_title">agua, nubes y luces se mueven</string>
 	<string name="snowfall_title">nieva</string>
+	<string name="grade_title">estilo</string>
+	<string name="grade_natural">natural</string>
+	<string name="grade_cinema">cine</string>
+	<string name="grade_film">película</string>
+	<string name="grade_vivid">vivo</string>
+	<string name="grade_mono">b/n</string>
+	<string name="grade_faded">desvaído</string>
+	<string name="clouds_title">nubes</string>
+	<string name="fog_title">niebla</string>
+	<string name="sync_title">sol y tiempo reales</string>
+	<string name="time_sun">sol</string>
+	<string name="sync_here">el sol y el tiempo son los de donde estás, a unos 10 km. solo ese lugar redondeado va a open-meteo para el tiempo.</string>
+	<string name="sync_zermatt">sin tu ubicación, el sol y el tiempo son los de zermatt.</string>
+	<string name="sync_ask">usar mi ubicación →</string>
 	<string name="on">sí</string>
 	<string name="off">no</string>
 

@@ -4,7 +4,7 @@ A live wallpaper of real mountains, drawn close to a photograph: an Android app 
 
 ## The app
 
-A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise and at night, following the clock. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. The scene lives: ripples run over the Riffelsee in gusts, clouds drift, wisps of mist hang in the valley, snow glitters as the camera moves, stars twinkle and windows breathe; snowfall is a setting. It draws only while seen (60 frames a second for a move, 30 while the scene lives, 20 for the breathing alone, none with the screen off).
+A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise, in the evening and at night, following the clock. Morning and evening differ as they do there: the Matterhorn faces the rising sun, and the setting sun goes down behind it. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. The scene lives: ripples run over the Riffelsee in gusts, clouds drift, wisps of mist hang in the valley, snow glitters as the camera moves, stars twinkle and windows breathe. The weather is up to you: clouds, fog and snowfall, snow always under an overcast sky; or real sun and weather, which follow the sun's true height (so dawn, day, evening and night come when they do outside) and the weather now from [Open-Meteo](https://open-meteo.com), where the phone is if you allow the coarse location, else in Zermatt. Only that place, rounded to a tenth of a degree (about 10 km), leaves the phone, and only to Open-Meteo. Six looks colour it all: natural, cinema (teal shadows, warm highlights), film (lifted blacks, cream highlights, coarser grain), vivid, black and white through a red filter (a dark sky), and faded. It draws only while seen (60 frames a second for a move, 30 while the scene lives, 20 for the breathing alone, none with the screen off).
 
 ```sh
 scripts/setup-sdk.sh        # once per machine: Android SDK 36 into /opt/android-sdk
@@ -14,7 +14,7 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -58,6 +58,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
 - `web/terrain.html`: the renderer.
 - `web/grade.html`: the looks.
+- `dusk.py`: a sunset sky for an evening frame, before the look: `python3 -I dusk.py FRAME.png DEPTH.png OUT.png HORIZON` warms the sky and its mirror, orange at the horizon (a share of the frame's height from the top) and rose higher; the land stays as rendered.
 
 ## Renderer parameters
 
@@ -115,18 +116,21 @@ Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 
 dem=matterhorn&w=480&h=900&fov=24&view=45.98340,7.76290,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650
   day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
+  evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain), then dusk.py
+  night:   &sunaz=240&sunel=-4.5&haze=0.6
 ```
 `snow=2650` lies just below the lake, so the shores are white: a winter (or early-summer) look. For summer, lift it above the camera, e.g. `snow=3000`.
 Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `sunaz=118&sunel=-0.4&ridge=1300,40000&haze=1.4&clouds=0.5&cloudalt=4200`):
 ```
 dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500
 ```
-Matterhorn from the north end of Zermatt in winter, over the village. The camera is the same for all three:
+Matterhorn from the north end of Zermatt in winter, over the village. The camera is the same for all four:
 ```
 dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300
 ```
 - day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
 - sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`
+- evening, the sun just set behind the mountain, the clouds lit from below: `sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8`, then `dusk.py` (horizon 0.59)
 - night, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1`
 
 Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
@@ -157,5 +161,5 @@ Even good data is about 6–7 m per pixel. A viewpoint works best when its neare
 
 ## Camera moves on the phone
 
-A baked frame plus its depth map is enough for small camera moves without rendering the mountains again: a pixel at disparity v moves to (p - f·T.xy·v/10) / (1 - T.z·v/10) when the camera moves by T metres. `web/parallax.html` tries it with the app's own shader, built in with `FRAG` and `SCENES` at the top of the script: three states (screen off: a dim silhouette from further back; lock; home), a smooth step in when the phone unlocks, a slow breathing at rest, a glow around the brightest light, a turn with parallax when swiping home screens, and depth of field from the same map (the lock screen focused on the peak, sharpening on unlock; a tap moves the focus), with vignette and grain. The same shader adds the life: ripples on the water the depth map's blue marks (`horizon` is the lake's mirror line), a flow that drifts the sky, a band of mist (`Mist` in `Places.kt`), glitter, twinkling points and three sheets of falling snow.
+A baked frame plus its depth map is enough for small camera moves without rendering the mountains again: a pixel at disparity v moves to (p - f·T.xy·v/10) / (1 - T.z·v/10) when the camera moves by T metres. `web/parallax.html` tries it with the app's own shader, built in with `FRAG` and `SCENES` at the top of the script: three states (screen off: a dim silhouette from further back; lock; home), a smooth step in when the phone unlocks, a slow breathing at rest, a glow around the brightest light, a turn with parallax when swiping home screens, and depth of field from the same map (the lock screen focused on the peak, sharpening on unlock; a tap moves the focus), with vignette and grain. The same shader adds the life: ripples on the water the depth map's blue marks (`horizon` is the lake's mirror line), a flow that drifts the sky, a band of mist (`Mist` in `Places.kt`), glitter, twinkling points and four sheets of falling snow; then the weather (`weather`: clouds on a plane over the land, mirrored in the lake, the flat light under an overcast, fog by distance) and the colour look (`grade`).
 

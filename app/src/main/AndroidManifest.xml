@@ -3,6 +3,10 @@
 
 	<!-- the still frame on the lock screen; a normal permission, granted at install -->
 	<uses-permission android:name="android.permission.SET_WALLPAPER" />
+	<!-- the weather, from open-meteo, when the light and the sky follow it -->
+	<uses-permission android:name="android.permission.INTERNET" />
+	<!-- where the phone is, to a town's worth, for that weather and the sun; asked for only then -->
+	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
 	<application
 		android:icon="@mipmap/ic_launcher"

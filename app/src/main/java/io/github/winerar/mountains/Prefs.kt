@@ -5,9 +5,14 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.github.winerar.mountains.motion.Look
 import io.github.winerar.mountains.scene.Place
+import io.github.winerar.mountains.scene.Sky
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.ZERMATT_LAT
+import io.github.winerar.mountains.scene.ZERMATT_LON
 import io.github.winerar.mountains.scene.place
+import io.github.winerar.mountains.scene.sunAt
 import io.github.winerar.mountains.scene.timeAt
+import io.github.winerar.mountains.scene.timeOfSun
 import java.util.Calendar
 
 /**
@@ -15,6 +20,7 @@ import java.util.Calendar
  * settings screen, so it hears a change at once through [listen].
  */
 class Prefs(context: Context) {
+
 	private val sp = context.getSharedPreferences("mountains", Context.MODE_PRIVATE)
 
 	var place: Place
@@ -46,15 +52,67 @@ class Prefs(context: Context) {
 		get() = sp.getBoolean(LIFE, true)
 		set(v) = sp.edit { putBoolean(LIFE, v) }
 
-	/** Snow falls. */
+	/** Snow falls; it brings its clouds with it. */
 	var snowfall: Boolean
 		get() = sp.getBoolean(SNOWFALL, false)
 		set(v) = sp.edit { putBoolean(SNOWFALL, v) }
 
-	/** The light to show now. */
-	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
+	/** Clouds over the sky. */
+	var clouds: Boolean
+		get() = sp.getBoolean(CLOUDS, false)
+		set(v) = sp.edit { putBoolean(CLOUDS, v) }
 
-	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, snowfall) }
+	/** Fog in the distance. */
+	var fog: Boolean
+		get() = sp.getBoolean(FOG, false)
+		set(v) = sp.edit { putBoolean(FOG, v) }
+
+	/** The colour look: 0 natural, then cinema, film, vivid, black and white, faded. */
+	var grade: Int
+		get() = sp.getInt(GRADE, 0).coerceIn(0, GRADES - 1)
+		set(v) = sp.edit { putInt(GRADE, v) }
+
+	/** The light follows the sun and the sky the weather, where the phone is or else in Zermatt. */
+	var sync: Boolean
+		get() = sp.getBoolean(SYNC, false)
+		set(v) = sp.edit { putBoolean(SYNC, v) }
+
+	/** Where the phone was last seen, to a tenth of a degree; null if never. */
+	var where: Pair<Double, Double>?
+		get() = if (sp.contains(LAT)) tenth(sp.getFloat(LAT, 0f)) to tenth(sp.getFloat(LON, 0f)) else null
+		set(v) = sp.edit {
+			if (v == null) { remove(LAT); remove(LON) } else { putFloat(LAT, v.first.toFloat()); putFloat(LON, v.second.toFloat()) }
+		}
+
+	private fun tenth(v: Float) = Math.round(v * 10.0) / 10.0
+
+	/** Where the sun and the weather are taken from. */
+	fun here(): Pair<Double, Double> = where ?: (ZERMATT_LAT to ZERMATT_LON)
+
+	/** The last weather read, and when, in ms since 1970. */
+	val weatherAt: Long get() = sp.getLong(WEATHER_AT, 0L)
+
+	fun weather(sky: Sky, at: Long) = sp.edit {
+		putFloat(W_CLOUDS, sky.clouds); putFloat(W_FOG, sky.fog); putFloat(W_SNOW, sky.snow); putFloat(W_WIND, sky.wind)
+		putLong(WEATHER_AT, at)
+	}
+
+	/** The sky to show: the weather when it is followed and fresh enough, else the switches. */
+	fun sky(now: Long = System.currentTimeMillis()): Sky =
+		if (sync && now - weatherAt < STALE_MS) runCatching {
+			Sky(sp.getFloat(W_CLOUDS, 0f), sp.getFloat(W_FOG, 0f), sp.getFloat(W_SNOW, 0f), sp.getFloat(W_WIND, 0.3f))
+		}.getOrElse { Sky() }
+		else Sky.of(clouds, fog, snowfall)
+
+	/** The light to show now. */
+	fun timeNow(now: Long = System.currentTimeMillis()): Time = time ?: if (sync) {
+		val (lat, lon) = here()
+		timeOfSun(sunAt(now, lat, lon))
+	} else {
+		Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
+	}
+
+	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, sky(), grade) }
 
 	/**
 	 * Calls [onChange] after every change until the returned function is called. The
@@ -72,13 +130,30 @@ class Prefs(context: Context) {
 
 	private val held = mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>()
 
-	private companion object {
-		const val PLACE = "place"
-		const val TIME = "time"
-		const val DOF = "depth_of_field"
-		const val BREATHING = "breathing"
-		const val PAGES = "pages"
-		const val LIFE = "life"
-		const val SNOWFALL = "snowfall"
+	companion object {
+		/** How many colour looks there are. */
+		const val GRADES = 6
+
+		private const val PLACE = "place"
+		private const val TIME = "time"
+		private const val DOF = "depth_of_field"
+		private const val BREATHING = "breathing"
+		private const val PAGES = "pages"
+		private const val LIFE = "life"
+		private const val SNOWFALL = "snowfall"
+		private const val CLOUDS = "clouds"
+		private const val FOG = "fog"
+		private const val GRADE = "grade"
+		private const val SYNC = "sync"
+		private const val LAT = "lat"
+		private const val LON = "lon"
+		private const val WEATHER_AT = "weather_at"
+		private const val W_CLOUDS = "w_clouds"
+		private const val W_FOG = "w_fog"
+		private const val W_SNOW = "w_snow"
+		private const val W_WIND = "w_wind"
+
+		/** A weather reading older than this is not shown, in ms. */
+		private const val STALE_MS = 3 * 60 * 60 * 1000L
 	}
 }

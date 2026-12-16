@@ -1,7 +1,7 @@
 package io.github.winerar.mountains.scene
 
 /** The light a frame was baked in. */
-enum class Time { Day, Sunrise, Night }
+enum class Time { Day, Sunrise, Evening, Night }
 
 /**
  * A view baked from the tools in this repository: one frame per [times], all from the same
@@ -20,10 +20,10 @@ data class Place(
 	/** Where still water's horizon (its mirror line) is, as a share of the frame's height above the centre. */
 	val horizon: Float = 0f,
 ) {
-	/** The frame for [time]; a place without a night frame shows its sunrise instead. */
+	/** The frame for [time]; a place without a night or evening frame shows its sunrise instead. */
 	fun frame(time: Time): Time = when {
 		time in times -> time
-		time == Time.Night && Time.Sunrise in times -> Time.Sunrise
+		time != Time.Day && Time.Sunrise in times -> Time.Sunrise
 		else -> times.first()
 	}
 
@@ -45,13 +45,13 @@ val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
 	// mist hangs over the forest a couple of kilometres up the valley, in front of the mountain's foot
 	Place(
-		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
+		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
 	),
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
+		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f,
 	),
 )
@@ -59,14 +59,14 @@ val PLACES = listOf(
 fun place(id: String?): Place = PLACES.firstOrNull { it.id == id } ?: PLACES.first()
 
 /**
- * The light for a moment of the day, in minutes after midnight: the sunrise frame serves
- * dawn and dusk alike.
+ * The light for a moment of the day, in minutes after midnight. Morning and evening differ: the
+ * Matterhorn faces the morning sun, and the evening sun sets behind it.
  */
 fun timeAt(minutes: Int): Time = when (minutes.mod(24 * 60)) {
 	in 0 until DAWN -> Time.Night
 	in DAWN until MORNING -> Time.Sunrise
 	in MORNING until EVENING -> Time.Day
-	in EVENING until DUSK -> Time.Sunrise
+	in EVENING until DUSK -> Time.Evening
 	else -> Time.Night
 }
 

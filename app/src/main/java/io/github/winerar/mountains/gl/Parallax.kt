@@ -16,8 +16,9 @@ import kotlin.math.tan
  * frame's depth map: near things move more than far ones. Also the lens: depth of field
  * around a focus, a glow round the brightest light, a dim screen-off look, a vignette and
  * grain. And some life: ripples on still water, drifting clouds and valley mist, glittering
- * snow, twinkling stars and lights, falling snow. One full-screen triangle pair and one
- * fragment shader. Use it on the GL thread.
+ * snow, twinkling stars and lights, falling snow. The weather: clouds, the flat light under
+ * them, fog. And a colour look over it all. One full-screen triangle pair and one fragment
+ * shader. Use it on the GL thread.
  */
 class Parallax {
 	private var program = 0
@@ -33,7 +34,7 @@ class Parallax {
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
 		GLES30.glGenTextures(3, tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "mist")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "mist", "weather", "grade")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
@@ -44,12 +45,14 @@ class Parallax {
 		srcH = color.height
 		upload(tex[0], color, GLES30.GL_LINEAR)
 		upload(tex[2], depth, GLES30.GL_NEAREST)
+		mipmaps(tex[0])
 		hasNext = false
 	}
 
 	/** Loads the frame to fade to, from the same camera; [fade] in [draw] blends to it. */
 	fun next(color: Bitmap) {
 		upload(tex[1], color, GLES30.GL_LINEAR)
+		mipmaps(tex[1])
 		hasNext = true
 	}
 
@@ -85,9 +88,11 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("time"), seconds)
 		GLES30.glUniform1f(u.getValue("life"), shot.life)
 		GLES30.glUniform1f(u.getValue("snow"), shot.snow)
+		GLES30.glUniform3f(u.getValue("weather"), shot.sky.clouds, shot.sky.fog, shot.sky.wind)
+		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
-		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise -> 1f; Time.Night -> 0.7f }
+		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
 		GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
@@ -109,6 +114,13 @@ class Parallax {
 		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
 		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 		GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+	}
+
+	/** Smaller copies of a colour frame: falling snow reads the light around it from them. */
+	private fun mipmaps(id: Int) {
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+		GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
 	}
 
 	private fun link(vs: String, fs: String): Int {
@@ -148,12 +160,17 @@ uniform vec2 src, view;
 uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom, fade, px;
 uniform float time, life, snow, horizon;
 uniform vec4 mist;
-uniform vec3 T;
+uniform vec3 T, weather;   // clouds, fog, wind
+uniform int grade;
 const vec3 LUM = vec3(.2126, .7152, .0722);
 vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * .5) / src.y); }
 vec3 depAt(vec2 q) { return texture(dep, uvOf(q)).rgb; }
 float disp(vec2 q) { vec2 rg = depAt(q).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
 bool wet(vec2 q) { return depAt(q).b > .5; }
+// sky with no land within a couple of pixels: an edge pixel there is half rock
+bool clear(vec2 q, float r) {
+  return disp(q) == 0. && disp(q + vec2(r, 0)) == 0. && disp(q - vec2(r, 0)) == 0. && disp(q + vec2(0, r)) == 0. && disp(q - vec2(0, r)) == 0.;
+}
 vec3 colAt(vec2 q) {
   vec2 uv = clamp(uvOf(q), vec2(.5) / src, 1. - vec2(.5) / src);
   vec3 c = texture(col, uv).rgb;
@@ -169,6 +186,34 @@ float fbm(vec2 x) {
   float s = 0., a = .5;
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
+}
+
+// the colour looks: 1 cinema, 2 film, 3 vivid, 4 black and white through a red filter, 5 faded
+vec3 graded(vec3 c) {
+  float l = dot(c, LUM);
+  vec3 s = clamp(c, 0., 1.), sc = s * s * (3. - 2. * s);
+  if (grade == 1) {
+    // teal shadows, warm highlights, a firmer curve
+    c = mix(c, vec3(l), .12) * mix(vec3(.86, 1.01, 1.1), vec3(1.1, 1., .86), smoothstep(.08, .65, l));
+    s = clamp(c, 0., 1.); c = mix(c, s * s * (3. - 2. * s), .45);
+  } else if (grade == 2) {
+    // a print: blacks lifted green, highlights rolled off cream, a little less colour
+    c = mix(c, vec3(l), .1);
+    s = clamp(c / (1. + .3 * c) * 1.3, 0., 1.);
+    c = mix(vec3(.035, .045, .035), vec3(1., .95, .86), mix(s, s * s * (3. - 2. * s), .5));
+  } else if (grade == 3) {
+    c = max(mix(vec3(l), c, 1.4), 0.);
+    c = mix(c, sc, .2);
+  } else if (grade == 4) {
+    float m = dot(s, vec3(.62, .33, .05));
+    m = mix(m, m * m * (3. - 2. * m), .6);
+    c = vec3(m) * vec3(1.02, 1., .97);
+  } else if (grade == 5) {
+    c = mix(vec3(l), c, .55);
+    c = .13 + c * .72;
+    c *= mix(vec3(.97, 1., 1.03), vec3(1.04, 1., .93), smoothstep(.2, .8, l));
+  }
+  return c;
 }
 
 // still water: a few wave trains on the lake's plane, the eye about 2 m above it; waves
@@ -220,22 +265,31 @@ void main() {
     // the live parts are sharp: where the lens blurs, they fade
     float sharp = life / (1. + coc0 / px);
     vec3 c0 = colAt(p);
+    // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
+    bool open = v == 0.;
+    for (int k = 0; k < 6 && open; k++) {
+      float ak = float(k) * 1.0472;
+      if (disp(p + vec2(cos(ak), sin(ak)) * 4. * px) > 0.) open = false;
+    }
     if (water) {
       // ripples shake the reflection; a ripple never reaches over the shore
       vec2 r = p + ripple(p);
       if (!wet(r)) r = p;
       c += (colAt(r) - c0) * sharp;
-    } else if (v == 0.) {
+    } else if (open) {
       // clouds drift with the wind: two phases of a flow, each fading in as the other resets
       vec2 fl = (vec2(1., 0.) + (vec2(noise(p / (150. * px) + 3.1), noise(p / (150. * px) + 7.7)) - .5) * .8) * 26. * px;
       float ph = fract(time / 30.), ph2 = fract(ph + .5);
       vec2 a = p - fl * ph, b = p - fl * ph2;
-      vec3 ca = disp(a) > 0. ? c0 : colAt(a), cb = disp(b) > 0. ? c0 : colAt(b);
+      vec3 ca = clear(a, 3. * px) ? colAt(a) : c0, cb = clear(b, 3. * px) ? colAt(b) : c0;
       c += (mix(ca, cb, abs(1. - 2. * ph)) - c0) * life;
     }
-    // stars twinkle fast, lit windows breathe slowly: any point brighter than its neighbours
+    // stars twinkle fast in a dark open sky, lit windows breathe slowly: a point brighter than its
+    // neighbours. A gap of daylight between dark branches is no star, nor is a sunlit rock
     vec3 nb = (colAt(p + vec2(2. * px, 0)) + colAt(p - vec2(2. * px, 0)) + colAt(p + vec2(0, 2. * px)) + colAt(p - vec2(0, 2. * px))) * .25;
-    float spike = smoothstep(.02, .08, dot(c0 - nb, LUM));
+    bool star = open && dot(nb, LUM) < .12;
+    bool lamp = v > 0. && c0.r > c0.b * 1.4 && dot(nb, LUM) < .25;
+    float spike = star || lamp ? smoothstep(.02, .08, dot(c0 - nb, LUM)) : 0.;
     if (spike > 0.) {
       float h = hash(floor(p / (2. * px)) + 5.3);
       float tw = v == 0.
@@ -271,27 +325,100 @@ void main() {
       }
     }
   }
-  // falling snow, in three sheets 6, 17 and 45 m off: a flake hides behind anything nearer,
-  // the near ones fall faster across the screen and are blurred by the lens as the ground is
+  // the weather. Clouds lie on a plane high over the land, so they crowd toward the horizon; the
+  // lake mirrors them. They are lit like the sky around them: grey by day, rose at sunset
+  float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM);
+  if (cl > 0.) {
+    float over = smoothstep(.5, 1., cl);
+    // overcast: no sun on the ground, the colours and the shadows go flat; lit windows stay warm
+    if (v > 0. || water) {
+      float l = dot(c, LUM);
+      vec3 dull = mix(vec3(l), c, .45) * .8 + lsk * .14;
+      c = mix(c, dull, over * .75 * (lsk > .1 ? 1. : .3));
+    }
+    // how much of this pixel is sky: a ridge's edge pixel is part sky, and is clouded in part
+    float sk = 0.;
+    for (int k = 0; k < 4; k++) {
+      float ak = float(k) * 1.5708;
+      sk += disp(p + vec2(cos(ak), sin(ak)) * 1.5 * px) == 0. ? .25 : 0.;
+    }
+    if (v == 0.) sk = max(sk, .5);
+    if (sk > 0.) {
+      float ys = (water ? 2. * horizon * src.y - p.y : p.y) - horizon * src.y;
+      // a gentle perspective: flatter and smaller toward the horizon, round overhead
+      float h = max(ys, 0.) + .3 * src.y;
+      vec2 w = vec2(p.x, ys * 2.) / h * 4. + vec2(1., .15) * time * (.004 + .04 * weather.z);
+      // billows: a broad shape eaten at its edges by finer ones
+      float d = fbm(w) + .28 * (fbm(w * 2.7 + vec2(time * .02, 3.)) - .45);
+      float thr = mix(.7, .22, cl);
+      float a = smoothstep(thr, thr + .1, d);
+      // lit like the sky round them, brighter and paler than it; thick parts darker underneath;
+      // the overcast sheet is a grey of the sky's own brightness
+      vec3 c0 = colAt(p);
+      float l0 = dot(c0, LUM);
+      vec3 cc = mix(vec3(l0), c0, .6) * (1.32 - .35 * smoothstep(thr + .1, thr + .45, d)) + .03 * l0 / max(lsk, .02);
+      cc = mix(cc, vec3(mix(lsk, l0, .5)) * vec3(.97, .99, 1.02) * (1.08 - .3 * smoothstep(thr, thr + .6, d)), over);
+      c = mix(c, cc, a * sk * (water ? .85 : .95));
+    }
+  }
+  if (fg > 0.) {
+    // fog: the farther, the more is lost in it, as light in air; the sky goes white with it
+    vec3 fc = mix(sky, vec3(lsk), .75) * 1.15 + .015;
+    float range = 600. * pow(40., 1. - fg);
+    float k = v > 0. ? (1. - exp(-10. / v / range)) * min(fg * 3., 1.) : smoothstep(0., .7, fg) * .95;
+    c = mix(c, fc, k);
+  }
+  // falling snow, in four sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the
+  // near ones fall faster across the screen, smear a little along their path in a frame's time and
+  // are blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few
+  // lumps that tumble as they fall
   if (snow > 0.) {
-    vec3 flake = vec3(.86, .89, .93) * clamp(dot(sky, LUM) * 1.3 + .1, .12, 1.);
-    for (int i = 0; i < 3; i++) {
-      float vl = i == 0 ? 1.6 : i == 1 ? .6 : .22;
+    float l0 = clamp(dot(sky, LUM) * 1.3 + .1, .12, 1.);
+    // and lit by what is around it: at night the windows and lamps light the flakes, and warm
+    vec3 amb = textureLod(col, clamp(uvOf(q), vec2(0), vec2(1)), 5.).rgb;
+    float la = min(dot(amb, LUM) * 5., 1.);
+    vec3 flake = vec3(.88, .9, .94) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
+    for (int i = 0; i < 4; i++) {
+      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : .14;
       if (v > vl) continue;
       vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
-      float cs = (16. + 40. * vl) * px;
-      vec2 fall = vec2(.25, -1.) * f * vl / 10. * time;
-      vec2 g = (at - fall) / cs + float(i) * 17.3;
+      float cs = (14. + 26. * vl) * px;
+      // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
+      float sp = f * vl / 10.;
+      vec2 g = (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
-      float h = hash(id), h2 = hash(id + 31.7);
-      if (h > .6 * snow) continue;
-      vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .55 + vec2(sin(time * 1.3 + h * 20.) * .1, 0.);
-      float r = (.7 + 1.3 * vl) * px * (.7 + .6 * h2);
-      // a flake is a small bright thing: the lens spreads it into a soft disc, but less than the ground
+      float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
+      if (h > .62 * snow) continue;
+      // each flake sways on its own beat
+      float ph = time * (.8 + h3) + h * 20.;
+      vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04);
+      vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
+      vec2 l = (fr - ctr) * cs;
+      // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
+      float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
+      l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
+      float r = (.5 + 1.1 * vl) * px * (.6 + .8 * h2);
       float rr = r + (ap > .5 ? min(ap * abs(vl - focus), cmax) * .35 : 0.);
-      float d = length((fr - ctr) * cs);
-      float a = (1. - smoothstep(rr * .55, rr + px, d)) * min(1., r * r / (rr * rr) * 1.5);
-      c = mix(c, flake, a * .85 * snow);
+      float a;
+      if (h3 < .55 || r < 1.5 * px) {
+        a = 1. - smoothstep(rr * .45, rr + px, length(l));
+      } else {
+        // a clump: lumps of different sizes round the middle, turning
+        float rot = time * (h3 - .75) * 3. + h * 6.28;
+        a = 0.;
+        for (int k = 0; k < 4; k++) {
+          float ak = rot + float(k) * 1.9 + h2 * 3.;
+          vec2 o = vec2(cos(ak), sin(ak) * .7) * r * (.35 + .45 * fract(h * float(k + 3) * 7.1));
+          float rk = rr * (.45 + .35 * fract(h2 * float(k + 5) * 3.3));
+          a = max(a, 1. - smoothstep(rk * .4, rk + px, length(l - o)));
+        }
+        // a lacy edge, not a disc
+        vec2 lr = mat2(.8, -.6, .6, .8) * l;
+        a *= .72 + .28 * noise(lr / (1.6 * px) + h * 50.);
+      }
+      // the lens and the smear spread a flake's light, they do not add to it
+      a *= min(1., r * r / (rr * (rr + len * .5)) * 1.6);
+      c = mix(c, flake * (.8 + .35 * h2), a * (.55 + .4 * h) * snow);
     }
   }
   // a soft glow around the brightest light
@@ -303,12 +430,16 @@ void main() {
     }
     c += bloom * bl / 12. * 6. * vec3(1., .86, .72);
   }
+  if (grade > 0) c = graded(c);
   // screen off: a dim, cold silhouette
   float l = dot(c, LUM);
   c = mix(pow(max(l, 0.), 1.4) * vec3(.5, .6, .8) * .22, c, awake);
   vec2 n = sp * vec2(view.x / view.y, 1.);
-  c *= 1. - vign * smoothstep(.4, 1.5, dot(n, n));
-  c += (hash(gl_FragCoord.xy + seed) - .5) * grain;
+  // cinema and film darken the corners more; film's grain is coarser and stronger
+  c *= 1. - vign * (grade == 1 || grade == 2 ? 1.6 : 1.) * smoothstep(.4, 1.5, dot(n, n));
+  c += grade == 2
+    ? (noise(gl_FragCoord.xy / 1.3 + seed * 37.) - .5) * grain * 1.8
+    : (hash(gl_FragCoord.xy + seed) - .5) * grain;
   o = vec4(c, 1.);
 }
 """

@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
+import io.github.winerar.mountains.weather.Sync
 
 /**
  * The mountains as a live wallpaper. Three stages, as the phone goes: the screen off (a dim
@@ -30,6 +31,7 @@ class MountainWallpaper : WallpaperService() {
 		private val painter = Painter(assets, Motion(prefs.look()))
 		private val keyguard = getSystemService(KeyguardManager::class.java)
 		private val power = getSystemService(PowerManager::class.java)
+		private val sync = Sync(this@MountainWallpaper, prefs)
 		private var unlisten: () -> Unit = {}
 
 		/** The screen going on and off, and the phone unlocking. */
@@ -58,6 +60,7 @@ class MountainWallpaper : WallpaperService() {
 				painter.act { it.look = look }
 				painter.scene(prefs.place, prefs.timeNow())
 				notifyColorsChanged()
+				sync.refresh()
 			}
 			// where the phone is now: the picker's preview and a fresh start are on the home screen
 			val stage = when {
@@ -72,6 +75,7 @@ class MountainWallpaper : WallpaperService() {
 
 		override fun onDestroy() {
 			unlisten()
+			sync.release()
 			unregisterReceiver(screen)
 			painter.release()
 			super.onDestroy()
@@ -94,7 +98,9 @@ class MountainWallpaper : WallpaperService() {
 
 		override fun onVisibilityChanged(visible: Boolean) {
 			if (visible) {
-				// the hour may have turned while hidden; and an unlock may have come unheard
+				// the hour and the weather may have turned while hidden; and an unlock may have come unheard
+				sync.refresh()
+				painter.act { it.look = prefs.look() }
 				painter.scene(prefs.place, prefs.timeNow())
 				if (!isPreview && !keyguard.isKeyguardLocked) {
 					val now = SystemClock.uptimeMillis()

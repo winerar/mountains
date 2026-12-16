@@ -1,5 +1,6 @@
 package io.github.winerar.mountains.motion
 
+import io.github.winerar.mountains.scene.Sky
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,8 +80,8 @@ class MotionTest {
 		m.look = still
 		m.go(Stage.Home, 0, jump = true)
 		assertFalse(m.alive(0))
-		m.look = still.copy(snowfall = true)
+		m.look = still.copy(sky = Sky.of(clouds = false, fog = false, snow = true))
 		assertTrue(m.alive(0))
-		assertEquals(1f, m.at(0).snow, 1e-6f)
+		assertEquals(0.7f, m.at(0).snow, 1e-6f)
 	}
 }

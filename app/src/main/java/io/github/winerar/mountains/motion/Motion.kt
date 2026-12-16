@@ -1,5 +1,7 @@
 package io.github.winerar.mountains.motion
 
+import io.github.winerar.mountains.scene.Sky
+
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +16,8 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * camera in metres (right, up, forward); [yaw] turns it in degrees; [aperture] is the blur
  * per unit of disparity, in pixels of a 900-high frame; [awake] goes from the dim screen-off
  * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
- * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1.
+ * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
+ * the weather; [grade] the colour look, 0 natural.
  */
 data class Shot(
 	val tx: Float,
@@ -26,6 +29,8 @@ data class Shot(
 	val bloom: Float,
 	val life: Float = 0f,
 	val snow: Float = 0f,
+	val sky: Sky = Sky(),
+	val grade: Int = 0,
 )
 
 /** The settings that shape the motion. */
@@ -36,7 +41,8 @@ data class Look(
 	val breathing: Boolean,
 	val pages: Boolean,
 	val life: Boolean = false,
-	val snowfall: Boolean = false,
+	val sky: Sky = Sky(),
+	val grade: Int = 0,
 )
 
 /** How long a move from one stage to the next takes, in ms. */
@@ -97,7 +103,7 @@ class Motion(var look: Look) {
 	fun breathing(now: Long): Boolean = look.breathing && stageAt(now) > 0f
 
 	/** True while water, clouds or snow move: frames come steadily, though not at the full rate. */
-	fun alive(now: Long): Boolean = (look.life || look.snowfall) && stageAt(now) > 0f
+	fun alive(now: Long): Boolean = (look.life || look.sky.moving) && stageAt(now) > 0f
 
 	fun at(now: Long): Shot {
 		val s = stageAt(now)
@@ -115,7 +121,9 @@ class Motion(var look: Look) {
 			awake = awake,
 			bloom = BLOOM * awake,
 			life = if (look.life) awake else 0f,
-			snow = if (look.snowfall) awake else 0f,
+			snow = look.sky.snow * awake,
+			sky = look.sky,
+			grade = look.grade,
 		)
 	}
 }
