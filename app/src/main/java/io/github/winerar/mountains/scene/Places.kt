@@ -1,7 +1,7 @@
 package io.github.winerar.mountains.scene
 
-/** The light a frame was baked in. */
-enum class Time { Day, Sunrise, Evening, Night }
+/** The light a frame was baked in: [Twilight] is the blue hour, [Night] dark with stars. */
+enum class Time { Day, Sunrise, Evening, Twilight, Night }
 
 /**
  * A view baked from the tools in this repository: one frame per [times], all from the same
@@ -22,9 +22,13 @@ data class Place(
 	/** How high the camera stands over that water, in metres: the lens blurs the water by its own distance. */
 	val eye: Float = 0f,
 ) {
-	/** The frame for [time]; a place without a night or evening frame shows its sunrise instead. */
+	/**
+	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
+	 * evening frame its sunrise.
+	 */
 	fun frame(time: Time): Time = when {
 		time in times -> time
+		time == Time.Twilight && Time.Night in times -> Time.Night
 		time != Time.Day && Time.Sunrise in times -> Time.Sunrise
 		else -> times.first()
 	}
@@ -47,13 +51,13 @@ val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
 	// mist hangs over the forest a couple of kilometres up the valley, in front of the mountain's foot
 	Place(
-		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
+		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
 	),
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
+		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
 	),
 )
@@ -66,13 +70,17 @@ fun place(id: String?): Place = PLACES.firstOrNull { it.id == id } ?: PLACES.fir
  */
 fun timeAt(minutes: Int): Time = when (minutes.mod(24 * 60)) {
 	in 0 until DAWN -> Time.Night
-	in DAWN until MORNING -> Time.Sunrise
+	in DAWN until SUNRISE -> Time.Twilight
+	in SUNRISE until MORNING -> Time.Sunrise
 	in MORNING until EVENING -> Time.Day
 	in EVENING until DUSK -> Time.Evening
+	in DUSK until NIGHT -> Time.Twilight
 	else -> Time.Night
 }
 
 private const val DAWN = 5 * 60 + 30
+private const val SUNRISE = 6 * 60 + 30
 private const val MORNING = 8 * 60
 private const val EVENING = 17 * 60 + 30
-private const val DUSK = 20 * 60 + 30
+private const val DUSK = 19 * 60
+private const val NIGHT = 20 * 60 + 30

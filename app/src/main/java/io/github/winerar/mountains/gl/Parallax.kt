@@ -93,7 +93,7 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
-		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Night -> 0.7f }
+		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
 		GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)

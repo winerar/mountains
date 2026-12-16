@@ -23,6 +23,7 @@ class SunTest {
 		assertEquals(Time.Sunrise, timeOfSun(at("2026-12-21T07:15:00Z")))
 		assertEquals(Time.Day, timeOfSun(at("2026-12-21T11:00:00Z")))
 		assertEquals(Time.Evening, timeOfSun(at("2026-12-21T16:00:00Z")))
+		assertEquals(Time.Twilight, timeOfSun(at("2026-12-21T16:35:00Z")))
 		assertEquals(Time.Night, timeOfSun(at("2026-12-21T18:00:00Z")))
 	}
 

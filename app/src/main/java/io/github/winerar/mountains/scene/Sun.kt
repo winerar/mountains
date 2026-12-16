@@ -35,11 +35,12 @@ fun sunAt(utcMillis: Long, lat: Double, lon: Double): SunAt {
 }
 
 /**
- * The frame for a sun: night once it is six degrees down, day once it is ten up, and between
- * them morning or evening by which side of the sky it is on.
+ * The frame for a sun: night once it is ten degrees down, the blue hour from three to ten down,
+ * day once it is ten up, and between them morning or evening by which side of the sky it is on.
  */
 fun timeOfSun(sun: SunAt): Time = when {
-	sun.elevation < -6 -> Time.Night
+	sun.elevation < -10 -> Time.Night
+	sun.elevation < -3 -> Time.Twilight
 	sun.elevation > 10 -> Time.Day
 	sun.azimuth < 180 -> Time.Sunrise
 	else -> Time.Evening

@@ -14,6 +14,7 @@
 	<string name="time_day">día</string>
 	<string name="time_sunrise">amanecer</string>
 	<string name="time_evening">atardecer</string>
+	<string name="time_twilight">crepúsculo</string>
 	<string name="time_night">noche</string>
 
 	<string name="dof_title">profundidad de campo</string>

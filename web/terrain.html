@@ -284,27 +284,61 @@ float snowLying(float alt, float slope, vec2 nxz, float cav, float glacier, vec2
   return max(line, glacier) * lie;
 }
 
-// houses on the map's built-up ground: gabled blocks on a loose grid, turned either way, some plots empty
-float house(vec2 xz) {
-  vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
-  if (hash(ci + 7.) < 0.38) return 0.;
-  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.16;
-  if (hash(ci + 8.) > .5) fr = fr.yx;
-  vec2 hs = vec2(0.32, 0.26);
-  vec2 dd = abs(fr) - hs; float e = max(dd.x, dd.y);
-  if (e > 0.02) return 0.;
-  // chalets of two or three floors, and among them blocks of four or five, as in Zermatt
-  float H = 6. + 10. * pow(hash(ci + 9.), 1.6);
-  float roof = 2.6 * (1. - abs(fr.y) / (hs.y + 0.02));
-  return (H + roof) * smoothstep(0.02, 0., e);
+// the village's streets: main streets every 60 m and lanes across every 100 m, on the plots'
+// boundaries, wobbling a little so they are not ruled. Zermatt has no cars: the snow on them is
+// trodden flat, grey, in ruts; the main streets are cleared in places down to dark asphalt
+vec2 streetW(vec2 xz) { return xz + (vec2(noise(xz / 170.), noise(xz / 170. + 5.)) - .5) * 3.; }
+float street(vec2 xz, float lod, out float main) {
+  vec2 w = streetW(xz);
+  vec2 d = abs(fract(w / vec2(60., 100.) + .5) - .5) * vec2(60., 100.);
+  main = smoothstep(2.3 + lod, 1.9, d.x);
+  return max(main, smoothstep(1.6 + lod, 1.2, d.y));
 }
-// where along a house wall this point is (metres), and a number for the house
-vec2 houseWall(vec2 xz) {
-  vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
-  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.16;
-  if (hash(ci + 8.) > .5) fr = fr.yx;
-  vec2 dd = abs(fr) - vec2(0.32, 0.26);
-  return vec2((dd.x > dd.y ? fr.y : fr.x) * 20., hash(ci + 21.));
+// houses on the map's built-up ground: one plot per 20 m cell, some empty. Each house stands on a
+// level pad at the height of its plot's middle, turned along the slope, so its walls are plumb and
+// its eaves level; downhill its stone basement shows
+bool housePlot(vec2 xz, out vec2 fr, out vec2 ci, out float pad) {
+  ci = floor(xz / 20.);
+  fr = vec2(0); pad = 0.;
+  if (hash(ci + 7.) < 0.38) return false;
+  vec2 c = (ci + .5 + (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * .1) * 20.;
+  vec2 g; pad = hData(c, g);
+  float an = atan(g.y, g.x + 1e-6) + (hash(ci + 8.) > .5 ? 1.5708 : 0.) + (hash(ci + 13.) - .5) * .5;
+  vec2 d = (xz - c) / 20.; float cs = cos(an), sn = sin(an);
+  fr = vec2(cs * d.x + sn * d.y, -sn * d.x + cs * d.y);
+  return true;
+}
+// the walls' half sizes (in cells), the eave height over the pad and the roof's pitch, for a house
+vec4 houseShape(vec2 ci) {
+  return vec4(.28 + .06 * hash(ci + 14.), .21 + .05 * hash(ci + 15.),
+              // chalets of two or three floors, and among them blocks of four or five, as in Zermatt
+              6. + 10. * pow(hash(ci + 9.), 1.6), .42 + .18 * hash(ci + 16.));
+}
+const float EAVE = .06;   // the roof reaches 1.2 m past the walls
+// the height of a house's roof at this point, or far below the ground where there is none
+float houseTop(vec2 xz) {
+  vec2 fr, ci; float pad;
+  if (!housePlot(xz, fr, ci, pad)) return -1e5;
+  vec4 sh = houseShape(ci);
+  vec2 dd = abs(fr) - sh.xy - EAVE;
+  if (max(dd.x, dd.y) > 0.) return -1e5;
+  // a gable, the ridge along the long side, low and wide as on a Valais chalet
+  float top = pad + sh.z + (sh.y + EAVE - abs(fr.y)) * 20. * sh.w;
+  // a chimney somewhere on the roof
+  vec2 cp = (vec2(hash(ci + 17.), hash(ci + 18.)) - .5) * sh.xy * 1.2;
+  if (max(abs(fr.x - cp.x), abs(fr.y - cp.y)) < .022) top += 1.3;
+  return top;
+}
+// on a house's wall: where along it (metres from its middle), a number for the house, its pad and
+// its eave height; [wlen] is half the wall's length
+vec4 houseWall(vec2 xz, out float wlen) {
+  vec2 fr, ci; float pad; wlen = 1.;
+  if (!housePlot(xz, fr, ci, pad)) return vec4(0, 0, -1e5, 0);
+  vec4 sh = houseShape(ci);
+  vec2 dd = abs(fr) - sh.xy - EAVE;
+  bool endWall = dd.x > dd.y;
+  wlen = ((endWall ? sh.y : sh.x) + EAVE) * 20.;
+  return vec4((endWall ? fr.y : fr.x) * 20., hash(ci + 21.), pad, sh.z);
 }
 // where the moraine lies: gentle ground between 2600 and 3000 m, off the water
 float moraine(float base, float s, float wet) {
@@ -388,11 +422,32 @@ float h(vec2 xz) {
   hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
   // a village: houses where the map is built-up, only near enough to be more than a pixel
   float bw = smoothstep(0.35, 0.65, cb.z) * (1. - smoothstep(4., 8., LOD));
-  if (bw > 0.) hh += house(xz) * bw;
+  if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
   // lakes lie flat; their shores keep the land's shape
   return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
 }
 float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
+
+// ---- stars: a few thousand in view, most faint, a handful bright, white to blue to orange; only
+// a dark sky lets them through
+vec3 stars(vec3 d) {
+  float el = asin(clamp(d.y, -1., 1.));
+  if (el < 0.) return vec3(0);
+  float az = atan(d.x, -d.z);
+  vec3 s = vec3(0);
+  for (int k = 0; k < 2; k++) {
+    float cell = k == 0 ? 0.007 : 0.0035;
+    vec2 g = vec2(az * cos(el), el) / cell + float(k) * 50.;
+    vec2 id = floor(g), fr = fract(g);
+    if (hash(id + 3.1) > (k == 0 ? .07 : .05)) continue;
+    vec2 at = vec2(hash(id + 1.3), hash(id + 7.7)) * .8 + .1;
+    float r = length((fr - at) * cell) * focal;               // pixels off the star
+    float mag = k == 0 ? 0.1 + 0.9 * pow(hash(id + 9.1), 5.) : 0.04 + 0.06 * hash(id + 9.1);
+    vec3 tint = mix(vec3(0.75, 0.85, 1.), vec3(1., 0.85, 0.65), hash(id + 4.4));
+    s += tint * mag * exp(-r * r / 0.6);
+  }
+  return s;
+}
 
 // ---- sky
 vec3 skyLook(vec3 d) {
@@ -407,10 +462,6 @@ vec3 discs(vec3 rd) {
   vec3 tr = toLight(vec3(0, RE + camAlt, 0), rd);
   c += tr * sunI * 40. * smoothstep(0.99996, 0.99999, ss);
   c += tr * vec3(0.9, 0.92, 1.) * sunI * 0.0016 * smoothstep(0.99994, 0.99997, sm) * night();
-  if (night() > 0. && rd.y > 0.) {
-    vec3 cell = floor(rd * focal * 0.9); float st = hash(cell.xy + cell.z * 17.13), mag = hash(cell.yz + 3.7);
-    c += tr * step(0.9986, st) * mag * mag * 0.012 * night();
-  }
   return c;
 }
 // a layer of cloud: coverage, and how it is lit
@@ -697,33 +748,86 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
   }
   alb = mix(alb, snowC, snow);
+  // streets through the village
+  if (fb.z > 0.2 && n.y > 0.8) {
+    float mainSt; float st = street(pos.xz, lod, mainSt) * smoothstep(0.3, 0.6, fb.z);
+    if (st > 0.) {
+      vec2 w = streetW(pos.xz);
+      // ruts and footprints run along the street
+      float along = mainSt > 0.5 ? w.y : w.x, across = mainSt > 0.5 ? w.x : w.y;
+      float rut = noise(vec2(across / 0.35, along / 6.)) * 0.6 + noise(vec2(across / 1.2, along / 20.)) * 0.4;
+      vec3 trodden = vec3(0.5, 0.49, 0.47) * (0.8 + 0.3 * rut) * (0.9 + 0.2 * grain);
+      vec3 asphalt = vec3(0.07, 0.07, 0.075) * (0.85 + 0.3 * grain);
+      float clear = mainSt * smoothstep(0.55, 0.7, noise(vec2(across / 2., along / 35.)));
+      alb = mix(alb, mix(trodden, asphalt, clear), st * 0.85);
+    }
+  }
   // house walls: old dark larch
   float hwall = smoothstep(0.7, 0.45, n.y) * smoothstep(0.35, 0.65, fb.z);
-  float hwin = 0.;
+  float hwin = 0.; vec2 winCell = vec2(0);
   if (hwall > 0.) {
-    // a chalet: white stone ground floor, dark larch planks above, small dark windows
-    vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
-    vec2 gg; float above = pos.y - hData(pos.xz, gg);
-    float plank = 0.85 + 0.3 * step(0.5, fract(pos.y / 0.25)) * smoothstep(0.3, 0.05, lod);
-    vec3 wood = vec3(0.065, 0.04, 0.025) * plank * (0.8 + 0.4 * grain);
-    vec3 stone = vec3(0.6, 0.58, 0.54) * (0.85 + 0.3 * grain);
+    // a chalet: a stone ground floor (and basement, downhill), weathered larch above, sun-burnt
+    // near black on some, silvered grey on others, streaked down the boards; windows in white
+    // frames with the sky in the glass; a balcony on each wooden floor; the eaves' deep shadow
+    float wlen; vec4 hw = houseWall(pos.xz, wlen); float u = hw.x;
+    float above = pos.y - hw.z, H = hw.w;
+    vec2 gg; float ag = pos.y - hData(pos.xz, gg);
+    float tone = fract(hw.y * 7.31);
+    float streak = 0.8 + 0.4 * noise(vec2(u / 0.7, above / 9.));
+    float board = 0.92 + 0.08 * step(0.5, fract(u / 0.22)) * smoothstep(0.15, 0.04, lod);
+    vec3 wood = mix(vec3(0.045, 0.03, 0.02), vec3(0.085, 0.072, 0.06), tone * tone) * streak * board * (0.9 + 0.2 * grain);
+    float blocks = 0.9 + 0.2 * hash(floor(vec2(u / 0.6, pos.y / 0.35)));
+    vec3 stone = mix(vec3(0.42, 0.4, 0.37), vec3(0.62, 0.6, 0.56), fract(hw.y * 3.7)) * mix(1., blocks, smoothstep(0.2, 0.05, lod)) * (0.85 + 0.3 * grain);
     // one in five is rendered white up to its top floor, which is larch as on the rest: the hotels
     float white = step(0.8, hw.y);
-    float woodFrom = mix(2.8, 7.8, white);
-    vec3 wallC = mix(stone, wood, smoothstep(woodFrom - 0.2, woodFrom + 0.2, above));
-    // balconies: a dark rail across the wooden floors, one per storey
-    float rail = step(fract(above / 3.), 0.12) * smoothstep(woodFrom, woodFrom + 0.5, above) * smoothstep(0.3, 0.05, lod);
-    wallC *= 1. - 0.5 * rail;
-    vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wf = fract(wq);
-    vec2 aw = clamp(vec2(lod / 4., lod / 3.), 0.01, 1.);   // soft edges a pixel wide; a window smaller than a pixel is its average
-    float bx = smoothstep(0.3 - aw.x, 0.3 + aw.x, wf.x) * smoothstep(0.7 + aw.x, 0.7 - aw.x, wf.x);
-    float by = smoothstep(0.3 - aw.y, 0.3 + aw.y, wf.y) * smoothstep(0.75 + aw.y, 0.75 - aw.y, wf.y);
-    hwin = mix(bx * by, 0.18, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * step(1., above);
-    wallC = mix(wallC, vec3(0.02, 0.025, 0.03), hwin);
+    float woodFrom = mix(2.7 + 0.6 * fract(hw.y * 11.), H - 2.8, white);
+    vec3 wallC = mix(stone, wood, smoothstep(woodFrom - 0.1, woodFrom + 0.1, above));
+    // storeys of 2.7 m: a window band in each, a balcony along the wooden ones
+    float st = (above - 0.4) / 2.7, sf = fract(st);
+    // windows: a whole number of them along each wall, spread from corner to corner, none
+    // within 0.8 m of a corner
+    float span = max(2. * wlen - 1.6, 0.5);
+    float nw = max(1., floor(span / (3.2 + 2.2 * fract(hw.y * 5.3))));
+    float sp = span / nw;
+    float wc = (u + wlen - 0.8) / sp;
+    vec2 wf = vec2(wc - clamp(floor(wc), 0., nw - 1.), sf);
+    winCell = vec2(floor(wc) + hw.y * 97., floor(st));
+    vec2 aw = clamp(vec2(lod / sp, lod / 2.7), 0.01, 1.);
+    float ww = 0.12 + 0.06 * fract(hw.y * 9.7);                 // wlen a window's width, in spacings
+    float glass = smoothstep(0.5 - ww - aw.x, 0.5 - ww + aw.x, wf.x) * smoothstep(0.5 + ww + aw.x, 0.5 + ww - aw.x, wf.x)
+                * smoothstep(0.32 - aw.y, 0.32 + aw.y, wf.y) * smoothstep(0.78 + aw.y, 0.78 - aw.y, wf.y);
+    float fw = 0.035;                                            // the frame round it
+    float frame = smoothstep(0.5 - ww - fw - aw.x, 0.5 - ww - fw + aw.x, wf.x) * smoothstep(0.5 + ww + fw + aw.x, 0.5 + ww + fw - aw.x, wf.x)
+                * smoothstep(0.28 - aw.y, 0.28 + aw.y, wf.y) * smoothstep(0.82 + aw.y, 0.82 - aw.y, wf.y) - glass;
+    float inWall = step(0.3, above) * step(above, H - 0.4);
+    hwin = mix(glass, 0.14, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * inWall;
+    frame = max(frame, 0.) * inWall * (1. - smoothstep(0.25, 0.6, max(aw.x, aw.y)));
+    // a balcony: slats a metre high at each wooden floor, dark between, and its shadow below
+    float wooden = smoothstep(woodFrom, woodFrom + 0.3, above) * step(above, H - 0.6);
+    float bal = wooden * step(sf, 0.36) * step(0.02, sf) * step(0.3, fract(hw.y * 13.));
+    float slat = 0.75 + 0.35 * step(0.45, fract(u / 0.16));
+    wallC = mix(wallC, wood * 1.25 * mix(slat, 1., smoothstep(0.08, 0.03, lod)), bal);
+    wallC *= 1. - 0.55 * wooden * smoothstep(0.9, 0.97, sf) * step(0.3, fract(hw.y * 13.));
+    vec3 glassC = vec3(0.035, 0.045, 0.06) + skyLook(reflect(rd, vec3(normalize(n.xz + 1e-5), 0.).xzy)) * 0.12;
+    wallC = mix(wallC, vec3(0.32, 0.3, 0.27), frame);
+    wallC = mix(wallC, glassC, hwin);
+    // under the eaves: the roof stands out over the wall and shades its top
+    wallC *= 1. - 0.6 * smoothstep(H - 1.6, H - 0.2, above);
+    // the snow and the ground hold the light low on the wall
+    wallC *= mix(0.6, 1., smoothstep(0., 1.2, ag));
     alb = mix(alb, wallC, hwall);
   }
   // cracks and hollows hold shadow, crests catch light
   float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
+  // snow next to a house is in its lee: darker at the foot of the wall
+  if (hwall < 0.5 && fb.z > 0.3 && lod < 1.5) {
+    float occ = 0.;
+    for (int k = 0; k < 4; k++) {
+      vec2 o = vec2(cos(float(k) * 1.5708), sin(float(k) * 1.5708)) * 2.2;
+      occ += smoothstep(0., 4., houseTop(pos.xz + o) - pos.y);
+    }
+    ao *= 1. - 0.3 * occ / 4. * smoothstep(0.35, 0.65, fb.z);
+  }
 
   // --- small relief for the light only: rock grain, snow crust, grass clumps
   if (mid > 0.) {
@@ -826,16 +930,22 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a village after dark: lit windows on the house walls, and their glow on the snow around;
   // far off, where a window is smaller than a pixel, their average
   if (lights > 0. && fb.z > 0.) {
-    vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
-    vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wi = floor(wq);
+    // each window lit or not as a whole; far off, where windows blur, a cell of the wall
+    vec2 wi = hwall > 0.5 && lod < 1. ? winCell : floor(vec2(pos.x + pos.z, pos.y) / vec2(4., 3.));
     // some rooms lit, some dim behind curtains, most dark
     float hl = hash(wi + 17.);
     float on = mix(step(0.62, hl) * (0.35 + 0.65 * fract(hl * 37.)), 0.3, smoothstep(0.25, 0.6, lod / 3.));
     vec3 warm = mix(vec3(1., 0.42, 0.12), vec3(1., 0.6, 0.3), hash(wi + 5.));
     float bwm = smoothstep(0.35, 0.65, fb.z);
     // street lamps: pools of warm light on the snow between the houses
-    float lamp = smoothstep(0.62, 0.92, noise(pos.xz / 11.));
-    col += warm * lights * bwm * (hwall * hwin * on * 0.1 + (1. - hwall) * alb * (0.008 + 0.09 * lamp));
+    // street lamps every 25 m along the streets, 18 along the lanes: a pool of light round each
+    vec2 w = streetW(pos.xz);
+    vec2 p1 = vec2(floor(w.x / 60. + .5) * 60. + 1.5, floor(w.y / 25. + .5) * 25.);
+    vec2 p2 = vec2(floor(w.x / 18. + .5) * 18., floor(w.y / 100. + .5) * 100. + 1.2);
+    float lamp = max(exp(-dot(w - p1, w - p1) / 30.), exp(-dot(w - p2, w - p2) / 22.));
+    // the lamps stand in the streets: their light reaches the ground, not the roofs
+    vec2 gl2; float onGround = 1. - smoothstep(1.5, 3., pos.y - hData(pos.xz, gl2));
+    col += warm * lights * bwm * (hwall * hwin * on * 0.1 + (1. - hwall) * alb * (0.003 + 0.005 * onGround + 0.14 * lamp * onGround));
   }
   return col;
 }
@@ -887,6 +997,8 @@ void main() {
   vec3 ro = vec3(0, RE + camAlt, 0);
   if (t < 0.) {
     col = skyLook(rd) + discs(rd);
+    float dark = 1. - smoothstep(0.015, 0.08, dot(col, vec3(0.2126, 0.7152, 0.0722)) * exposure);
+    col += stars(rd) * dark * 2.5 / exposure;
     vec4 c = clouds(eye, rd, 1e9);
     col = mix(col, c.rgb, c.a);
   } else {
@@ -978,7 +1090,8 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   let sAz = Math.acos((Math.sin(dec) - Math.sin(sEl) * Math.sin(lat)) / (Math.cos(sEl) * Math.cos(lat))); // acos gives the morning side, east of the meridian
   const satSun = dirOf(view[0] > 0 ? sAz : Math.PI - sAz, sEl);
   const camAlt = ey;
-  const sunI = 20, moonI = 20 * 0.0025 * (sunEl < -6 * rad ? 1 : 0);
+  // moon: its light as a share of the sun's, ?moon= to change it
+  const sunI = 20, moonI = 20 * +(q.get("moon") || 0.0025) * (sunEl < -6 * rad ? 1 : 0);
 
   // pass 1: the sky table
   const LW = 256, LH = 128;

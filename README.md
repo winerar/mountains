@@ -4,7 +4,7 @@ A live wallpaper of real mountains, drawn close to a photograph: an Android app 
 
 ## The app
 
-A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise, in the evening and at night, following the clock. Morning and evening differ as they do there: the Matterhorn faces the rising sun, and the setting sun goes down behind it. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. The scene lives: ripples run over the Riffelsee in gusts, clouds drift, wisps of mist hang in the valley, snow glitters as the camera moves, stars twinkle and windows breathe. The weather is up to you: clouds, fog and snowfall, snow always under an overcast sky; or real sun and weather, which follow the sun's true height (so dawn, day, evening and night come when they do outside) and the weather now from [Open-Meteo](https://open-meteo.com), where the phone is if you allow the coarse location, else in Zermatt. Only that place, rounded to a tenth of a degree (about 10 km), leaves the phone, and only to Open-Meteo. Six looks colour it all: natural, cinema (teal shadows, warm highlights), film (lifted blacks, cream highlights, coarser grain), vivid, black and white through a red filter (a dark sky), and faded. It draws only while seen (60 frames a second for a move, 30 while the scene lives, 20 for the breathing alone, none with the screen off).
+A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise, at sunset, in the blue hour and at night under the stars, following the clock. Morning and evening differ as they do there: the Matterhorn faces the rising sun, and the setting sun goes down behind it. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. The scene lives: ripples run over the Riffelsee in gusts, clouds drift, wisps of mist hang in the valley, snow glitters as the camera moves, stars twinkle and windows breathe. The weather is up to you: clouds, fog and snowfall, snow always under an overcast sky; or real sun and weather, which follow the sun's true height (so dawn, day, evening and night come when they do outside) and the weather now from [Open-Meteo](https://open-meteo.com), where the phone is if you allow the coarse location, else in Zermatt. Only that place, rounded to a tenth of a degree (about 10 km), leaves the phone, and only to Open-Meteo. Six looks colour it all: natural, cinema (teal shadows, warm highlights), film (lifted blacks, cream highlights, coarser grain), vivid, black and white through a red filter (a dark sky), and faded. It draws only while seen (60 frames a second for a move, 30 while the scene lives, 20 for the breathing alone, none with the screen off).
 
 ```sh
 scripts/setup-sdk.sh        # once per machine: Android SDK 36 into /opt/android-sdk
@@ -14,7 +14,7 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -73,12 +73,13 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `fov` | horizontal field of view, degrees |
 | `sunaz`, `sunel` | sun azimuth from north, clockwise, and elevation, in degrees. Below −6° the moon takes over. |
 | `exp` | exposure on top of the automatic exposure |
+| `moon` | the moon's light as a share of the sun's (default 0.0025); it shines once the sun is 6° down |
 | `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
 | `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
 | `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
-| `lights` | lit windows in the village, 0..1. Houses stand wherever the land cover map says built-up: chalets with a stone ground floor, larch walls and snow on the roofs. |
+| `lights` | lit windows in the village, 0..1. Houses stand wherever the land cover map says built-up, one plot in 20 m, some empty: each on a level pad, turned along the slope, its stone basement showing downhill; a stone ground floor, weathered larch above (sun-burnt near black to silver grey), a low gable roof with 1.2 m eaves and their shadow, a chimney, snow on the roof; windows in a whole number along each wall, framed, the sky in the glass; balconies on the wooden floors; the snow darker at the foot of the walls. Streets run between the plots, main ones every 60 m and lanes every 100 m, trodden grey snow in ruts and cleared asphalt here and there; at night lamps along them light pools on the ground. At night each window is lit or dark as a whole. |
 | `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low; still water gives the distance its mirror shows, and blue marks it. Bake it beside each frame for parallax on the phone. |
 | `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
 | `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
@@ -100,7 +101,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights.
 - **Water.** Lakes are flat. Waves fade into a mirror with distance. A reflection ray marches the terrain. On top come Fresnel, the lake's own colour from the satellite (milky turquoise for glacial lakes), shallows near the shore, and the sun's path.
 - **Weather and light.** Clouds cast shadows on the land. Valley fog has a billowing top lit from above and shadowed by the mountains.
-- **Night and tone.** Stars, the moon, and a blue night vision for the eye. AgX tone mapping.
+- **Night and tone.** Stars (a few hundred in view, most faint, white to blue to orange, only where the sky is dark), the moon opposite the sun, and a blue night vision for the eye. AgX tone mapping.
 
 ## Looks (`web/grade.html`)
 
@@ -118,21 +119,23 @@ dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9
   day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
   evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain), then dusk.py
-  night:   &sunaz=240&sunel=-4.5&haze=0.6
+  twilight: &sunaz=240&sunel=-4.5&haze=0.6
+  night:   &sunaz=240&sunel=-18&haze=0.4&moon=0.006
 ```
 The camera stands 20 m out over the water, so the foreground is the lake, not the shore at its feet. `snow=2650` lies just below the lake, so the shores are white: a winter (or early-summer) look. For summer, lift it above the camera, e.g. `snow=3000`.
 Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `sunaz=118&sunel=-0.4&ridge=1300,40000&haze=1.4&clouds=0.5&cloudalt=4200`):
 ```
 dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500
 ```
-Matterhorn from the north end of Zermatt in winter, over the village. The camera is the same for all four:
+Matterhorn from the north end of Zermatt in winter, over the village. The camera is the same for all five:
 ```
 dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300
 ```
 - day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
 - sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`
 - evening, the sun just set behind the mountain, the clouds lit from below: `sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8`, then `dusk.py` (horizon 0.59)
-- night, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1`
+- twilight, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45`
+- night, under the stars and a bright moon: `sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006`
 
 Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
 ```

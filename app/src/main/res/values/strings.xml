@@ -17,6 +17,7 @@
 	<string name="time_day">day</string>
 	<string name="time_sunrise">sunrise</string>
 	<string name="time_evening">evening</string>
+	<string name="time_twilight">twilight</string>
 	<string name="time_night">night</string>
 
 	<string name="dof_title">depth of field</string>
