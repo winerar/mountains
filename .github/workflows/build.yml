@@ -36,15 +36,28 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         if: env.KEYSTORE_BASE64 != ''
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          # a keystore with one key signs with that key, whatever KEY_ALIAS says
+          aliases=$(keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" \
+            | sed -n 's/^\([^,]*\), .*PrivateKeyEntry.*/\1/p')
+          if ! printf '%s\n' "$aliases" | grep -qxF "${KEY_ALIAS:-mountains}"; then
+            if [ "$(printf '%s\n' "$aliases" | grep -c .)" = 1 ]; then
+              echo "::notice::KEY_ALIAS is not in the keystore; signing with its only key"
+              echo "SIGN_ALIAS=$aliases" >> "$GITHUB_ENV"
+            else
+              echo "::error::KEY_ALIAS is not in the keystore"; exit 1
+            fi
+          fi
 
       - name: Lint, tests, release build
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_ALIAS: ${{ env.SIGN_ALIAS || secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
 
