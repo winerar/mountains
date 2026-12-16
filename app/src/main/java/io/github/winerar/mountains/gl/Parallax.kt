@@ -224,24 +224,54 @@ vec3 graded(vec3 c) {
   return c;
 }
 
-// still water: a few wave trains on the lake's plane, the eye about 2 m above it; waves
-// shorter than two pixels are left out, so the far water stays a mirror
-vec2 ripple(vec2 p) {
+// value noise with its gradient
+vec3 noised(vec2 x) {
+  vec2 i = floor(x), u = fract(x), s = u * u * (3. - 2. * u), ds = 6. * u * (1. - u);
+  float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + 1.);
+  return vec3(a + (b - a) * s.x + (c - a) * s.y + (a - b - c + d) * s.x * s.y, ds * (vec2(b - a, c - a) + (a - b - c + d) * s.yx));
+}
+// still water: the lake's plane, eye metres below the lens. Wave trains spread about the wind
+// and a ruffle of noise give the surface's slope; slopes shift the mirrored image (mostly up and
+// down, as a grazing mirror does), and Fresnel makes a facet tilted toward the eye darker, one
+// tilted away brighter. Waves too short for a pixel are left out, and blur the mirror instead.
+// Returns the shift in frame pixels, the Fresnel shade, and the blur's reach.
+vec4 ripple(vec2 p) {
+  float he = eye > 0. ? eye : 2.;
   float dy = max(horizon * src.y - p.y, 2. * px);
-  float z = 2. * f / dy;
-  vec2 w = vec2(p.x * z / f, z);
-  float foot = z * z / (2. * f);
-  // gusts: slow patches where the wind ruffles the lake
-  float gust = smoothstep(.3, .8, noise(w * vec2(.12, .05) + vec2(time * .06, time * .015)));
-  vec2 g = vec2(0);
-  for (int i = 0; i < 4; i++) {
-    float L = .3 * pow(1.9, float(i)), a = 1.3 + float(i) * 1.7;
+  float z = he * f / dy;
+  vec2 w = vec2(p.x * z / f, z), fp = vec2(z / f, z * z / (f * he));
+  vec2 wd = vec2(.48, -.88);
+  float wind = weather.z;
+  // gusts: cat's paws, patches of ruffled water that drift with the wind between calm streaks
+  float gust = smoothstep(.3, .85, noise((w - wd * time * 1.2) * vec2(.06, .035)));
+  float calm = 1. - .55 * smoothstep(.55, .25, noise(w * vec2(.02, .012) + 4.1));
+  float rough = (.25 + 1.5 * wind) * (.3 + 1.2 * gust) * calm;
+  vec2 g = vec2(0); float lost = 0., aw = atan(wd.y, wd.x);
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i), h = fract(fi * .618034 + .21);
+    float L = .2 * pow(1.6, fi) * (.85 + .3 * h);
+    float a = aw + (h - .5) * 2.4;
     vec2 d = vec2(cos(a), sin(a));
-    float k = 6.2832 / L, ph = dot(w, d) * k - time * sqrt(9.81 * k);
-    g += d * cos(ph) * .0016 * smoothstep(2. * foot, 4. * foot, L);
+    float k = 6.2832 / L, ph = dot(w, d) * k - time * sqrt(9.81 * k) + h * 40.;
+    float s = .006 / (1. + .25 * fi), fd = length(d * fp);
+    float keep = smoothstep(2. * fd, 5. * fd, L);
+    g += d * cos(ph) * s * keep; lost += s * s * (1. - keep);
   }
-  // a tilt of the surface turns the mirrored ray twice as much
-  return 2. * f * g * (.15 + gust);
+  // the ruffle: noise drifting with the wind, at two scales across one another
+  for (int j = 0; j < 2; j++) {
+    float sc = j == 0 ? 2.6 : 6.1, fd = length(fp) * sc;
+    mat2 rot = j == 0 ? mat2(1) : mat2(.8, -.6, .6, .8);
+    vec3 n = noised(rot * (w - wd * time * (.5 + .4 * float(j))) * sc);
+    float s = j == 0 ? .0035 : .002, keep = 1. - smoothstep(.15, .4, fd);
+    g += (n.yz * rot) * sc / 6. * s * keep;
+    lost += s * s * (1. - keep);
+  }
+  g *= rough; lost = sqrt(lost) * rough;
+  // a tilt toward the eye raises the mirrored ray: the image under the horizon moves down
+  float th = atan(he, z), sh = sin(th + 2. * g.y), s0 = sin(th);
+  float r1 = .02 + .98 * pow(1. - clamp(sh, 0., 1.), 5.), r0 = .02 + .98 * pow(1. - s0, 5.);
+  vec2 shift = vec2(2. * f * g.x * (s0 + .25), -2. * f * g.y);
+  return vec4(shift, clamp(r1 / r0, .55, 1.7), min(.6 * f * lost, 6. * px));
 }
 
 void main() {
@@ -283,9 +313,16 @@ void main() {
     }
     if (water) {
       // ripples shake the reflection; a ripple never reaches over the shore
-      vec2 r = p + ripple(p);
+      vec4 rp = ripple(p);
+      vec2 r = p + rp.xy;
       if (!wet(r)) r = p;
-      c += (colAt(r) - c0) * sharp;
+      // the unseen wavelets stretch the mirror up and down, as rough water does
+      vec3 m = colAt(r) * 2.; float mw = 2.;
+      for (int k = 0; k < 4; k++) {
+        vec2 t = r + vec2(0., (float(k) - 1.5) * rp.w);
+        if (wet(t)) { m += colAt(t); mw += 1.; }
+      }
+      c += (m / mw * mix(1., rp.z, .85) - c0) * sharp;
     } else if (open) {
       // clouds drift with the wind: two phases of a flow, each fading in as the other resets
       vec2 fl = (vec2(1., 0.) + (vec2(noise(p / (150. * px) + 3.1), noise(p / (150. * px) + 7.7)) - .5) * .8) * 26. * px;
