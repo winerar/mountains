@@ -80,13 +80,26 @@ const SCENES = "__SCENES__";
 const VFOV = 43.3, PAGES = 5;
 const $ = id => document.getElementById(id);
 const cv = $("cv"), scr = $("scr");
+// any failure is written on the phone's screen, so a black screen always says why
+function fail(msg){
+  const d = document.createElement("pre");
+  d.style.cssText = "position:absolute;inset:0;margin:0;padding:48px 16px;color:#fff;background:#300;font:12px/1.4 monospace;white-space:pre-wrap;overflow:auto;z-index:9";
+  d.textContent = "Превью не запустилось:\n" + msg + "\n\n" + navigator.userAgent;
+  cv.parentElement.appendChild(d);
+}
+window.addEventListener("error", e => fail(String(e.error && e.error.stack || e.message)));
+window.addEventListener("unhandledrejection", e => fail(String(e.reason && e.reason.stack || e.reason)));
+cv.addEventListener("webglcontextlost", () => fail("видеокарта сбросила контекст WebGL (шейдер слишком тяжёлый для неё?)"));
 const gl = cv.getContext("webgl2", { antialias: false });
+if (!gl) throw new Error("нет WebGL2");
 const vs = `#version 300 es
 in vec2 p; out vec2 sp; void main(){ sp = p; gl_Position = vec4(p, 0., 1.); }`;
-function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; }
+function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error("компиляция шейдера: " + gl.getShaderInfoLog(x)); return x; }
 const prog = gl.createProgram();
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog); gl.useProgram(prog);
+gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("сборка шейдера: " + gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
