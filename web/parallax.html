@@ -112,7 +112,13 @@ function tex(unit, img, filter){
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
 }
-const load = s => fetch(s).then(r => r.blob()).then(b => createImageBitmap(b, { premultiplyAlpha: "none", colorSpaceConversion: "none" }));
+// the images are data: URLs; some hosts forbid fetch() of them, so decode the base64 by hand
+const load = s => {
+  const [head, b64] = s.split(","), bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: head.slice(5).split(";")[0] });
+  return createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+};
 
 // stage: 0 screen off, 1 lock screen, 2 home screen
 let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, snow = false, clouds = false, fog = false, grade = 0;
