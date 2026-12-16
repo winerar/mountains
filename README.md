@@ -14,7 +14,7 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -93,7 +93,8 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
   - gullies that run down the slope and branch, after clayjohn's eroded-terrain noise;
   - tilted rock beds that form ledges and walls;
   - blocks, cracks and fine grain;
-  - smooth drifts under snow.
+  - smooth drifts under snow;
+  - a moraine on gentle ground between 2600 and 3000 m, off the water: low knolls and boulders of grey gneiss, snow on their tops, rock on their sides and on the wind-scoured crowns.
 - **Surfaces.** Land cover chooses the material. The satellite gives each one its hue, with the shading of the satellite's own sun divided out. Procedural texture gives detail: rock beds, water streaks, lichen, scree, grass clumps, and a small-scale normal for the light only.
 - **Snow.** Snow lies where it can: on gentle ground, more on shady faces and in hollows. Shadows in it stay soft and blue, and it glitters up close.
 - **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights.
@@ -113,13 +114,13 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 
 Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 3`); the lake is 2756.6 m in the survey:
 ```
-dem=matterhorn&w=480&h=900&fov=24&view=45.98340,7.76290,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650
+dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650
   day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
   evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain), then dusk.py
   night:   &sunaz=240&sunel=-4.5&haze=0.6
 ```
-`snow=2650` lies just below the lake, so the shores are white: a winter (or early-summer) look. For summer, lift it above the camera, e.g. `snow=3000`.
+The camera stands 20 m out over the water, so the foreground is the lake, not the shore at its feet. `snow=2650` lies just below the lake, so the shores are white: a winter (or early-summer) look. For summer, lift it above the camera, e.g. `snow=3000`.
 Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `sunaz=118&sunel=-0.4&ridge=1300,40000&haze=1.4&clouds=0.5&cloudalt=4200`):
 ```
 dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500

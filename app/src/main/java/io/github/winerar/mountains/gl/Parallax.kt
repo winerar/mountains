@@ -241,7 +241,8 @@ void main() {
   vec2 q = sp * view * .5 / zoom - vec2(yaw * f * .01745, 0.);
   // the frame pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), a few steps to solve
   vec2 p = q; float v = 0.;
-  for (int i = 0; i < 5; i++) { v = disp(p); p = q * (1. - min(T.z * v / 10., .7)) + f * T.xy * v / 10.; }
+  // ground nearer than about 170 m moves as if it were there: the step in would walk through it
+  for (int i = 0; i < 5; i++) { v = disp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
   vec3 c = colAt(p);
   // depth of field: the blur circle grows with the distance from the focus, in disparity, as a lens does
   float ap = aperture * px, cmax = 9. * px, coc0 = 0.;
