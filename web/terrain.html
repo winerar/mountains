@@ -287,22 +287,23 @@ float snowLying(float alt, float slope, vec2 nxz, float cav, float glacier, vec2
 // houses on the map's built-up ground: gabled blocks on a loose grid, turned either way, some plots empty
 float house(vec2 xz) {
   vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
-  if (hash(ci + 7.) < 0.5) return 0.;
-  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.2;
+  if (hash(ci + 7.) < 0.38) return 0.;
+  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.16;
   if (hash(ci + 8.) > .5) fr = fr.yx;
-  vec2 hs = vec2(0.28, 0.23);
+  vec2 hs = vec2(0.32, 0.26);
   vec2 dd = abs(fr) - hs; float e = max(dd.x, dd.y);
   if (e > 0.02) return 0.;
-  float H = 5. + 4. * hash(ci + 9.);
-  float roof = 3.5 * (1. - abs(fr.y) / (hs.y + 0.02));
+  // chalets of two or three floors, and among them blocks of four or five, as in Zermatt
+  float H = 6. + 10. * pow(hash(ci + 9.), 1.6);
+  float roof = 2.6 * (1. - abs(fr.y) / (hs.y + 0.02));
   return (H + roof) * smoothstep(0.02, 0., e);
 }
 // where along a house wall this point is (metres), and a number for the house
 vec2 houseWall(vec2 xz) {
   vec2 g2 = xz / 20.; vec2 ci = floor(g2); vec2 fr = fract(g2) - .5;
-  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.2;
+  fr += (vec2(hash(ci + 11.), hash(ci + 12.)) - .5) * 0.16;
   if (hash(ci + 8.) > .5) fr = fr.yx;
-  vec2 dd = abs(fr) - vec2(0.28, 0.23);
+  vec2 dd = abs(fr) - vec2(0.32, 0.26);
   return vec2((dd.x > dd.y ? fr.y : fr.x) * 20., hash(ci + 21.));
 }
 float h(vec2 xz) {
@@ -668,9 +669,15 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
     vec2 gg; float above = pos.y - hData(pos.xz, gg);
     float plank = 0.85 + 0.3 * step(0.5, fract(pos.y / 0.25)) * smoothstep(0.3, 0.05, lod);
-    vec3 wood = vec3(0.075, 0.045, 0.025) * plank * (0.8 + 0.4 * grain);
-    vec3 stone = vec3(0.55, 0.53, 0.5) * (0.85 + 0.3 * grain);
-    vec3 wallC = mix(stone, wood, smoothstep(2.6, 3., above));
+    vec3 wood = vec3(0.065, 0.04, 0.025) * plank * (0.8 + 0.4 * grain);
+    vec3 stone = vec3(0.6, 0.58, 0.54) * (0.85 + 0.3 * grain);
+    // one in five is rendered white up to its top floor, which is larch as on the rest: the hotels
+    float white = step(0.8, hw.y);
+    float woodFrom = mix(2.8, 7.8, white);
+    vec3 wallC = mix(stone, wood, smoothstep(woodFrom - 0.2, woodFrom + 0.2, above));
+    // balconies: a dark rail across the wooden floors, one per storey
+    float rail = step(fract(above / 3.), 0.12) * smoothstep(woodFrom, woodFrom + 0.5, above) * smoothstep(0.3, 0.05, lod);
+    wallC *= 1. - 0.5 * rail;
     vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wf = fract(wq);
     vec2 aw = clamp(vec2(lod / 4., lod / 3.), 0.01, 1.);   // soft edges a pixel wide; a window smaller than a pixel is its average
     float bx = smoothstep(0.3 - aw.x, 0.3 + aw.x, wf.x) * smoothstep(0.7 + aw.x, 0.7 - aw.x, wf.x);
@@ -755,6 +762,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       if (hasColor) ralb = satColor(rp.xz);
       if (hasCover) { coverW(rp.xz, rf, rb); float rw = max(dot(rf, vec3(1)) + dot(rb, vec3(1)), 1e-3);
         ralb = mix(ralb, ralb * 0.6, rf.x / rw); ralb = mix(ralb, vec3(0.82), rb.x / rw * smoothstep(0.5, 0.7, rn.y)); }
+      // the season's snow shows in the mirror as on the shore
+      // (its normal is the coarse one, flatter than the faces the eye sees: a little steeper evens it)
+      ralb = mix(ralb, vec3(0.79, 0.8, 0.82), snowLying(rp.y, rn.y - 0.06, rn.xz, 0., 0., rp.xz));
       vec3 Lr = toLight(vec3(0, RE + rp.y, 0), sun) * sunI * ridgeLit(rp.y, sun);
       vec3 rl = ralb / PI * (Lr * max(dot(rn, sun), 0.) * softShadow(rp + rn * 2., sun, 5.) + skyLook(normalize(rn + vec3(0, 1, 0))) * PI * 0.7);
       vec3 T; vec3 ins = scatter(vec3(0, RE + pos.y, 0), rr, tr, 8, T);
@@ -781,10 +791,14 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   if (lights > 0. && fb.z > 0.) {
     vec2 hw = houseWall(pos.xz); float u = hw.x + hw.y * 40.;
     vec2 wq = vec2(u / 4., pos.y / 3.); vec2 wi = floor(wq);
-    float on = mix(step(0.65, hash(wi + 17.)), 0.35, smoothstep(0.25, 0.6, lod / 3.));
+    // some rooms lit, some dim behind curtains, most dark
+    float hl = hash(wi + 17.);
+    float on = mix(step(0.62, hl) * (0.35 + 0.65 * fract(hl * 37.)), 0.3, smoothstep(0.25, 0.6, lod / 3.));
     vec3 warm = mix(vec3(1., 0.42, 0.12), vec3(1., 0.6, 0.3), hash(wi + 5.));
     float bwm = smoothstep(0.35, 0.65, fb.z);
-    col += warm * lights * bwm * (hwall * hwin * on * 0.07 + (1. - hwall) * alb * 0.03);
+    // street lamps: pools of warm light on the snow between the houses
+    float lamp = smoothstep(0.62, 0.92, noise(pos.xz / 11.));
+    col += warm * lights * bwm * (hwall * hwin * on * 0.1 + (1. - hwall) * alb * (0.008 + 0.09 * lamp));
   }
   return col;
 }
@@ -812,14 +826,16 @@ void main() {
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
     // still water is a mirror: what shows in it is as far as the reflected ray goes
-    if (t > 0. && detLake(pos.xz).y > 0.5) {
+    float water = t > 0. && detLake(pos.xz).y > 0.5 ? 1. : 0.;
+    if (water > 0.) {
       vec3 rr = reflect(rd, vec3(0, 1, 0)); vec3 rp;
       float tr = march(pos + vec3(0, 0.3, 0), rr, 30000., rp);
       t = tr < 0. ? -1. : t + tr;
     }
     float v = t < 0. ? 0. : 10. / max(t, 10.);
     float q16 = floor(v * 65535. + 0.5);
-    outColor = vec4(floor(q16 / 256.) / 255., mod(q16, 256.) / 255., 0., 1.);
+    // blue marks still water, for live ripples on the phone
+    outColor = vec4(floor(q16 / 256.) / 255., mod(q16, 256.) / 255., water, 1.);
     return;
   }
   vec3 col;
@@ -835,10 +851,10 @@ void main() {
     col = surf * T + ins;
   }
   col = valleyFog(col, rd, t < 0. ? 1e9 : t);
-  // at night the eye loses colour
+  // at night the eye loses colour in the dark, not in a lit window
   float nt = night();
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(col, l * vec3(0.55, 0.7, 1.0), nt * 0.75);
+  col = mix(col, l * vec3(0.55, 0.7, 1.0), nt * 0.75 * (1. - smoothstep(0.04, 0.15, l * exposure)));
   col = agx(col * exposure);
   col = pow(col, vec3(1. / 2.2));
   col += (hash(gl_FragCoord.xy + seed * 91.) - 0.5) / 255.;

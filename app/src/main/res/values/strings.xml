@@ -21,6 +21,8 @@
 	<string name="dof_title">depth of field</string>
 	<string name="breathing_title">camera breathes</string>
 	<string name="pages_title">pages turn it</string>
+	<string name="life_title">water, clouds and lights move</string>
+	<string name="snowfall_title">snow falls</string>
 	<string name="on">on</string>
 	<string name="off">off</string>
 

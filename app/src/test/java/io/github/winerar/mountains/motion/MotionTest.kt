@@ -65,4 +65,22 @@ class MotionTest {
 		m.scroll(1f)
 		assertEquals(0f, m.at(0).tx, 1e-6f)
 	}
+
+	@Test
+	fun lifeRunsWhileAwakeAndStopsWithTheScreen() {
+		val m = Motion(still.copy(life = true))
+		m.go(Stage.Lock, 0, jump = true)
+		assertTrue(m.alive(0))
+		assertEquals(1f, m.at(0).life, 1e-6f)
+		assertEquals(0f, m.at(0).snow, 1e-6f)
+		m.go(Stage.Off, 0, jump = true)
+		assertFalse(m.alive(0))
+		assertEquals(0f, m.at(0).life, 1e-6f)
+		m.look = still
+		m.go(Stage.Home, 0, jump = true)
+		assertFalse(m.alive(0))
+		m.look = still.copy(snowfall = true)
+		assertTrue(m.alive(0))
+		assertEquals(1f, m.at(0).snow, 1e-6f)
+	}
 }

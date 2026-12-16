@@ -1,4 +1,4 @@
-<title>Mountain parallax preview</title>
+<title>Mountain live wallpaper</title>
 <meta name="claude:search" content="An interactive preview of a live mountain wallpaper on a phone. Unlock the phone to see the camera step into the scene, and swipe between home screen pages to turn the view; near trees and houses move more than the far peak. It looks like a phone frame on a dark alpine night background.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,6 +29,7 @@ p{color:var(--mute);margin:0 0 18px;max-width:46ch}
 .ctl{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
 button{font:500 16px "Inter Tight",system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:#182133;color:var(--ink);cursor:pointer}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 button.main{background:var(--acc);border-color:var(--acc);color:#1b1206}
 .knobs{display:grid;gap:12px;max-width:420px}
 label{display:grid;grid-template-columns:9em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px;color:var(--mute)}
@@ -44,17 +45,18 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
     <div class="home" id="home" hidden><div class="dots" id="dots"></div><div class="dock"><s></s><s></s><s></s><s></s></div></div>
   </div></div>
   <section>
-    <h1>Церматт, движения камеры</h1>
-    <p>Три состояния, как у «супер-обоев»: выключенный экран — тёмный силуэт издалека, экран блокировки — фокус на вершине, передний план мягко размыт. При разблокировке камера плавно делает шаг вперёд и чуть вниз, и резкость расходится на всю сцену. При листании рабочих столов вид поворачивается. Ближние ели и дома сдвигаются сильнее, Маттерхорн почти стоит — это карта глубины, а не плоский сдвиг картинки.</p>
+    <h1>Маттерхорн, живые обои</h1>
+    <p>Три состояния, как у «супер-обоев»: выключенный экран — тёмный силуэт издалека, экран блокировки — фокус на вершине, при разблокировке камера делает шаг в сцену. При листании рабочих столов вид поворачивается. Сцена живёт: по озеру идёт рябь, облака плывут, в долине тянется дымка, снег искрится, мерцают звёзды и окна; по желанию идёт снег. Шейдер тот же, что в приложении.</p>
+    <div class="ctl" id="scenes"></div>
     <div class="ctl">
       <button class="main" id="lockBtn">Разблокировать</button>
       <button id="powerBtn">Выключить экран</button>
       <button id="prev" aria-label="Предыдущий стол">←</button>
       <button id="next" aria-label="Следующий стол">→</button>
+      <button id="lifeBtn" aria-pressed="true">Жизнь: вкл</button>
+      <button id="snowBtn" aria-pressed="false">Снегопад: выкл</button>
     </div>
     <div class="knobs">
-      <label for="kStep">Шаг при входе<input id="kStep" type="range" min="0" max="12" step="0.5" value="6"><output id="oStep"></output></label>
-      <label for="kSide">Сдвиг при листании<input id="kSide" type="range" min="0" max="6" step="0.25" value="2.5"><output id="oSide"></output></label>
       <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="4" step="0.25" value="2"><output id="oYaw"></output></label>
       <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
       <label for="kAp">Размытие фона<input id="kAp" type="range" min="0" max="160" step="5" value="90"><output id="oAp"></output></label>
@@ -63,112 +65,78 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <label for="kBr">Дыхание камеры<input id="kBr" type="range" min="0" max="1" step="0.05" value="0.5"><output id="oBr"></output></label>
       <label for="kGr">Зерно<input id="kGr" type="range" min="0" max="0.08" step="0.005" value="0.025"><output id="oGr"></output></label>
     </div>
-    <small>На рабочем столе нажмите на любую точку кадра — фокус переедет туда. Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадр запечён один раз вместе с картой глубины; на телефоне остаётся только этот лёгкий шейдер.</small>
+    <small>На рабочем столе нажмите на любую точку кадра — фокус переедет туда. Листайте пальцем или мышью по экрану телефона, стрелками или кнопками. Кадры запечены один раз вместе с картой глубины и маской воды; на телефоне остаётся только этот шейдер.</small>
   </section>
 </main>
 
 <script>
 {
-const COLOR = "__COLOR__", DEPTH = "__DEPTH__";
-const SRC_W = 640, SRC_H = 900, FOCAL = (SRC_W / 2) / Math.tan(31.65 * Math.PI / 360);
-const PAGES = 5;
+// filled in by the build: the phone's own fragment shader, and the baked scenes
+const FRAG = "__FRAG__";
+const SCENES = "__SCENES__";
+const VFOV = 43.3, PAGES = 5;
 const $ = id => document.getElementById(id);
 const cv = $("cv"), scr = $("scr");
 const gl = cv.getContext("webgl2", { antialias: false });
 const vs = `#version 300 es
 in vec2 p; out vec2 sp; void main(){ sp = p; gl_Position = vec4(p, 0., 1.); }`;
-const fs = `#version 300 es
-precision highp float;
-in vec2 sp; out vec4 o;
-uniform sampler2D col, dep;
-uniform vec2 src, view; uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom; uniform vec3 T;
-float disp(vec2 px){ vec2 rg = texture(dep, (px + src * .5) / src).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
-vec3 colAt(vec2 px){ return texture(col, clamp((px + src * .5) / src, vec2(.5) / src, 1. - vec2(.5) / src)).rgb; }
-float hash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
-void main(){
-  // this screen pixel, in source pixels from the centre (y up)
-  vec2 q = sp * view * .5 / zoom - vec2(yaw * f * .01745, 0.);
-  // the source pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), solved by a few steps
-  vec2 p = q; float v = 0.;
-  for (int i = 0; i < 6; i++) { v = disp(p); p = q * (1. - min(T.z * v / 10., .7)) + f * T.xy * v / 10.; }
-  // depth of field: the blur circle grows with the distance from the focus, in disparity like a real lens
-  float coc0 = min(aperture * abs(v - focus), 9.);
-  vec3 c = colAt(p);
-  if (aperture > 0.) {
-    vec3 acc = c; float wsum = 1.;
-    const float GA = 2.39996;
-    for (int i = 1; i < 40; i++) {
-      float r = sqrt(float(i) / 40.) * 9.; float a = float(i) * GA;
-      vec2 sp2 = p + vec2(cos(a), sin(a)) * r;
-      float vi = disp(sp2); float ci = min(aperture * abs(vi - focus), 9.);
-      // a tap counts if its own blur reaches here; a sharper one behind us is not smeared over a blurred front
-      float w = smoothstep(r - 1., r, ci) * (vi + .002 < v ? smoothstep(r - 1., r, coc0) : 1.);
-      acc += colAt(sp2) * w; wsum += w;
-    }
-    c = acc / wsum;
-  }
-  // a soft glow around the brightest light: sun on snow, lit windows at night
-  if (bloom > 0.) {
-    vec3 bl = vec3(0);
-    for (int i = 0; i < 16; i++) {
-      float a = float(i) * 2.39996, r = 4. + 22. * sqrt(float(i) / 16.);
-      vec3 s = colAt(p + vec2(cos(a), sin(a)) * r);
-      bl += max(s - .82, 0.) * (1. - r / 30.);
-    }
-    c += bloom * bl / 16. * 6. * vec3(1., .86, .72);
-  }
-  // screen off: a dim, cold silhouette, as the always-on display would show it
-  float l = dot(c, vec3(.2126, .7152, .0722));
-  c = mix(pow(l, 1.4) * vec3(.5, .6, .8) * .22, c, awake);
-  // vignette and a fine film grain
-  vec2 n = sp * vec2(view.x / view.y, 1.);
-  c *= 1. - vign * smoothstep(.4, 1.5, dot(n, n));
-  c += (hash(gl_FragCoord.xy + seed) - .5) * grain;
-  o = vec4(c, 1.);
-}`;
 function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; }
-const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
-const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
-const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-const U = n => gl.getUniformLocation(pr, n);
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
+gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog); gl.useProgram(prog);
+const U = n => gl.getUniformLocation(prog, n);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const texs = [gl.createTexture(), gl.createTexture()];
 function tex(unit, img, filter){
-  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[unit]);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter);
-  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
 }
-const load = s => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = s; });
+const load = s => fetch(s).then(r => r.blob()).then(b => createImageBitmap(b, { premultiplyAlpha: "none", colorSpaceConversion: "none" }));
 
-// state: unlocked 0..1 (eased), page offset in pages
 // stage: 0 screen off, 1 lock screen, 2 home screen
-let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null;
-// the lock move runs on a clock: a smooth start and a smooth stop, reversible mid-way
+let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, snow = false;
 let tw = { from: 1, to: 1, t0: 0 };
 const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
-// focus, in disparity: the peak on the lock screen; a tap on the home screen moves it there
-const PEAK = 10 / 11500; let focusTo = PEAK, focusNow = PEAK, depthPx = null;
+let scene = null, srcW = 1, srcH = 1, focal = 1, focusTo = 0, focusNow = 0, depthPx = null;
 const knob = id => +$(id).value;
-function setOut(){ $("oStep").textContent = knob("kStep") + " м"; $("oSide").textContent = knob("kSide") + " м"; $("oYaw").textContent = knob("kYaw") + "°";
+function setOut(){ $("oYaw").textContent = knob("kYaw") + "°";
   $("oDur").textContent = knob("kDur") + " с"; $("oAp").textContent = knob("kAp"); $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000);
   $("oBl").textContent = Math.round(knob("kBl") * 100) + "%"; $("oBr").textContent = Math.round(knob("kBr") * 100) + "%"; }
-for (const id of ["kStep","kSide","kYaw","kDur","kAp","kVig","kGr","kBl","kBr"]) $(id).addEventListener("input", setOut);
+for (const id of ["kYaw","kDur","kAp","kVig","kGr","kBl","kBr"]) $(id).addEventListener("input", setOut);
 setOut();
 $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
+
+async function show(i){
+  const s = SCENES[i];
+  const [c, dp] = await Promise.all([load(s.color), load(s.depth)]);
+  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
+  srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
+  const k = new OffscreenCanvas(srcW, srcH).getContext("2d"); k.drawImage(dp, 0, 0); depthPx = k.getImageData(0, 0, srcW, srcH).data;
+  scene = s; focusTo = focusNow = s.peak;
+  [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
+}
+$("scenes").innerHTML = SCENES.map((s, i) => `<button data-i="${i}">${s.name}</button>`).join("");
+$("scenes").onclick = e => { const b = e.target.closest("button"); if (b) show(+b.dataset.i); };
 
 function setStage(n){
   unlockTo = n;
   tw = { from: unlocked, to: unlockTo, t0: performance.now() };
-  focusTo = PEAK;
+  if (scene) focusTo = scene.peak;
   $("lockBtn").textContent = n === 2 ? "Заблокировать" : "Разблокировать";
   $("powerBtn").textContent = n === 0 ? "Включить экран" : "Выключить экран";
   $("lock").hidden = n === 2; $("home").hidden = n !== 2;
   $("lock").classList.toggle("off", n === 0);
   if (n < 2) pageTo = 2;
 }
-const setLock = open => setStage(open ? 2 : 1);
 $("lockBtn").onclick = () => setStage(unlockTo === 2 ? 1 : 2);
 $("powerBtn").onclick = () => setStage(unlockTo === 0 ? 1 : 0);
+$("lifeBtn").onclick = () => { life = !life; $("lifeBtn").textContent = "Жизнь: " + (life ? "вкл" : "выкл"); $("lifeBtn").setAttribute("aria-pressed", life); };
+$("snowBtn").onclick = () => { snow = !snow; $("snowBtn").textContent = "Снегопад: " + (snow ? "вкл" : "выкл"); $("snowBtn").setAttribute("aria-pressed", snow); };
 const go = d => { if (unlockTo < 2) setStage(2); pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo) + d)); };
 $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
 addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
@@ -176,10 +144,9 @@ addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key 
 function focusAt(cx, cy){
   if (!depthPx) return;
   const r = scr.getBoundingClientRect(), x = (cx - r.left) / r.width - .5, y = (cy - r.top) / r.height - .5;
-  // near enough for a tap: the unwarped frame at this point of the screen
-  const vw = SRC_H * r.width / r.height / 1.04, px = Math.round(SRC_W / 2 + x * vw), py = Math.round(SRC_H / 2 + y * SRC_H / 1.04);
-  const i = (Math.max(0, Math.min(SRC_H - 1, py)) * SRC_W + Math.max(0, Math.min(SRC_W - 1, px))) * 4;
-  focusTo = (depthPx[i] * 256 + depthPx[i + 1]) / 65535 || PEAK;
+  const vw = srcH * r.width / r.height / 1.04, px = Math.round(srcW / 2 + x * vw), py = Math.round(srcH / 2 + y * srcH / 1.04);
+  const i = (Math.max(0, Math.min(srcH - 1, py)) * srcW + Math.max(0, Math.min(srcW - 1, px))) * 4;
+  focusTo = (depthPx[i] * 256 + depthPx[i + 1]) / 65535 || scene.peak;
 }
 scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, cx: e.clientX, cy: e.clientY, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
 scr.addEventListener("pointermove", e => {
@@ -200,16 +167,12 @@ function tick(){
 }
 tick(); setInterval(tick, 10000);
 
-Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
-  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
-  { const k = document.createElement("canvas"); k.width = SRC_W; k.height = SRC_H; const x = k.getContext("2d"); x.drawImage(dp, 0, 0); depthPx = x.getImageData(0, 0, SRC_W, SRC_H).data; }
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("dep"), 1);
-  gl.uniform2f(U("src"), SRC_W, SRC_H); gl.uniform1f(U("f"), FOCAL);
+show(0).then(() => {
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = performance.now();
   function frame(now){
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    const k = reduce ? 1 : 1 - Math.exp(-dt * 6);
     const dur = knob("kDur") * 1000 * Math.abs(tw.to - tw.from);
     const x = reduce || dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / dur);
     unlocked = tw.from + (tw.to - tw.from) * ease(x);
@@ -218,20 +181,22 @@ Promise.all([load(COLOR), load(DEPTH)]).then(([c, dp]) => {
     const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     gl.viewport(0, 0, cv.width, cv.height);
-    // the screen shows the frame's full height; its width is the phone's share of it
-    gl.uniform2f(U("view"), SRC_H * w / h, SRC_H);
+    gl.uniform2f(U("src"), srcW, srcH); gl.uniform1f(U("f"), focal); gl.uniform1f(U("px"), srcH / 900);
+    gl.uniform2f(U("view"), srcH * w / h, srcH);
     const eL = Math.min(1, unlocked), e = Math.max(0, unlocked - 1);
-    const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);   // -1 .. 1 across the pages
-    // at rest the camera breathes: slow, tiny, out of step on each axis
+    const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);
     const ts = now / 1000, br = reduce ? 0 : knob("kBr") * eL;
-    gl.uniform3f(U("T"), o * knob("kSide") * e + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
-      knob("kStep") * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
+    gl.uniform3f(U("T"), o * scene.side * e + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
+      scene.step * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
     gl.uniform1f(U("yaw"), o * knob("kYaw") * e + Math.sin(ts * .29) * .08 * br);
     gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
     gl.uniform1f(U("zoom"), 1.04);
-    // the lock screen is shot wide open on the peak; unlocking stops the lens down, so the whole scene sharpens
-    gl.uniform1f(U("aperture"), knob("kAp") * (1 - .7 * e)); gl.uniform1f(U("focus"), focusNow);
+    gl.uniform1f(U("aperture"), knob("kAp") * (1 - e)); gl.uniform1f(U("focus"), focusNow);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
+    gl.uniform1f(U("fade"), 0);
+    gl.uniform1f(U("time"), reduce ? 0 : (now / 1000) % 3600);
+    gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), snow && !reduce ? eL : 0);
+    gl.uniform1f(U("horizon"), scene.horizon); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     requestAnimationFrame(frame);

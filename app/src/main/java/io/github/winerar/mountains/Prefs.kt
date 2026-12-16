@@ -41,10 +41,20 @@ class Prefs(context: Context) {
 		get() = sp.getBoolean(PAGES, true)
 		set(v) = sp.edit { putBoolean(PAGES, v) }
 
+	/** Water, clouds, mist and lights move. */
+	var life: Boolean
+		get() = sp.getBoolean(LIFE, true)
+		set(v) = sp.edit { putBoolean(LIFE, v) }
+
+	/** Snow falls. */
+	var snowfall: Boolean
+		get() = sp.getBoolean(SNOWFALL, false)
+		set(v) = sp.edit { putBoolean(SNOWFALL, v) }
+
 	/** The light to show now. */
 	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
 
-	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages) }
+	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, snowfall) }
 
 	/**
 	 * Calls [onChange] after every change until the returned function is called. The
@@ -68,5 +78,7 @@ class Prefs(context: Context) {
 		const val DOF = "depth_of_field"
 		const val BREATHING = "breathing"
 		const val PAGES = "pages"
+		const val LIFE = "life"
+		const val SNOWFALL = "snowfall"
 	}
 }

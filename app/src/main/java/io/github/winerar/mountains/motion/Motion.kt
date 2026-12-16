@@ -13,7 +13,8 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * Where the camera stands and how the lens is set for one frame. [tx], [ty], [tz] move the
  * camera in metres (right, up, forward); [yaw] turns it in degrees; [aperture] is the blur
  * per unit of disparity, in pixels of a 900-high frame; [awake] goes from the dim screen-off
- * look (0) to full colour (1); [bloom] is the glow's strength.
+ * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
+ * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1.
  */
 data class Shot(
 	val tx: Float,
@@ -23,6 +24,8 @@ data class Shot(
 	val aperture: Float,
 	val awake: Float,
 	val bloom: Float,
+	val life: Float = 0f,
+	val snow: Float = 0f,
 )
 
 /** The settings that shape the motion. */
@@ -32,6 +35,8 @@ data class Look(
 	val depthOfField: Boolean,
 	val breathing: Boolean,
 	val pages: Boolean,
+	val life: Boolean = false,
+	val snowfall: Boolean = false,
 )
 
 /** How long a move from one stage to the next takes, in ms. */
@@ -91,6 +96,9 @@ class Motion(var look: Look) {
 	/** True while the camera breathes: slow frames are enough. */
 	fun breathing(now: Long): Boolean = look.breathing && stageAt(now) > 0f
 
+	/** True while water, clouds or snow move: frames come steadily, though not at the full rate. */
+	fun alive(now: Long): Boolean = (look.life || look.snowfall) && stageAt(now) > 0f
+
 	fun at(now: Long): Shot {
 		val s = stageAt(now)
 		val awake = min(1f, s)
@@ -106,6 +114,8 @@ class Motion(var look: Look) {
 			aperture = if (look.depthOfField) APERTURE * (1f - home) else 0f,
 			awake = awake,
 			bloom = BLOOM * awake,
+			life = if (look.life) awake else 0f,
+			snow = if (look.snowfall) awake else 0f,
 		)
 	}
 }

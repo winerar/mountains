@@ -18,6 +18,8 @@
 	<string name="dof_title">profundidad de campo</string>
 	<string name="breathing_title">la cámara respira</string>
 	<string name="pages_title">las páginas la giran</string>
+	<string name="life_title">agua, nubes y luces se mueven</string>
+	<string name="snowfall_title">nieva</string>
 	<string name="on">sí</string>
 	<string name="off">no</string>
 

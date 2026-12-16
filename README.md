@@ -4,7 +4,7 @@ A live wallpaper of real mountains, drawn close to a photograph: an Android app 
 
 ## The app
 
-A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise and at night, following the clock. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. It draws only while seen and while the camera moves (60 frames a second for a move, 20 for the slow breathing at rest).
+A live wallpaper for Android 13 and up: the Matterhorn from Zermatt or the Riffelsee, by day, at sunrise and at night, following the clock. It moves like the phone: the screen off shows a dim silhouette from further back; the lock screen is in focus on the peak with the near ground soft; unlocking steps the camera in and sharpens everything; the home screens turn the view, near things moving more than far ones. The scene lives: ripples run over the Riffelsee in gusts, clouds drift, wisps of mist hang in the valley, snow glitters as the camera moves, stars twinkle and windows breathe; snowfall is a setting. It draws only while seen (60 frames a second for a move, 30 while the scene lives, 20 for the breathing alone, none with the screen off).
 
 ```sh
 scripts/setup-sdk.sh        # once per machine: Android SDK 36 into /opt/android-sdk
@@ -14,7 +14,7 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share, all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -78,7 +78,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
 | `lights` | lit windows in the village, 0..1. Houses stand wherever the land cover map says built-up: chalets with a stone ground floor, larch walls and snow on the roofs. |
-| `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low. Bake it beside each frame for parallax on the phone. |
+| `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low; still water gives the distance its mirror shows, and blue marks it. Bake it beside each frame for parallax on the phone. |
 | `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
 | `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
 | `seed` | varies clouds, fog and grain |
@@ -127,7 +127,7 @@ dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.
 ```
 - day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
 - sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`
-- night: `sunaz=300&sunel=-14&haze=0.6&lights=1`
+- night, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1`
 
 Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
 ```
@@ -157,5 +157,5 @@ Even good data is about 6–7 m per pixel. A viewpoint works best when its neare
 
 ## Camera moves on the phone
 
-A baked frame plus its depth map is enough for small camera moves without rendering the mountains again: a pixel at disparity v moves to (p - f·T.xy·v/10) / (1 - T.z·v/10) when the camera moves by T metres. `web/parallax.html` tries it: three states (screen off: a dim silhouette from further back; lock; home), a smooth step in when the phone unlocks, a slow breathing at rest, a glow around the brightest light, a turn with parallax when swiping home screens, and depth of field from the same map (the lock screen focused on the peak, sharpening on unlock; a tap moves the focus), with vignette and grain. Bake the frame a little wider than the screen (e.g. 640×900 at `fov=31.65` for a 24° view at 480 wide) so a turn has room. Put the frame and its depth as data: URLs (or paths) in `COLOR` and `DEPTH` at the top of the script.
+A baked frame plus its depth map is enough for small camera moves without rendering the mountains again: a pixel at disparity v moves to (p - f·T.xy·v/10) / (1 - T.z·v/10) when the camera moves by T metres. `web/parallax.html` tries it with the app's own shader, built in with `FRAG` and `SCENES` at the top of the script: three states (screen off: a dim silhouette from further back; lock; home), a smooth step in when the phone unlocks, a slow breathing at rest, a glow around the brightest light, a turn with parallax when swiping home screens, and depth of field from the same map (the lock screen focused on the peak, sharpening on unlock; a tap moves the focus), with vignette and grain. The same shader adds the life: ripples on the water the depth map's blue marks (`horizon` is the lake's mirror line), a flow that drifts the sky, a band of mist (`Mist` in `Places.kt`), glitter, twinkling points and three sheets of falling snow.
 

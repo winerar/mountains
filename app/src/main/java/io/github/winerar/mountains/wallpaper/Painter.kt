@@ -21,6 +21,9 @@ private const val FAST_NS = 1_000_000_000L / 60 - 1_000_000L
 /** And this often while it only breathes: the breathing is slow enough for 20. */
 private const val SLOW_NS = 1_000_000_000L / 20 - 1_000_000L
 
+/** And this often while water, clouds or snow move. */
+private const val LIFE_NS = 1_000_000_000L / 30 - 1_000_000L
+
 /** How long one frame fades into another, as when the hour turns sunrise into day. */
 private const val FADE_MS = 2500f
 
@@ -146,7 +149,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
 		val focus = place?.peak ?: 0f
-		parallax.draw(width, height, motion.at(now), focus, fade(now), (now % 9973) / 100f)
+		val p = place ?: return
+		// the clock the water and snow run on turns over each hour, out of sight among the waves
+		parallax.draw(width, height, motion.at(now), focus, fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f)
 		egl.swap()
 	}
 
@@ -166,9 +171,11 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!shown) return
 		val now = SystemClock.uptimeMillis()
 		val fast = motion.moving(now) || fadeStart >= 0
-		val slow = motion.breathing(now)
+		val alive = motion.alive(now)
+		val slow = alive || motion.breathing(now)
+		val gap = if (fast) FAST_NS else if (alive) LIFE_NS else SLOW_NS
 		// the last frame of a move is always drawn, however soon after the one before
-		if (!(fast || slow) || frameTimeNanos - last >= (if (fast) FAST_NS else SLOW_NS)) {
+		if (!(fast || slow) || frameTimeNanos - last >= gap) {
 			last = frameTimeNanos
 			drawNow()
 		}

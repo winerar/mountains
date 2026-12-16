@@ -16,6 +16,9 @@ data class Place(
 	val peak: Float,
 	val step: Float,
 	val side: Float,
+	val mist: Mist,
+	/** Where still water's horizon (its mirror line) is, as a share of the frame's height above the centre. */
+	val horizon: Float = 0f,
 ) {
 	/** The frame for [time]; a place without a night frame shows its sunrise instead. */
 	fun frame(time: Time): Time = when {
@@ -28,14 +31,29 @@ data class Place(
 	val depthAsset get() = "frames/$id-depth.png"
 }
 
+/**
+ * A band of valley mist drifting with the wind: it lies [distance] metres off and covers what is
+ * farther; [y] is the band's middle and [height] its half height, as shares of the frame's height
+ * above the centre; [amount] is how thick it is at its thickest.
+ */
+data class Mist(val distance: Float, val y: Float, val height: Float, val amount: Float)
+
 /** Every frame is baked with this vertical field of view, whatever its size. */
 const val VFOV_DEGREES = 43.3f
 
 val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
-	Place("zermatt", listOf(Time.Day, Time.Sunrise, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f),
-	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less
-	Place("riffelsee", listOf(Time.Day, Time.Sunrise), peak = 10f / 7_300f, step = 2f, side = 1.5f),
+	// mist hangs over the forest a couple of kilometres up the valley, in front of the mountain's foot
+	Place(
+		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
+		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
+	),
+	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
+	// mist rises from the Zermatt valley, hidden below the far shore
+	Place(
+		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
+		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f,
+	),
 )
 
 fun place(id: String?): Place = PLACES.firstOrNull { it.id == id } ?: PLACES.first()

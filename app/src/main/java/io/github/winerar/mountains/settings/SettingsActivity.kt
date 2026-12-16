@@ -96,6 +96,8 @@ class SettingsActivity : Activity() {
 		root.addView(toggle(R.string.dof_title, prefs.depthOfField) { prefs.depthOfField = it })
 		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
 		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
+		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })
+		root.addView(toggle(R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
 
 		root.addView(link(R.string.set_live) {
 			try {

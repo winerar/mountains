@@ -18,7 +18,7 @@ class PlacesTest {
 
 	@Test
 	fun aPlaceWithoutANightShowsItsSunrise() {
-		val p = Place("x", listOf(Time.Day, Time.Sunrise), 0f, 0f, 0f)
+		val p = Place("x", listOf(Time.Day, Time.Sunrise), 0f, 0f, 0f, Mist(0f, 0f, 0f, 0f))
 		assertEquals(Time.Sunrise, p.frame(Time.Night))
 		assertEquals(Time.Day, p.frame(Time.Day))
 	}
