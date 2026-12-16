@@ -3,9 +3,12 @@ package io.github.winerar.mountains.settings
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -17,11 +20,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.net.toUri
 import io.github.winerar.mountains.BuildConfig
 import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.R
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.update.Release
+import io.github.winerar.mountains.update.Updater
 import io.github.winerar.mountains.wallpaper.Wallpapers
 import io.github.winerar.mountains.weather.Sync
 import kotlin.concurrent.thread
@@ -51,12 +57,29 @@ class SettingsActivity : Activity() {
 	private val sync by lazy { Sync(this, prefs) }
 	private var shown: Bitmap? = null
 	private var status: TextView? = null
+	private val updater by lazy { Updater(this) }
+	private var release: Release? = null
+	private var updating = false
+	private var updateLink: TextView? = null
+	private var updateNote: TextView? = null
+	private var updateText = ""
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		window.decorView.setBackgroundColor(PAGE)
+		updater.clean()
 		render()
 		sync.refresh()
+		look(quiet = true)
+	}
+
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		if (intent.action != Updater.INSTALLED) return
+		// from InstallActivity: only how it went
+		updating = false
+		if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE) == PackageInstaller.STATUS_SUCCESS) note(R.string.update_done)
+		else { updater.clean(); note(R.string.update_failed) }
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -157,8 +180,70 @@ class SettingsActivity : Activity() {
 		})
 		status = text("", 13f, MUTE).also { root.addView(it) }
 		root.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 12f, MUTE).apply { setPadding(0, dp(S5), 0, 0) })
+		updateLink = link(R.string.update_check) {}.also { root.addView(it) }
+		updateNote = text(updateText, 13f, MUTE).also { root.addView(it) }
+		showUpdate()
 
 		setContentView(ScrollView(this).apply { addView(root) })
+	}
+
+	/** Asks GitHub for a newer release; [quiet] says nothing when there is none or no answer. */
+	private fun look(quiet: Boolean) {
+		if (updating) return
+		if (!quiet) note(R.string.update_checking)
+		thread {
+			val r = updater.newer()
+			runOnUiThread {
+				release = r
+				if (!quiet) note(if (r != null) null else R.string.update_none)
+				showUpdate()
+			}
+		}
+	}
+
+	private fun showUpdate() {
+		val link = updateLink ?: return
+		val r = release
+		link.text = if (r != null) getString(R.string.update_to, r.name) else getString(R.string.update_check)
+		link.alpha = if (updating) .4f else 1f
+		link.setOnClickListener { if (!updating) { if (r != null) update(r) else look(quiet = false) } }
+		updateNote?.text = updateText
+	}
+
+	private fun note(res: Int?, vararg args: Any) {
+		updateText = if (res == null) "" else getString(res, *args)
+		showUpdate()
+	}
+
+	/** Downloads [r], checks it, and hands it to Android's installer. */
+	private fun update(r: Release) {
+		if (!updater.allowed()) {
+			// once: Android lets an app install others only when the user says so
+			note(R.string.update_allow)
+			startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+			return
+		}
+		updating = true
+		note(R.string.update_progress, 0)
+		thread {
+			try {
+				val f = updater.fetch(r) { p -> runOnUiThread { note(R.string.update_progress, p) } }
+				runOnUiThread { note(R.string.update_checked) }
+				updater.install(f)
+			} catch (e: Updater.Failed) {
+				runOnUiThread {
+					updating = false
+					note(when (e.why) {
+						Updater.Fail.Network -> R.string.update_network
+						Updater.Fail.Checksum -> R.string.update_checksum
+						Updater.Fail.NotThisApp -> R.string.update_not_app
+						Updater.Fail.NotNewer -> R.string.update_not_newer
+						Updater.Fail.Key -> R.string.update_key
+						Updater.Fail.Install -> R.string.update_failed
+					})
+				}
+			}
+		}
 	}
 
 	/** A row of words, one of them chosen; a tap chooses another and redraws the screen. */

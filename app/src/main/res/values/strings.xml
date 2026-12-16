@@ -49,4 +49,18 @@
 	<string name="still_failed">android did not allow it.</string>
 
 	<string name="version">version %1$s</string>
+	<string name="update_check">check for updates →</string>
+	<string name="update_checking">checking…</string>
+	<string name="update_none">this is the newest version.</string>
+	<string name="update_to">update to %1$s →</string>
+	<string name="update_progress">downloading… %1$d%%</string>
+	<string name="update_checked">checked: the checksum and the signature match. android will ask to install it.</string>
+	<string name="update_allow">allow installs from mountains, then tap update again.</string>
+	<string name="update_network">could not reach github.</string>
+	<string name="update_checksum">the download does not match its checksum: deleted, nothing installed.</string>
+	<string name="update_not_app">the download is not this app: deleted, nothing installed.</string>
+	<string name="update_not_newer">the download is not newer than this version: deleted.</string>
+	<string name="update_key">the download is not signed with this app\'s key: deleted, nothing installed.</string>
+	<string name="update_failed">android did not install it.</string>
+	<string name="update_done">updated.</string>
 </resources>

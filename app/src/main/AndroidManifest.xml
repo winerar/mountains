@@ -7,6 +7,8 @@
 	<uses-permission android:name="android.permission.INTERNET" />
 	<!-- where the phone is, to a town's worth, for that weather and the sun; asked for only then -->
 	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+	<!-- updates from this app's GitHub releases, checked, then installed by Android after the user confirms -->
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
 	<application
 		android:icon="@mipmap/ic_launcher"
@@ -18,12 +20,21 @@
 		<!-- The settings screen: in the app list, and behind the wallpaper picker's settings button. -->
 		<activity
 			android:name=".settings.SettingsActivity"
-			android:exported="true">
+			android:exported="true"
+			android:launchMode="singleTop">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity>
+
+		<!-- Where Android's installer answers an update; not exported, so nothing else can. -->
+		<activity
+			android:name=".update.InstallActivity"
+			android:excludeFromRecents="true"
+			android:exported="false"
+			android:noHistory="true"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
 		<!-- The mountains: a live wallpaper that draws only while seen and moving. -->
 		<service
