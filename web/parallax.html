@@ -226,7 +226,7 @@ show(0).then(() => {
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
     gl.uniform3f(U("weather"), Math.max(clouds ? .55 : 0, .95 * sn), Math.max(fog ? .35 : 0, .3 * sn), .3);
     gl.uniform1i(U("grade"), grade);
-    gl.uniform1f(U("horizon"), scene.horizon); gl.uniform4f(U("mist"), ...scene.mist);
+    gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     requestAnimationFrame(frame);

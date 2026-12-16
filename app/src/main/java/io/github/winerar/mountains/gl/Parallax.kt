@@ -34,7 +34,7 @@ class Parallax {
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
 		GLES30.glGenTextures(3, tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "mist", "weather", "grade")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
@@ -91,6 +91,7 @@ class Parallax {
 		GLES30.glUniform3f(u.getValue("weather"), shot.sky.clouds, shot.sky.fog, shot.sky.wind)
 		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
+		GLES30.glUniform1f(u.getValue("eye"), place.eye)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
 		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Night -> 0.7f }
 		val m = place.mist
@@ -158,7 +159,7 @@ in vec2 sp; out vec4 o;
 uniform sampler2D col, nxt, dep;
 uniform vec2 src, view;
 uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom, fade, px;
-uniform float time, life, snow, horizon;
+uniform float time, life, snow, horizon, eye;
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
 uniform int grade;
@@ -167,6 +168,13 @@ vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * 
 vec3 depAt(vec2 q) { return texture(dep, uvOf(q)).rgb; }
 float disp(vec2 q) { vec2 rg = depAt(q).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
 bool wet(vec2 q) { return depAt(q).b > .5; }
+// the distance the lens sees: still water holds what its mirror shows, but the lens blurs it by
+// how far its surface is, eye metres below and dy pixels under the horizon
+float lensV(vec2 q) {
+  vec3 d = depAt(q);
+  if (d.b > .5 && eye > 0.) return 10. * max(horizon * src.y - q.y, 0.) / (f * eye);
+  return (d.r * 255. * 256. + d.g * 255.) / 65535.;
+}
 // sky with no land within a couple of pixels: an edge pixel there is half rock
 bool clear(vec2 q, float r) {
   return disp(q) == 0. && disp(q + vec2(r, 0)) == 0. && disp(q - vec2(r, 0)) == 0. && disp(q + vec2(0, r)) == 0. && disp(q - vec2(0, r)) == 0.;
@@ -247,14 +255,15 @@ void main() {
   // depth of field: the blur circle grows with the distance from the focus, in disparity, as a lens does
   float ap = aperture * px, cmax = 9. * px, coc0 = 0.;
   if (ap > .5) {
-    coc0 = min(ap * abs(v - focus), cmax);
+    float vd = lensV(p);
+    coc0 = min(ap * abs(vd - focus), cmax);
     vec3 acc = c; float wsum = 1.;
     for (int i = 1; i < 24; i++) {
       float r = sqrt(float(i) / 24.) * cmax; float a = float(i) * 2.39996;
       vec2 s = p + vec2(cos(a), sin(a)) * r;
-      float vi = disp(s); float ci = min(ap * abs(vi - focus), cmax);
+      float vi = lensV(s); float ci = min(ap * abs(vi - focus), cmax);
       // a tap counts if its own blur reaches here; a sharp thing behind is not smeared over a blurred front
-      float w = smoothstep(r - px, r, ci) * (vi + .002 < v ? smoothstep(r - px, r, coc0) : 1.);
+      float w = smoothstep(r - px, r, ci) * (vi + .002 < vd ? smoothstep(r - px, r, coc0) : 1.);
       acc += colAt(s) * w; wsum += w;
     }
     c = acc / wsum;

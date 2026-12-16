@@ -19,6 +19,8 @@ data class Place(
 	val mist: Mist,
 	/** Where still water's horizon (its mirror line) is, as a share of the frame's height above the centre. */
 	val horizon: Float = 0f,
+	/** How high the camera stands over that water, in metres: the lens blurs the water by its own distance. */
+	val eye: Float = 0f,
 ) {
 	/** The frame for [time]; a place without a night or evening frame shows its sunrise instead. */
 	fun frame(time: Time): Time = when {
@@ -52,7 +54,7 @@ val PLACES = listOf(
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
 		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Night), peak = 10f / 7_300f, step = 2f, side = 1.5f,
-		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f,
+		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
 	),
 )
 
