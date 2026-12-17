@@ -53,6 +53,8 @@ val PLACES = listOf(
 	Place(
 		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
+		// the Vispa runs about 45 m below the camera and 600 m off: its ripples are small and far
+		horizon = -0.089f, eye = 45f,
 	),
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore

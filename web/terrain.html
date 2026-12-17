@@ -1062,7 +1062,8 @@ void main() {
       vec3 fa, fb;
       if (hasCover) coverW(pos.xz, fa, fb); else { fa = vec3(1); fb = vec3(0); }
       fb /= max(dot(fa, vec3(1)) + dot(fb, vec3(1)), 1e-3);
-      wat = max(fb.y * smoothstep(0.98, 0.995, normalAt(pos.xz).y), detLake(pos.xz).y);
+      // only the level surface: a wall standing over a lake's outline is no water
+      wat = max(fb.y, detLake(pos.xz).y) * smoothstep(0.98, 0.995, normalAt(pos.xz).y);
     }
     float water = wat > 0.5 ? 1. : 0.;
     if (water > 0.) {

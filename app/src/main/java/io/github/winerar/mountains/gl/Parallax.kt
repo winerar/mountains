@@ -181,8 +181,10 @@ bool clear(vec2 q, float r) {
 }
 vec3 colAt(vec2 q) {
   vec2 uv = clamp(uvOf(q), vec2(.5) / src, 1. - vec2(.5) / src);
-  vec3 c = texture(col, uv).rgb;
-  if (fade > 0.) c = mix(c, texture(nxt, uv).rgb, fade);
+  // always the full picture: drift, ripples and blur sample far apart in neighbouring pixels, and the
+  // GPU would take that for a zoomed out view and fetch a small mipmap, the ridge's dark rock in it
+  vec3 c = textureLod(col, uv, 0.).rgb;
+  if (fade > 0.) c = mix(c, textureLod(nxt, uv, 0.).rgb, fade);
   return c;
 }
 float hash(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
