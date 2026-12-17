@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Real buildings for the renderer, from swisstopo's swissBUILDINGS3D 2.0 (DXF sheets).
+
+    python3 buildings.py NAME OUT_PREFIX SHEET.dxf [SHEET.dxf ...] [--step 0.5] [--box S,W,N,E]
+                         [--roads swissTLM3D_TLM_STRASSE.shp]
+
+Reads NAME.json (the DEM's Web Mercator window) and, when there, NAME-detail.png/-detail-w.png,
+and writes OUT_PREFIX-bld.png, OUT_PREFIX-bld2.png and OUT_PREFIX-bld.json:
+
+  bld.png   R,G  the roof's height, 16 bits: (z - 1000) * 64
+            B    signed distance to the nearest wall, (d + 4) * 16: inside < 64, outside > 64
+  bld2.png  R,G  the building's foot, the same 16 bits
+            B    the building's way, from its walls: 1 + 254 * angle / 90 degrees (0 where none)
+  lane.png  the streets and paths: from swissTLM3D's roads when given, each as wide as its class
+            (255 a street, 150 a path), and else, at half strength, open ground that buildings close
+            in on both sides (a 7 m closing of the footprints)
+  bld.json  the window: origin x0, z0 in the renderer's metres, step, w, h
+
+Each building is moved up or down as one, so its lowest corner stands on the renderer's ground;
+roofs and feet are spread a few texels past the walls, so filtering at the edge stays on the roof.
+Needs ezdxf, pyproj, numpy, scipy, Pillow.
+"""
+import json, math, sys
+import numpy as np
+from PIL import Image
+import ezdxf
+from pyproj import Transformer
+from scipy import ndimage
+
+args = [a for a in sys.argv[1:]]
+step = 0.5
+if "--step" in args:
+    i = args.index("--step"); step = float(args[i + 1]); del args[i:i + 2]
+box = None; roads = None
+if "--roads" in args:
+    i = args.index("--roads"); roads = args[i + 1]; del args[i:i + 2]
+if "--box" in args:
+    i = args.index("--box"); box = [float(a) for a in args[i + 1].split(",")]; del args[i:i + 2]
+name, out, sheets = args[0], args[1], args[2:]
+meta = json.load(open(name + ".json"))
+to84 = Transformer.from_crs("EPSG:2056", "EPSG:4326", always_xy=True)
+
+def merc(lat, lon):
+    n = 2 ** meta["z"]; s = np.sin(np.radians(lat))
+    x = ((lon + 180) / 360 * n * 256 - meta["ox"]) * meta["m"]
+    z = ((0.5 - np.log((1 + s) / (1 - s)) / (4 * math.pi)) * n * 256 - meta["oy"]) * meta["m"]
+    return x, z
+
+# the renderer's ground: the DEM, and the finer survey blended in where it reaches
+def decode(a): a = a.astype(np.float64); return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+dem = decode(np.asarray(Image.open(name + ".png").convert("RGB")))
+try:
+    dmeta = json.load(open(name + "-detail.json"))
+    det = decode(np.asarray(Image.open(name + "-detail.png").convert("RGB")))
+    detw = np.asarray(Image.open(name + "-detail-w.png").convert("RGB"))[..., 0] / 255.
+except FileNotFoundError:
+    dmeta = None
+
+def bilin(a, t):
+    t = t - 0.5; i = np.floor(t).astype(int); f = t - i
+    i0 = np.clip(i, 0, np.array(a.shape[::-1]) - 2)
+    v = lambda dx, dy: a[i0[..., 1] + dy, i0[..., 0] + dx]
+    return (v(0, 0) * (1 - f[..., 0]) + v(1, 0) * f[..., 0]) * (1 - f[..., 1]) + (v(0, 1) * (1 - f[..., 0]) + v(1, 1) * f[..., 0]) * f[..., 1]
+
+def ground(xz):
+    h = bilin(dem, xz / meta["m"])
+    if dmeta:
+        dm = meta["m"] / dmeta["step"]; o = np.array([dmeta["x0"], dmeta["y0"]]) * meta["m"]
+        t = (xz - o) / dm
+        w = bilin(detw, t)  # the texture is filtered linearly, as here
+        inside = np.all((t >= 0) & (t <= np.array([dmeta["w"], dmeta["h"]])), axis=-1)
+        w = np.where(inside, w, 0.)
+        h = h * (1 - w) + bilin(det, t) * w
+    return h
+
+# every building: its triangles, in the renderer's metres
+blds = []
+for path in sheets:
+    for e in ezdxf.readfile(path).modelspace():
+        if e.dxftype() != "POLYLINE" or e.dxf.layer == "Gebaeude unsichtbar": continue
+        tris = []
+        for f in e.faces():
+            v = [tuple(p.dxf.location) for p in f]
+            v = [p for p in v if p[0] > 1e5]  # the fourth corner of a triangle is (0, 0, 0)
+            if len(v) >= 3: tris += [(v[0], v[k], v[k + 1]) for k in range(1, len(v) - 1)]
+        if tris: blds.append(np.array(tris))
+allv = np.concatenate([b.reshape(-1, 3) for b in blds])
+lon, lat = to84.transform(allv[:, 0], allv[:, 1])
+x, z = merc(np.array(lat), np.array(lon))
+xyz = np.stack([x, z, allv[:, 2]], -1)
+k = 0; keep = []
+lat, lon = np.array(lat), np.array(lon)
+for i, b in enumerate(blds):
+    n = b.shape[0] * 3
+    if box is None or (box[0] < lat[k:k + n].mean() < box[2] and box[1] < lon[k:k + n].mean() < box[3]):
+        keep.append(xyz[k:k + n].reshape(-1, 3, 3))
+    k += n
+blds = keep
+xyz = np.concatenate([b.reshape(-1, 3) for b in blds])
+
+x0, z0 = np.floor(xyz[:, 0].min() - 20), np.floor(xyz[:, 1].min() - 20)
+W = int(math.ceil((xyz[:, 0].max() + 20 - x0) / step)); H = int(math.ceil((xyz[:, 1].max() + 20 - z0) / step))
+print(f"{len(blds)} buildings, {W} x {H} texels of {step} m")
+assert W <= 8192 and H <= 8192, "too big for a texture: a coarser --step"
+roof = np.full((H, W), -1e9); foot = np.zeros((H, W)); bid = np.zeros((H, W), np.uint8)
+
+for n, b in enumerate(blds):
+    zmin = b[..., 2].min()
+    lo = b.reshape(-1, 3)[np.argmin(b.reshape(-1, 3)[:, 2])]
+    shift = ground(np.array([[lo[0], lo[1]]]))[0] - zmin
+    # its way: the walls' directions, weighted by length, averaged on four turns of the circle
+    acc = np.zeros(2)
+    for t in b:
+        d = t[:, :2] - t[[1, 2, 0], :2]
+        e1, e2 = t[1, :2] - t[0, :2], t[2, :2] - t[0, :2]
+        if abs(e1[0] * e2[1] - e1[1] * e2[0]) > 1e-3: continue
+        j = np.argmax((d ** 2).sum(1)); a = math.atan2(d[j, 1], d[j, 0]); L = math.hypot(*d[j])
+        acc += L * np.array([math.cos(4 * a), math.sin(4 * a)])
+    way = (math.atan2(acc[1], acc[0]) / 4) % (math.pi / 2)
+    tag = 1 + int(round(way / (math.pi / 2) * 254)) % 255
+    for t in b:
+        p = (t[:, :2] - [x0, z0]) / step   # texel space, texel centres at +0.5
+        e1, e2 = p[1] - p[0], p[2] - p[0]
+        area = e1[0] * e2[1] - e1[1] * e2[0]
+        if abs(area) < 1e-6: continue       # a wall, seen from above
+        i0, j0 = np.floor(p.min(0)).astype(int); i1, j1 = np.ceil(p.max(0)).astype(int)
+        ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
+        c = np.stack([ii + .5, jj + .5], -1) - p[0]
+        u = (c[..., 0] * e2[1] - c[..., 1] * e2[0]) / area
+        v = (e1[0] * c[..., 1] - e1[1] * c[..., 0]) / area
+        m = (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1 + 1e-4)
+        if not m.any(): continue
+        zz = t[0, 2] + u * (t[1, 2] - t[0, 2]) + v * (t[2, 2] - t[0, 2]) + shift
+        jj, ii, zz = jj[m], ii[m], zz[m]
+        top = zz > roof[jj, ii]
+        roof[jj[top], ii[top]] = zz[top]; foot[jj[top], ii[top]] = zmin + shift; bid[jj[top], ii[top]] = tag
+
+has = roof > -1e8
+# a one-texel crack between two roofs is no lane: close it
+mask = ndimage.binary_closing(has, iterations=1) | has
+_, idx = ndimage.distance_transform_edt(~has, return_indices=True)
+dout = ndimage.distance_transform_edt(~mask)
+din = ndimage.distance_transform_edt(mask)
+sdf = np.where(mask, -(din - .5), dout - .5) * step
+# outside, each texel takes the nearest roof's height and foot
+roof = roof[idx[0], idx[1]]; foot = foot[idx[0], idx[1]]
+bid2 = bid[idx[0], idx[1]]
+bid = np.where(mask, bid2, 0)
+
+def enc16(a):
+    v = np.clip(np.round((a - 1000) * 64), 0, 65535).astype(np.uint32)
+    return (v >> 8).astype(np.uint8), (v & 255).astype(np.uint8)
+r1, g1 = enc16(roof); b1 = np.clip(np.round((sdf + 4) * 16), 0, 255).astype(np.uint8)
+r2, g2 = enc16(foot)
+Image.fromarray(np.stack([r1, g1, b1], -1)).save(out + "-bld.png", optimize=True)
+Image.fromarray(np.stack([r2, g2, bid.astype(np.uint8)], -1)).save(out + "-bld2.png", optimize=True)
+r = int(round(7 / step)); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+closed = ndimage.binary_closing(mask, structure=(xx * xx + yy * yy) <= r * r, iterations=1, border_value=0)
+gaps = (closed & ~mask).astype(np.float32) * (.5 if roads else 1.)
+lane = gaps
+if roads:
+    import pyogrio
+    from PIL import ImageDraw
+    back = Transformer.from_crs("EPSG:4326", "EPSG:2056", always_xy=True)
+    bx0, by0 = back.transform(box[1], box[0]) if box else (0, 0); bx1, by1 = back.transform(box[3], box[2]) if box else (1e7, 1e7)
+    r = pyogrio.raw.read(roads, bbox=(bx0, by0, bx1, by1), columns=["OBJEKTART", "KUNSTBAUTE"])
+    from shapely import from_wkb
+    width = {"1m Weg": (1.2, 150), "1m Wegfragment": (1.2, 150), "2m Weg": (2.2, 150), "2m Wegfragment": (2.2, 150),
+             "3m Strasse": (3.6, 255), "4m Strasse": (4.6, 255), "6m Strasse": (6.5, 255), "8m Strasse": (8.5, 255), "10m Strasse": (10., 255)}
+    img = Image.new("L", (W, H), 0); dr = ImageDraw.Draw(img); n = 0
+    order = sorted(range(len(r[2])), key=lambda i: width.get(r[3][0][i], (0, 0))[1])   # streets over paths
+    for i in order:
+        kind, art = r[3][0][i], r[3][1][i]
+        if kind not in width or (art and "Tunnel" in art): continue
+        wm, val = width[kind]
+        g = from_wkb(r[2][i]); c = np.asarray(g.coords)
+        lo, la = back.transform(c[:, 0], c[:, 1], direction="INVERSE")
+        x, z = merc(np.array(la), np.array(lo))
+        pts = list(zip((x - x0) / step, (z - z0) / step)); wpx = wm / step
+        dr.line(pts, fill=val, width=max(1, int(round(wpx))))
+        for p_ in pts: dr.ellipse([p_[0] - wpx / 2, p_[1] - wpx / 2, p_[0] + wpx / 2, p_[1] + wpx / 2], fill=val)
+        n += 1
+    print(n, "roads and paths")
+    lane = np.maximum(np.asarray(img, np.float32) / 255., gaps * .59)
+lane = ndimage.gaussian_filter(lane, .4 / step)
+Image.fromarray(np.clip(lane * 255, 0, 255).astype(np.uint8)).save(out + "-lane.png", optimize=True)
+json.dump({"x0": float(x0), "z0": float(z0), "step": step, "w": W, "h": H}, open(out + "-bld.json", "w"))
+print("roofs", float(roof[mask].min()), float(roof[mask].max()))

@@ -14,6 +14,8 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 CI builds every push; a push to `main` publishes the signed APK as a GitHub release. Signing comes from the repository's secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
+The settings screen checks the latest release and offers "update to …". The APK is installed only if its SHA-256 matches the digest GitHub lists for the release asset, it is the same app with a higher version, and it is signed with the same key as the installed app; Android then asks to confirm. The first update asks to allow installs from mountains.
+
 The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
@@ -24,6 +26,7 @@ The tools started in `cube-launcher` under `tools/terrain`; their history came a
   ```
   pip install numpy pillow rasterio mgrs
   ```
+- For `buildings.py` also `ezdxf`, `pyproj`, `scipy`, `shapely` and `pyogrio`.
 - Node with `playwright` and its Chromium. The shader runs on the GPU, or on SwiftShader when there is none.
 - Behind a proxy with its own CA, set `CURL_CA_BUNDLE` for GDAL.
 
@@ -54,6 +57,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, `NAME-detail-w.png` (red: a weight that fades out at the edges of the survey; green: still water, found where the survey is flat to the centimetre), and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
 - `sculpt.py`: gives back towers the data cut off, at their true heights, shaped from photos: flat granite faces, almost vertical walls from the foot up, then the faces close into the summit; an ice mushroom on top where asked. Towers come from a list like `peaks/fitzroy.txt` (top, foot, plan size and turn, where the faces start to close, rime); each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It also writes `NAME-rock.png` (red: bare granite, green: summit ice), which the renderer paints as warm pale stone with dark streaks down the cracks and keeps free of snow. It keeps the data as `NAME-raw.png` and starts from it each run.
 - `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
+- `buildings.py`: the real buildings and streets of a village, for Switzerland. It takes swissBUILDINGS3D 2.0 sheets (DXF, from data.geo.admin.ch, collection `ch.swisstopo.swissbuildings3d_2`) and, if given, the roads of swissTLM3D (`swissTLM3D_TLM_STRASSE.shp` from the national shapefile archive): `python3 -I buildings.py data/matterhorn data/matterhorn 1348-11.dxf 1348-12.dxf --box 45.995,7.735,46.035,7.770 --roads swissTLM3D_TLM_STRASSE.shp`. It writes `NAME-bld.png` (roof heights and the distance to the nearest wall, every 0.5 m), `NAME-bld2.png` (each building's foot and its way, from its walls), `NAME-lane.png` (streets as wide as their class, paths, and yards between houses) and `NAME-bld.json`. Each building is set on the renderer's own ground at its lowest corner. Where these exist the renderer draws them instead of the invented houses and streets; `bld=0` turns them off.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
 - `web/terrain.html`: the renderer.
@@ -67,6 +71,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `dem` | place name in `data/` |
 | `w`, `h` | frame size |
 | `ss` | supersampling: `ss`² jittered passes, averaged |
+| `aa` | antialiasing where it shows: after the first pass, pixels whose brightness jumps against a neighbour (and those next to them) get `aa` samples in all. `aa=6` costs about half a frame more, `ss=2` three frames more. `aat` is the jump, 0..255 (default 10). |
 | `view` | camera: lat, lon, metres above ground |
 | `look` | aim point: lat, lon, metres relative to the ground there |
 | `alt`, `lookalt` | camera and aim heights in metres above sea level, instead of above the ground. Use them with `detail.py`, whose ground can be metres off the base heights. |
@@ -77,9 +82,10 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
 | `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
 | `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
+| `bld` | `0` leaves out the real buildings and streets of `buildings.py` and draws invented ones |
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
-| `lights` | lit windows in the village, 0..1. Houses stand wherever the land cover map says built-up, one plot in 20 m, some empty: each on a level pad, turned along the slope, its stone basement showing downhill; a stone ground floor, weathered larch above (sun-burnt near black to silver grey), a low gable roof with 1.2 m eaves and their shadow, a chimney, snow on the roof; windows in a whole number along each wall, framed, the sky in the glass; balconies on the wooden floors; the snow darker at the foot of the walls. Streets run between the plots, main ones every 60 m and lanes every 100 m, trodden grey snow in ruts and cleared asphalt here and there; at night lamps along them light pools on the ground. At night each window is lit or dark as a whole. |
+| `lights` | lit windows in the village, 0..1. Where `buildings.py` has run, the houses and streets are the real ones: walls plumb under each roof edge, the roofs as surveyed, windows only where a whole one fits on a flat stretch of wall, the streets of swissTLM3D cleared to asphalt in places, paths of trodden snow, lamps along the streets. Elsewhere houses stand wherever the land cover map says built-up, one plot in 20 m, some empty: each on a level pad, turned along the slope, its stone basement showing downhill; a stone ground floor, weathered larch above (sun-burnt near black to silver grey), a low gable roof with 1.2 m eaves and their shadow, a chimney, snow on the roof; windows in a whole number along each wall, framed, the sky in the glass; balconies on the wooden floors; the snow darker at the foot of the walls. Streets run between the plots, main ones every 60 m and lanes every 100 m, trodden grey snow in ruts and cleared asphalt here and there; at night lamps along them light pools on the ground. At night each window is lit or dark as a whole. |
 | `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low; still water gives the distance its mirror shows, and blue marks it. Bake it beside each frame for parallax on the phone. |
 | `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
 | `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
@@ -161,6 +167,7 @@ Even good data is about 6–7 m per pixel. A viewpoint works best when its neare
 - Terrain Tiles: open data from many sources (SRTM, GMTED, national surveys). See the attribution list of the Terrain Tiles dataset on the AWS Open Data registry.
 - ESA WorldCover: © ESA WorldCover project 2021, CC BY 4.0.
 - swissALTI3D: © swisstopo, free geodata (OGD), attribution required.
+- swissBUILDINGS3D 2.0 and swissTLM3D (buildings, streets): © swisstopo, free geodata (OGD), attribution required.
 - Sentinel-2: contains modified Copernicus Sentinel data, free and open.
 
 ## Camera moves on the phone

@@ -78,6 +78,12 @@ void main() {
 uniform sampler2D dem, cover, color, skyLut, det, detW, rockTex;
 uniform bool hasRock;   // towers rebuilt by sculpt.py: red bare granite, green summit ice
 uniform bool hasDet;
+// real buildings (swissBUILDINGS3D, by buildings.py): roof heights, distance to the walls, feet,
+// a number for each, and the lanes between them
+uniform sampler2D bld, bld2, laneTex;
+uniform bool hasBld;
+uniform vec2 bldOrigin, bldSize;   // metres, texels
+uniform float bldStep;
 uniform vec2 detOrigin, detSize;   // metres, texels
 uniform float detMpp;
 uniform vec2 demSize, coverSize;
@@ -294,6 +300,24 @@ float street(vec2 xz, float lod, out float main) {
   main = smoothstep(2.3 + lod, 1.9, d.x);
   return max(main, smoothstep(1.6 + lod, 1.2, d.y));
 }
+// ---- the real buildings: where the survey has them, they stand in for the invented ones
+bool inBld(vec2 xz) {
+  if (!hasBld) return false;
+  vec2 t = (xz - bldOrigin) / bldStep;
+  return all(greaterThanEqual(t, vec2(3))) && all(lessThan(t, bldSize - 3.));
+}
+// metres to the nearest wall, negative inside; filtered, so walls are straight between texels
+float bldSdf(vec2 xz) { return texture(bld, (xz - bldOrigin) / (bldStep * bldSize)).b * 255. / 16. - 4.; }
+float bldDec(vec4 c) { return (c.r * 255. * 256. + c.g * 255.) / 64. + 1000.; }
+// a height (roof or foot), 16 bits over two channels: decoded texel by texel, then blended
+float bldH(sampler2D tx, vec2 xz) {
+  vec2 t = (xz - bldOrigin) / bldStep - .5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
+  return mix(mix(bldDec(texelFetch(tx, i, 0)), bldDec(texelFetch(tx, i + ivec2(1, 0), 0)), f.x),
+             mix(bldDec(texelFetch(tx, i + ivec2(0, 1), 0)), bldDec(texelFetch(tx, i + ivec2(1, 1), 0)), f.x), f.y);
+}
+float realTop(vec2 xz) { return bldSdf(xz) > 0. ? -1e5 : bldH(bld, xz); }
+float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
+vec2 BLD_T = vec2(1, 0);   // along the wall last found by houseWall
 // houses on the map's built-up ground: one plot per 20 m cell, some empty. Each house stands on a
 // level pad at the height of its plot's middle, turned along the slope, so its walls are plumb and
 // its eaves level; downhill its stone basement shows
@@ -317,6 +341,7 @@ vec4 houseShape(vec2 ci) {
 const float EAVE = .06;   // the roof reaches 1.2 m past the walls
 // the height of a house's roof at this point, or far below the ground where there is none
 float houseTop(vec2 xz) {
+  if (inBld(xz)) return realTop(xz);
   vec2 fr, ci; float pad;
   if (!housePlot(xz, fr, ci, pad)) return -1e5;
   vec4 sh = houseShape(ci);
@@ -332,6 +357,21 @@ float houseTop(vec2 xz) {
 // on a house's wall: where along it (metres from its middle), a number for the house, its pad and
 // its eave height; [wlen] is half the wall's length
 vec4 houseWall(vec2 xz, out float wlen) {
+  if (inBld(xz)) {
+    // a real wall: its way from the distance's slope, its house, foot and eaves just inside it
+    const float e = .4;
+    vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+    vec2 n = normalize(g + vec2(1e-6, 0));
+    vec2 in_ = xz - n * (.6 + max(bldSdf(xz), 0.));
+    float foot = bldH(bld2, in_), top = bldH(bld, in_);
+    // along the wall: the building's own way, steady from pixel to pixel (the distance's slope
+    // wavers, and a waver of a thousandth turns into metres this far from the origin)
+    float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
+    vec2 t1 = vec2(cos(way), sin(way)), t2 = vec2(-t1.y, t1.x);
+    BLD_T = abs(dot(t1, n)) < abs(dot(t2, n)) ? t1 : t2;
+    wlen = -1.;   // none: the windows find the corners themselves
+    return vec4(dot(xz - bldOrigin, BLD_T), fract(way * 41.3 + foot * .37), foot, max(top - foot, 3.));
+  }
   vec2 fr, ci; float pad; wlen = 1.;
   if (!housePlot(xz, fr, ci, pad)) return vec4(0, 0, -1e5, 0);
   vec4 sh = houseShape(ci);
@@ -421,8 +461,13 @@ float h(vec2 xz) {
   }
   hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
   // a village: houses where the map is built-up, only near enough to be more than a pixel
-  float bw = smoothstep(0.35, 0.65, cb.z) * (1. - smoothstep(4., 8., LOD));
-  if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
+  if (inBld(xz)) {
+    float lg = 1. - smoothstep(4., 8., LOD);
+    if (lg > 0.) { float rt = realTop(xz); if (rt > -1e4) hh = mix(hh, max(hh, rt), lg); }
+  } else {
+    float bw = smoothstep(0.35, 0.65, cb.z) * (1. - smoothstep(4., 8., LOD));
+    if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
+  }
   // lakes lie flat; their shores keep the land's shape
   return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
 }
@@ -648,6 +693,15 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   if (hasCover) coverW(pos.xz, fa, fb);
   else { fa = vec3(0, smoothstep(0.75, 0.9, n.y) * (1. - smoothstep(2200., 2600., alt)), 1); fb = vec3(0); }
   float wsum = max(dot(fa, vec3(1)) + dot(fb, vec3(1)), 1e-3); fa /= wsum; fb /= wsum;
+  // among the real buildings, the village is where they are: on them and close round them
+  bool real = inBld(pos.xz);
+  float bsd = real ? bldSdf(pos.xz) : 99.;
+  if (real) {
+    float bwR = 1. - smoothstep(6., 11., bsd), rest = 1. - fb.z;
+    float k = rest > 1e-3 ? (1. - bwR) / rest : 0.;
+    fa *= k; fb.xy *= k; fb.z = bwR;
+    if (rest <= 1e-3) fb.x += 1. - bwR;
+  }
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
   { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
@@ -750,11 +804,17 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   alb = mix(alb, snowC, snow);
   // streets through the village
   if (fb.z > 0.2 && n.y > 0.8) {
-    float mainSt; float st = street(pos.xz, lod, mainSt) * smoothstep(0.3, 0.6, fb.z);
+    float mainSt; float st;
+    // among the real buildings the lanes are where they close in on both sides
+    // the real streets (swissTLM3D): 1 a street, cleared down to the asphalt in places; .6 a path
+    // of trodden snow; .3 a yard between houses
+    if (real) { float ln = laneAt(pos.xz); st = smoothstep(.12, .4, ln) * smoothstep(.1, .5, bsd); mainSt = smoothstep(.7, .95, ln); }
+    else st = street(pos.xz, lod, mainSt) * smoothstep(0.3, 0.6, fb.z);
     if (st > 0.) {
       vec2 w = streetW(pos.xz);
       // ruts and footprints run along the street
       float along = mainSt > 0.5 ? w.y : w.x, across = mainSt > 0.5 ? w.x : w.y;
+      if (real) { along = w.x + w.y; across = w.x - w.y; }
       float rut = noise(vec2(across / 0.35, along / 6.)) * 0.6 + noise(vec2(across / 1.2, along / 20.)) * 0.4;
       vec3 trodden = vec3(0.5, 0.49, 0.47) * (0.8 + 0.3 * rut) * (0.9 + 0.2 * grain);
       vec3 asphalt = vec3(0.07, 0.07, 0.075) * (0.85 + 0.3 * grain);
@@ -763,7 +823,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
   }
   // house walls: old dark larch
-  float hwall = smoothstep(0.7, 0.45, n.y) * smoothstep(0.35, 0.65, fb.z);
+  float hwall = smoothstep(0.7, 0.45, n.y) * smoothstep(0.35, 0.65, fb.z) * (real ? 1. - smoothstep(.5, 1.2, abs(bsd)) : 1.);
   float hwin = 0.; vec2 winCell = vec2(0);
   if (hwall > 0.) {
     // a chalet: a stone ground floor (and basement, downhill), weathered larch above, sun-burnt
@@ -786,20 +846,29 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float st = (above - 0.4) / 2.7, sf = fract(st);
     // windows: a whole number of them along each wall, spread from corner to corner, none
     // within 0.8 m of a corner
-    float span = max(2. * wlen - 1.6, 0.5);
-    float nw = max(1., floor(span / (3.2 + 2.2 * fract(hw.y * 5.3))));
-    float sp = span / nw;
-    float wc = (u + wlen - 0.8) / sp;
-    vec2 wf = vec2(wc - clamp(floor(wc), 0., nw - 1.), sf);
+    float ww = 0.12 + 0.06 * fract(hw.y * 9.7);                 // half a window's width, in spacings
+    float sp, wc, whole = 1.; vec2 wf;
+    if (wlen > 0.) {
+      float span = max(2. * wlen - 1.6, 0.5);
+      float nw = max(1., floor(span / (3.2 + 2.2 * fract(hw.y * 5.3))));
+      sp = span / nw; wc = (u + wlen - 0.8) / sp;
+      wf = vec2(wc - clamp(floor(wc), 0., nw - 1.), sf);
+    } else {
+      // a real wall, its length unknown here: windows at a steady spacing, and only those whose
+      // whole width and 0.7 m either side lie on the same flat wall
+      sp = 3.2 + 2.2 * fract(hw.y * 5.3); wc = u / sp; wf = vec2(fract(wc), sf);
+      vec2 pc = pos.xz + BLD_T * ((floor(wc) + .5) * sp - u);
+      float reach = ww * sp + .7;
+      whole = step(abs(bldSdf(pc + BLD_T * reach)), .3) * step(abs(bldSdf(pc - BLD_T * reach)), .3);
+    }
     winCell = vec2(floor(wc) + hw.y * 97., floor(st));
     vec2 aw = clamp(vec2(lod / sp, lod / 2.7), 0.01, 1.);
-    float ww = 0.12 + 0.06 * fract(hw.y * 9.7);                 // wlen a window's width, in spacings
     float glass = smoothstep(0.5 - ww - aw.x, 0.5 - ww + aw.x, wf.x) * smoothstep(0.5 + ww + aw.x, 0.5 + ww - aw.x, wf.x)
                 * smoothstep(0.32 - aw.y, 0.32 + aw.y, wf.y) * smoothstep(0.78 + aw.y, 0.78 - aw.y, wf.y);
     float fw = 0.035;                                            // the frame round it
     float frame = smoothstep(0.5 - ww - fw - aw.x, 0.5 - ww - fw + aw.x, wf.x) * smoothstep(0.5 + ww + fw + aw.x, 0.5 + ww + fw - aw.x, wf.x)
                 * smoothstep(0.28 - aw.y, 0.28 + aw.y, wf.y) * smoothstep(0.82 + aw.y, 0.82 - aw.y, wf.y) - glass;
-    float inWall = step(0.3, above) * step(above, H - 0.4);
+    float inWall = step(0.3, above) * step(above, H - 0.4) * whole;
     hwin = mix(glass, 0.14, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * inWall;
     frame = max(frame, 0.) * inWall * (1. - smoothstep(0.25, 0.6, max(aw.x, aw.y)));
     // a balcony: slats a metre high at each wooden floor, dark between, and its shadow below
@@ -943,6 +1012,16 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     vec2 p1 = vec2(floor(w.x / 60. + .5) * 60. + 1.5, floor(w.y / 25. + .5) * 25.);
     vec2 p2 = vec2(floor(w.x / 18. + .5) * 18., floor(w.y / 100. + .5) * 100. + 1.2);
     float lamp = max(exp(-dot(w - p1, w - p1) / 30.), exp(-dot(w - p2, w - p2) / 22.));
+    if (real) {
+      // a lamp in the lanes now and then: the four cells of 16 m about here, one candidate each
+      lamp = 0.;
+      vec2 c0 = floor(pos.xz / 16. - .5);
+      for (int k = 0; k < 4; k++) {
+        vec2 c = c0 + vec2(k & 1, k >> 1);
+        vec2 lp = (c + .5 + (vec2(hash(c + 41.), hash(c + 43.)) - .5) * .6) * 16.;
+        if (laneAt(lp) > .8 && bldSdf(lp) > 1.5) lamp = max(lamp, exp(-dot(pos.xz - lp, pos.xz - lp) / 26.));
+      }
+    }
     // the lamps stand in the streets: their light reaches the ground, not the roofs
     vec2 gl2; float onGround = 1. - smoothstep(1.5, 3., pos.y - hData(pos.xz, gl2));
     col += warm * lights * bwm * (hwall * hwin * on * 0.1 + (1. - hwall) * alb * (0.003 + 0.005 * onGround + 0.14 * lamp * onGround));
@@ -965,7 +1044,11 @@ vec3 agx(vec3 c) {
   c = mi * c; return pow(max(c, 0.), vec3(2.2));
 }
 
+// edge-adaptive antialiasing: later passes draw only the pixels the mask marks
+uniform sampler2D aaMask;
+uniform int aaOn;
 void main() {
+  if (aaOn == 1 && texelFetch(aaMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard;
   vec2 uv = (gl_FragCoord.xy + jitter - res * 0.5) / focal;
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
@@ -1068,6 +1151,8 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const detMeta = await fetch(name + "-detail.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const detImg = detMeta ? await image(name + "-detail.png") : null, detWImg = detMeta ? await image(name + "-detail-w.png") : null;
   const rockImg = await image(name + "-rock.png");
+  const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
+  const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
     return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
   const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
@@ -1120,7 +1205,13 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(4, detImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(5, detWImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  texture(7, bldImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  texture(8, bld2Img, gl.RGBA8, gl.RGBA, gl.NEAREST);
+  texture(9, laneImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   const u = use(program("fs"));
+  gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
+  if (bldMeta) { gl.uniform2f(u("bldOrigin"), bldMeta.x0, bldMeta.z0); gl.uniform2f(u("bldSize"), bldMeta.w, bldMeta.h); gl.uniform1f(u("bldStep"), bldMeta.step); }
+  else { gl.uniform2f(u("bldSize"), 1, 1); gl.uniform1f(u("bldStep"), 1); }
   gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockTex"), 6); gl.uniform1i(u("hasRock"), rockImg ? 1 : 0); gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
   if (detMeta) { gl.uniform2f(u("detOrigin"), detMeta.x0 * meta.m, detMeta.y0 * meta.m); gl.uniform2f(u("detSize"), detMeta.w, detMeta.h); gl.uniform1f(u("detMpp"), meta.m / detMeta.step); }
   else { gl.uniform2f(u("detSize"), 1, 1); gl.uniform1f(u("detMpp"), 1); }
@@ -1144,7 +1235,33 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
     gl.blendColor(0, 0, 0, 1 / (k + 1));
     for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish(); }
   }
-  window.info = { eye: [ex, ey, ez], skyLum, autoExp };
+  // antialiasing where it shows: pixels whose brightness jumps against a neighbour (roof edges,
+  // window frames, twigs against the sky) get aa samples in all, at Halton points in the pixel
+  const aa = q.get("depth") ? 0 : +(q.get("aa") || 0); let aaShare = 0;
+  if (aa > 1) {
+    const px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const L = new Float32Array(W * H); for (let i = 0; i < W * H; i++) L[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2];
+    const edge = new Uint8Array(W * H), mask = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
+      const d = Math.max(Math.abs(L[i] - L[i + 1]), Math.abs(L[i] - L[i - 1]), Math.abs(L[i] - L[i + W]), Math.abs(L[i] - L[i - W]));
+      if (d > +(q.get("aat") || 10)) edge[i] = 1; }
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
+      if (edge[i] || edge[i + 1] || edge[i - 1] || edge[i + W] || edge[i - W]) { mask[i] = 255; aaShare++; } }
+    aaShare /= W * H;
+    gl.activeTexture(gl.TEXTURE10); const mt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, mt);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.uniform1i(u("aaMask"), 10); gl.uniform1i(u("aaOn"), 1);
+    const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+    for (let k = 1; k < aa; k++) {
+      gl.uniform2f(u("jitter"), halton(k, 2) - 0.5, halton(k, 3) - 0.5);
+      gl.blendColor(0, 0, 0, 1 / (k + 1));
+      for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish(); }
+    }
+    gl.uniform1i(u("aaOn"), 0);
+  }
+  window.info = { eye: [ex, ey, ez], skyLum, autoExp, aaShare };
   window.done = true;
 })().catch(e => { window.error = String(e); });
 </script>
