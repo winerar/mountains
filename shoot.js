@@ -1,9 +1,10 @@
 const { chromium } = require('playwright');
 const [,, out, query] = process.argv;
-// GPU=1 draws on the computer's graphics card, a hundred times faster than SwiftShader on the processor
+// GPU=1 draws on the computer's graphics card, a hundred times faster than SwiftShader on the processor;
+// where there are two cards, the faster one
 const gpu = !!process.env.GPU;
 const args = gpu
-  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog']
+  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--force_high_performance_gpu']
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 (async () => {
   // the full browser's headless mode keeps the graphics card; the lighter headless shell does not
