@@ -11,7 +11,7 @@ Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers 
 
 Renders go to data/bake/PLACE/. A frame whose query is the same as when it was rendered is kept, so
 a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more."""
-import argparse, json, os, queue, subprocess, sys, threading, time
+import argparse, hashlib, json, os, queue, subprocess, sys, threading, time
 import numpy as np
 from PIL import Image
 
@@ -43,16 +43,21 @@ def black(path):
     # a lost context gives an empty canvas, the same few kilobytes every time
     return float(np.asarray(Image.open(path).convert('L').resize((64, 64))).mean()) < 1.
 
+def renderer():
+    # a frame drawn by another version of the renderer is stale even if its query is the same
+    with open(os.path.join(HERE, 'web', 'terrain.html'), 'rb') as f: return hashlib.sha256(f.read()).hexdigest()[:16]
+
 def render(port, out, query):
-    """Renders unless the same query is already there; a lost context gets one more try. True when done."""
+    """Renders unless the same query by the same renderer is already there; a lost context gets one more try. True when done."""
     qf = out + '.query'
-    if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == query: return True
+    key = query + '\n' + renderer()
+    if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
     for attempt in (1, 2):
         code, text = shoot(port, out, query)
         open(out + '.log', 'w').write(text)
         lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or black(out)
         if not lost:
-            open(qf, 'w').write(query)
+            open(qf, 'w').write(key)
             return True
         log('lost', os.path.basename(out), '' if attempt == 2 else '- once more')
     return False
