@@ -83,7 +83,6 @@ uniform bool hasDet;
 uniform sampler2D bld, bld2, laneTex;
 uniform sampler2D logsTex, winTex, railTex, stoneTex, plankTex;   // facades from photographs: old logs, a window with curtains, a balcony's boards, dry laid stone, sawn boards (alpha: rough cast render)
 uniform bool hasFac;
-uniform bool hasPlank;      // tex/planks.png is optional: its source scans are not cleared for the repo
 uniform bool hasBld;
 uniform vec2 bldOrigin, bldSize;   // metres, texels
 uniform float bldStep;
@@ -1069,8 +1068,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
           // the new houses: a scan of sawn boards, nine to 1.6 m, brought to each house's honey
           vec3 pk = facTex(plankTex, vec2(u / 1.6 + fract(hw.y * 5.), above / 1.6));
           float pl = dot(pk, vec3(.2126, .7152, .0722));
-          if (kd == 1) wood = dark * clamp(ll / .129, .4, 1.8) * seam * mix(.9, 1.1, tone);   // the photo's grain and cracks only: its silver grey is the weather of Vaud, Zermatt's old larch is sun burnt brown
-          else if (hasPlank) wood = honey * clamp(pl / .12, .5, 1.6) * mix(vec3(1.), pk / max(pl, .01) * vec3(.59, 1.16, 3.), .25);
+          wood = kd == 1 ? dark * clamp(ll / .129, .4, 1.8) * seam * mix(.9, 1.1, tone)   // the photo's grain and cracks only: its silver grey is the weather of Vaud, Zermatt's old larch is sun burnt brown
+                         : honey * clamp(pl / .12, .5, 1.6) * mix(vec3(1.), pk / max(pl, .01) * vec3(.59, 1.16, 3.), .25);
         }
         // gneiss in courses with lighter mortar, warm greys
         float row = floor(above / .32), bl = floor((u + row * .37) / (.55 + .3 * hash(vec2(row, 3.))));
@@ -1088,7 +1087,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
         }
         vec3 plaster = vec3(.74, .72, .68) * (.92 + .08 * noise(vec2(u / 1.5, above / 6.)));
         // rough cast render, a scan of a square metre: only its relief, the colour stays the lime's
-        if (hasPlank) plaster *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
+        if (hasFac) plaster *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
         woodFrom = bldWoodFrom(hw.y, H);
         base = kd == 2 || (kd == 1 && H > 10.) ? plaster : gneiss;
         // the modern blocks: a band of upright larch boards on part of each wall
@@ -1538,7 +1537,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); });
   const u = use(program("fs"));
   gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
-  gl.uniform1i(u("logsTex"), 11); gl.uniform1i(u("winTex"), 12); gl.uniform1i(u("railTex"), 13); gl.uniform1i(u("stoneTex"), 14); gl.uniform1i(u("plankTex"), 15); gl.uniform1i(u("hasFac"), facs.length === 5 && facs.slice(0, 4).every(Boolean) ? 1 : 0); gl.uniform1i(u("hasPlank"), facs[4] ? 1 : 0);
+  gl.uniform1i(u("logsTex"), 11); gl.uniform1i(u("winTex"), 12); gl.uniform1i(u("railTex"), 13); gl.uniform1i(u("stoneTex"), 14); gl.uniform1i(u("plankTex"), 15); gl.uniform1i(u("hasFac"), facs.length === 5 && facs.every(Boolean) ? 1 : 0);
   if (bldMeta) { gl.uniform2f(u("bldOrigin"), bldMeta.x0, bldMeta.z0); gl.uniform2f(u("bldSize"), bldMeta.w, bldMeta.h); gl.uniform1f(u("bldStep"), bldMeta.step); }
   else { gl.uniform2f(u("bldSize"), 1, 1); gl.uniform1f(u("bldStep"), 1); }
   gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockTex"), 6); gl.uniform1i(u("nearDet"), 6); gl.uniform1i(u("hasRock"), rockImg && !nearImg ? 1 : 0); gl.uniform1i(u("hasNear"), nearImg ? 1 : 0);
