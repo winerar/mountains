@@ -1,0 +1,63 @@
+"""The live wallpaper in a browser: web/parallax.html with the phone's own shader (from Parallax.kt) and
+the app's baked frames inside, as one file.
+
+Usage: python3 -I preview.py OUT.html [--shots PREFIX [QUERY ...]]
+  --shots  also saves the phone's screen for each QUERY, to check a change in the shader without a
+           phone: scene (0..9, the order of the scene buttons), stage (0 off, 1 lock, 2 home),
+           clouds, fog (0..1), snow, t (seconds on the shader's clock, so frames compare), e.g.
+           python3 -I preview.py data/p.html --shots data/clouds "scene=1&stage=2&clouds=0.35&t=100" "scene=2&stage=2&clouds=0.55&t=100"
+"""
+import base64, io, json, os, subprocess, sys
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
+W, H = 640, 1067
+# as in Places.kt: how far the camera steps and turns, where the horizon and the eye are, the valley mist
+PLACES = {
+    'zermatt': dict(peak=10 / 11500, step=15, side=8, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85]),
+    'riffelsee': dict(peak=10 / 7300, step=2, side=1.5, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55]),
+}
+# the mist is thickest at dawn and dusk, as in Parallax.kt
+THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7}
+NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'day': 'день', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+
+def url(im, fmt, **kw):
+    b = io.BytesIO(); im.save(b, fmt, **kw)
+    return f'data:image/{fmt.lower()};base64,' + base64.b64encode(b.getvalue()).decode()
+
+def build(out):
+    kt = open(os.path.join(HERE, 'app', 'src', 'main', 'java', 'io', 'github', 'winerar', 'mountains', 'gl', 'Parallax.kt')).read()
+    i = kt.index('const val FRAGMENT = """') + len('const val FRAGMENT = """')
+    frag = kt[i:kt.index('"""', i)]
+    scenes = []
+    for place in ['riffelsee', 'zermatt']:
+        depth = url(Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB').resize((W, H), Image.NEAREST), 'PNG', optimize=True)
+        for t in ['sunrise', 'day', 'evening', 'twilight', 'night']:
+            p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]
+            color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize((W, H), Image.LANCZOS)
+            scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=82), depth=depth, **p))
+    src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
+    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
+
+SHOTS = r'''
+const { chromium } = require('playwright');
+const [page, prefix, ...queries] = process.argv.slice(1);
+(async () => {
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const p = await b.newPage({ viewport: { width: 1000, height: 900 } });
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  for (const [i, q] of queries.entries()) {
+    await p.goto('file://' + page + '?' + q); await p.waitForTimeout(3500);
+    await p.locator('#cv').screenshot({ path: `${prefix}-${i}.png` });
+  }
+  if (errs.length) { console.log(errs.join('\n')); process.exit(1); }
+  await b.close();
+})();
+'''
+
+if __name__ == '__main__':
+    out = os.path.abspath(sys.argv[1])
+    build(out)
+    if len(sys.argv) > 3 and sys.argv[2] == '--shots':
+        subprocess.run(['node', '-e', SHOTS, out, os.path.abspath(sys.argv[3]), *sys.argv[4:]], check=True, cwd=HERE)

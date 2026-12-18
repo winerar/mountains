@@ -120,8 +120,11 @@ const load = s => {
   return createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
 };
 
+// for checking the shader without a hand on it (preview.py --shots): ?scene=3&stage=2&clouds=0.7&fog=0.3&snow=1&t=100
+const ask = new URLSearchParams(location.search);
+const cloudAmount = +(ask.get("clouds") || .55), fogAmount = +(ask.get("fog") || .35), fixedTime = ask.has("t") ? +ask.get("t") : null;
 // stage: 0 screen off, 1 lock screen, 2 home screen
-let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, snow = false, clouds = false, fog = false, grade = 0;
+let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, snow = ask.has("snow"), clouds = ask.has("clouds"), fog = ask.has("fog"), grade = 0;
 const GRADES = ["естественный", "кино", "плёнка", "насыщенный", "чёрно-белый", "выцветший"];
 let tw = { from: 1, to: 1, t0: 0 };
 const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
@@ -193,7 +196,8 @@ function tick(){
 }
 tick(); setInterval(tick, 10000);
 
-show(0).then(() => {
+show(+(ask.get("scene") || 0)).then(() => {
+  if (ask.has("stage")) setStage(+ask.get("stage"));
   gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = performance.now();
@@ -220,11 +224,11 @@ show(0).then(() => {
     gl.uniform1f(U("aperture"), knob("kAp") * (1 - e)); gl.uniform1f(U("focus"), focusNow);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
     gl.uniform1f(U("fade"), 0);
-    gl.uniform1f(U("time"), reduce ? 0 : (now / 1000) % 3600);
+    gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
     // as the app's Sky: snow brings its clouds and some fog with it
     const sn = snow && !reduce ? .7 : 0;
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
-    gl.uniform3f(U("weather"), Math.max(clouds ? .55 : 0, .95 * sn), Math.max(fog ? .35 : 0, .3 * sn), .3);
+    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, .95 * sn), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
     gl.uniform1i(U("grade"), grade);
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");

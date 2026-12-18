@@ -64,6 +64,34 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `web/terrain.html`: the renderer. `web/tex/` holds its facade textures, cut from photographs on Wikimedia Commons; `web/tex/ATTRIBUTION.md` names each source. Those textures are shared under their sources' licences (CC BY-SA 4.0 for the derived ones); the code is not affected.
 - `web/grade.html`: the looks.
 - `dusk.py`: a sunset sky for an evening frame, before the look: `python3 -I dusk.py FRAME.png DEPTH.png OUT.png HORIZON` warms the sky and its mirror, orange at the horizon (a share of the frame's height from the top) and rose higher; the land stays as rendered.
+- `bake.py` with `bake.json`: a place's frames for the app in one go: `python3 -I bake.py zermatt`. `bake.json` holds each place's view and the light of each time of day. It renders the five times (and each again with fresh snow on the trees where the place has trees) and the depth map, two browsers at a time, into `data/bake/PLACE/`; then the sunset sky on the evening, the realistic look, and the copy into `app/src/main/assets/frames/`. A frame whose query has not changed is kept, so a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more. `--draft` renders at half size without antialiasing and leaves the app alone; `--only day,day-snowy` takes some frames. A full bake of Zermatt takes about eight hours on SwiftShader.
+- `preview.py`: the live wallpaper in a browser, the phone's own shader from `Parallax.kt` over the app's frames: `python3 -I preview.py data/preview.html`. With `--shots PREFIX QUERY...` it also saves the phone's screen for each query (`scene`, `stage`, `clouds`, `fog`, `snow`, `t`), so a change to the live shader can be seen without a phone: `python3 -I preview.py data/p.html --shots data/clouds "scene=2&stage=2&clouds=0.55&t=100"`.
+- `skyline.py`: lays a photograph's skyline on a render's and says where they part, in render pixels: `python3 -I skyline.py PHOTO.jpg RENDER.png OUT.png [x0 x1]`. It finds the scale and shift that fit best over the columns x0..x1 (shares of the width), prints the error by fifths of the frame, and draws both lines on the render (red the photo, green the render). Use it to check the data's ridges against photos from a known place.
+
+## Baking on a Windows computer
+
+On a graphics card a frame takes minutes instead of the hour SwiftShader needs. Once, in this folder:
+
+```
+winget install OpenJS.NodeJS.LTS
+winget install Python.Python.3.12
+```
+
+Then in a new terminal, so the new PATH holds:
+
+```
+npm install
+npx playwright install chromium
+py -m pip install numpy pillow
+```
+
+`npx playwright install chromium` downloads Playwright's own Chromium into its cache (`%LOCALAPPDATA%\ms-playwright`); Chrome is not needed and nothing is installed system-wide. Put the place's files in `data\` (`matterhorn.png`, `matterhorn-color.png` and the rest), then:
+
+```
+py -I bake.py zermatt --gpu
+```
+
+Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on; if the browser gets no card, shoot.js stops and says so rather than falling back to the processor.
 
 ## Renderer parameters
 

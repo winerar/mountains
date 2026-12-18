@@ -1,0 +1,130 @@
+"""Bakes a place's frames for the app, as bake.json describes them: each time of day (and with fresh
+snow on the trees, where the place has trees) and the depth map, rendered by web/terrain.html two
+browsers at a time; then the sunset sky on the evening, the realistic look, and the copy into the
+app's assets.
+
+Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers N]
+  --gpu      on the computer's graphics card (shoot.js GPU=1), one frame at a time: minutes, not hours
+  --draft    half size, no antialiasing, into data/bake/PLACE-draft and not into the app: a look first
+  --only     just these frames (day, day-snowy, depth, ...)
+  --workers  browsers at once (default 2, with --gpu 1); SwiftShader takes some 3 GB each, so more than two rarely fit
+
+Renders go to data/bake/PLACE/. A frame whose query is the same as when it was rendered is kept, so
+a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more."""
+import argparse, json, os, queue, subprocess, sys, threading, time
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
+LUM = np.array([.2126, .7152, .0722], np.float32)
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+def jobs(cfg, size, aa):
+    w, h = size
+    base = f"{cfg['view']}&w={w}&h={h}"
+    out = [('depth', f"{base}&{cfg['depth']}&depth=1&aa=0")]
+    for t in TIMES:
+        out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
+        if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
+    return out
+
+GPU = False
+
+def shoot(port, out, query, page='terrain.html'):
+    env = dict(os.environ, PORT=str(port), PAGE=page)
+    if GPU: env['GPU'] = '1'
+    r = subprocess.run(['node', os.path.join(HERE, 'shoot.js'), out, query], env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+def black(path):
+    # a lost context gives an empty canvas, the same few kilobytes every time
+    return float(np.asarray(Image.open(path).convert('L').resize((64, 64))).mean()) < 1.
+
+def render(port, out, query):
+    """Renders unless the same query is already there; a lost context gets one more try. True when done."""
+    qf = out + '.query'
+    if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == query: return True
+    for attempt in (1, 2):
+        code, text = shoot(port, out, query)
+        open(out + '.log', 'w').write(text)
+        lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or black(out)
+        if not lost:
+            open(qf, 'w').write(query)
+            return True
+        log('lost', os.path.basename(out), '' if attempt == 2 else '- once more')
+    return False
+
+def serve(ports):
+    # one server per browser: a page and its dozens of textures from one port are slow to share
+    return [subprocess.Popen([sys.executable, '-m', 'http.server', str(p), '--bind', '127.0.0.1', '--directory', HERE],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for p in ports]
+
+def lift(im):
+    # sunlit snow is near white, as in a photo: lift the highlights only, the shadows and the sky stay
+    a = np.asarray(im, dtype=np.float32) / 255.
+    t = np.clip((a @ LUM - .55) / .3, 0, 1)
+    k = 1 + .1 * t * t * (3 - 2 * t)
+    return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
+    ap.add_argument('--only', default=''); ap.add_argument('--workers', type=int, default=0)
+    ap.add_argument('--gpu', action='store_true')
+    a = ap.parse_args()
+    global GPU
+    GPU = a.gpu
+    a.workers = a.workers or (1 if a.gpu else 2)
+    cfg = json.load(open(os.path.join(HERE, 'bake.json')))[a.place]
+    size, aa = ((480, 800), 1) if a.draft else ((960, 1600), 6)
+    name = a.place + ('-draft' if a.draft else '')
+    out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
+    todo = [j for j in jobs(cfg, size, aa) if not a.only or j[0] in a.only.split(',')]
+
+    ports = [8765 + i for i in range(a.workers)]
+    servers = serve(ports); time.sleep(2)
+    q = queue.Queue(); [q.put(j) for j in todo]
+    failed = []
+    def work(port):
+        while True:
+            try: n, query = q.get_nowait()
+            except queue.Empty: return
+            log('start', n)
+            if render(port, os.path.join(out, n + '.png'), query): log('done', n)
+            else: failed.append(n)
+    threads = [threading.Thread(target=work, args=(p,)) for p in ports]
+    [t.start() for t in threads]; [t.join() for t in threads]
+
+    try:
+        if failed: sys.exit('lost twice: ' + ', '.join(failed))
+        # the sunset sky, then the look, frame by frame
+        for n, _ in todo:
+            if n == 'depth': continue
+            src = n + '.png'
+            if n.startswith('evening') and cfg.get('dusk'):
+                subprocess.run([sys.executable, '-I', os.path.join(HERE, 'dusk.py'), os.path.join(out, src),
+                                os.path.join(out, 'depth.png'), os.path.join(out, n + '.dusk.png'), str(cfg['dusk'])], check=True)
+                src = n + '.dusk.png'
+            code, text = shoot(ports[0], os.path.join(out, 'real', n + '.png'),
+                               f"img=bake/{name}/{src}&w={size[0]}&h={size[1]}&look=realistic", page='grade.html')
+            if code: sys.exit(f'grading {n}: {text}')
+            log('graded', n)
+    finally:
+        for s in servers: s.terminate()
+
+    if a.draft: return
+    frames = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
+    for n, _ in todo:
+        if n == 'depth':
+            Image.open(os.path.join(out, 'depth.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
+            continue
+        im = Image.open(os.path.join(out, 'real', n + '.png')).convert('RGB')
+        if n.startswith('day'): im = lift(im)
+        im.save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
+    log('into the app:', ', '.join(n for n, _ in todo))
+
+if __name__ == '__main__':
+    main()

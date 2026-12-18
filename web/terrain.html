@@ -231,6 +231,8 @@ vec3 erosion(vec2 p, vec2 dir) {
 }
 // one conifer per jittered cell, where the forest is; returns canopy height above ground
 // rel: how far up its own crown the point is (0 bottom, 1 tip); id: which tree
+float treeKind(vec2 cid, float alt);
+float TREEK = 0.;   // the kind of the tree trees() found, as treeSDF's
 float trees(vec2 xz, float density, out float rel, out float id) {
   vec2 p = xz / 4.2; vec2 ip = floor(p), fp = fract(p);
   float best = 0.; rel = 0.; id = 0.;
@@ -238,22 +240,29 @@ float trees(vec2 xz, float density, out float rel, out float id) {
     vec2 o = vec2(i, j); vec2 cid = ip + o;
     if (hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
     vec2 c = o + 0.15 + hash2(cid) * 0.7;
-    float ht = 13. + 14. * hash(cid + 5.3);            // 13 to 27 m tall
-    float r = (0.16 + 0.06 * hash(cid + 8.1)) * ht / 4.2; // narrow, like spruce and fir
+    float kind = treeKind(cid, hLow((ip + c) * 4.2));
+    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
+    float r = (kind == 1. ? .3 : kind == 2. ? .14 : .17 + .05 * hash(cid + 8.1)) * ht / 4.2;
     float d = length(fp - c) / r;
     if (d >= 1.) continue;
-    // a cone that bulges a little and droops at the skirt
-    float z = ht * (1. - pow(d, 0.85)) * (0.92 + 0.08 * sin(d * 18. + hash(cid) * 6.));
-    if (z > best) { best = z; rel = 1. - d; id = hash(cid + 2.2); }
+    // a cone that bulges a little and droops at the skirt; the pine a dome
+    float z = kind == 1. ? ht * sqrt(1. - d * d) : ht * (1. - pow(d, 0.85)) * (0.92 + 0.08 * sin(d * 18. + hash(cid) * 6.));
+    if (z > best) { best = z; rel = 1. - d; id = hash(cid + 2.2); TREEK = kind; }
   }
   return best;
 }
 float crowns(vec2 xz) { float r, i; return trees(xz, 1., r, i) / 27.; }
 
-// ---- trees as solids, near the camera: tiers of drooping branches, a ragged edge, a trunk below
+// ---- trees as solids, near the camera, three kinds as round Zermatt: spruce, its boughs drooping
+// from the whorls; Arolla pine, a lumpy crown of tufts on a bare trunk, commoner higher up;
+// larch, bare in winter, a thin cone of twigs
 const float TREE_LOD = 1.4;     // metres per pixel up to which trees are drawn as solids
 const float CELL = 4.2;
-vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..1), id, trunk, height
+vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..1), id, trunk, kind (0 spruce, 1 pine, 2 larch)
+float treeKind(vec2 cid, float alt) {
+  float k = hash(cid + 9.9);
+  return k < .28 ? 2. : k > 1. - .4 * smoothstep(1800., 2200., alt) ? 1. : 0.;
+}
 float treeSDF(vec3 p) {
   float ground = hLow(p.xz);
   if (p.y - ground > 30.) return p.y - ground - 28.;
@@ -266,25 +275,49 @@ float treeSDF(vec3 p) {
     vec2 cid = ic + vec2(i, j);
     if (hash(cid + 11.7) > density) continue;
     vec2 ctr = (cid + 0.15 + hash2(cid) * 0.7) * CELL;
-    float id = hash(cid + 2.2);
-    float ht = 12. + 15. * hash(cid + 5.3);
-    float rmax = (0.15 + 0.07 * hash(cid + 8.1)) * ht;
-    vec3 q = p - vec3(ctr.x, hLow(ctr), ctr.y);
+    float id = hash(cid + 2.2), h1 = hash(cid + 8.1), h2 = hash(cid + 6.6), h3 = hash(cid + 1.1);
+    float base = hLow(ctr), kind = treeKind(cid, base);
+    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
+    vec3 q = p - vec3(ctr.x, base, ctr.y);
     q.xz -= (hash2(cid + 4.) - .5) * 0.05 * q.y;               // a slight lean
-    float y = q.y, r = length(q.xz);
-    float crownBase = 1. + 2.5 * hash(cid + 6.6);
-    float tt = clamp((y - crownBase) / (ht - crownBase), 0., 1.);
-    float R = rmax * pow(1. - tt, 0.9);
-    // whorls: each tier flares out and droops
-    float tier = fract(y / (0.8 + 0.5 * hash(cid + 1.1)) + id);
-    R *= 0.66 + 0.34 * tier;
-    // a ragged, uneven outline
+    float y = q.y, r = length(q.xz), a = atan(q.z, q.x);
+    float rmax, cb, w, nb, droop, tt, E;
+    if (kind == 0.) {          // a narrow spire over full sides
+      rmax = (.16 + .05 * h1) * ht; cb = .5 + 1.5 * h2; w = .5 + .3 * h3; nb = 7.; droop = .9;
+      tt = clamp((y - cb) / (ht - cb), 0., 1.);
+      E = rmax * pow(1. - tt, .85) * (.85 + .15 * smoothstep(0., .15, tt));
+    } else if (kind == 1.) {   // broad and rounded, often blunt at the top
+      rmax = (.26 + .08 * h1) * ht; cb = 2. + 3. * h2; w = 1.4 + .6 * h3; nb = 5.; droop = .3;
+      tt = clamp((y - cb) / (ht - cb), 0., 1.);
+      E = rmax * sqrt(clamp(1. - pow((tt - .4) / .62, 2.), 0., 1.)) * (.85 + .15 * smoothstep(.9, .6, tt));
+    } else {                   // the larch's boughs stand out level and turn up a little
+      rmax = (.14 + .04 * h1) * ht; cb = 2. + 3. * h2; w = .7 + .3 * h3; nb = 9.; droop = -.25;
+      tt = clamp((y - cb) / (ht - cb), 0., 1.);
+      E = rmax * pow(1. - tt, .9);
+    }
+    // whorls: a bough leaves the stem near the top of its whorl and bends down, so a point further
+    // out belongs to the whorl above; around each whorl the boughs, each its own length
+    float u = r / max(E, .3);
+    float yd = y / w + droop * u * u + id * 7.;
+    float k = floor(yd), f = yd - k;
+    float ph = hash(vec2(k, id * 13.)) * 6.283;
+    float hb = hash(vec2(k * 1.7 + floor((a + ph) * nb / 6.283), id * 29.));
+    float prof = smoothstep(0., .35, f) * (1. - .25 * f);    // thin at the bough's root
+    float lobe = .5 + .5 * cos(nb * (a + ph));
+    float R;
+    if (kind == 0.) R = E * (.45 + .55 * (.75 + .35 * hb) * (.55 + .45 * lobe * lobe)) * (.6 + .4 * prof);
+    else if (kind == 1.) {     // tufts at the bough ends
+      lobe = .5 + .5 * cos(nb * (a + ph) + 2. * noise(vec2(y * .4, id * 3.)));
+      R = E * (.45 + .6 * (.4 + .8 * hb) * pow(lobe, .7) * pow(sin(PI * f), .5)) * (.8 + .35 * noise(vec2(a * 1.3 + id * 9., y * .3)));
+    } else R = E * (.25 + .75 * (.75 + .35 * hb) * lobe * lobe) * (.4 + .6 * prof);
     vec2 dir = q.xz / max(r, 1e-3);
-    R *= 0.78 + 0.44 * noise(dir * 1.8 + vec2(y * 0.9, id * 37.));
-    float dC = max((r - R) * 0.45, max(crownBase - 0.4 - y, y - ht));
-    float dT = max(r - 0.1 - 0.012 * ht, max(-y - 1., y - ht * 0.7));
+    R *= .88 + .24 * noise(dir * 3. + vec2(y * 1.3, id * 37.));
+    float dC = max((r - R) * .4, max(cb - .4 - y, y - ht));
+    // the larch: gaps between the twigs the sky shows through
+    if (kind == 2.) dC = max(dC, (noise(vec2(a * 14. + y * 1.7, y * 4.3 + r * 3.7)) - .42) * .6);
+    float dT = max(r - .1 - .012 * ht * (kind > 0. ? 1.6 : 1.), max(-y - 1., y - ht * (kind > 0. ? .85 : .7)));
     float d = min(dC, dT);
-    if (d < best) { best = d; TREE = vec4(tt, id, dT < dC ? 1. : 0., ht); }
+    if (d < best) { best = d; TREE = vec4(tt, id, dT < dC ? 1. : 0., kind); }
   }
   return best;
 }
@@ -779,6 +812,8 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   if (hasColor) { vec3 s0 = satColor(pos.xz); base = mix(base, mix(vec3(dot(s0, vec3(.3, .5, .2))), s0, 0.6) * 0.75, 0.5); }
   vec3 tint = mix(vec3(0.85, 1.05, 0.85), vec3(1.1, 1.0, 0.72), info.y);
   vec3 alb = base * tint * (0.7 + 0.6 * noise(pos.xz * 6. + pos.y * 3.));
+  if (info.w == 1.) alb *= vec3(.8, .95, 1.05);                                          // the Arolla pine's needles are bluer and darker
+  if (info.w == 2.) alb = vec3(.13, .105, .085) * (.75 + .5 * noise(pos.xz * 9. + pos.y * 5.));   // bare larch twigs, grey brown
   float cover = 0.;
   if (treeSnow > 0. && info.z < 0.5) {
     // snow lies on the tiers' upper faces in clumps: fresh, it buries all but the undersides and
@@ -787,6 +822,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
     // the tiers do not read as even white stripes
     float clump = noise(pos.xz * 2.3 + pos.y * 1.7 + info.y * 31.) * .6 + noise(pos.xz * .6 + pos.y * .45 + info.y * 7.) * .4;
     cover = smoothstep(.95 - .65 * treeSnow, 1.15 - .5 * treeSnow, n0.y * .6 + clump * .55 + .15 * info.x) * smoothstep(0., .2, treeSnow);
+    if (info.w == 2.) cover *= .35;   // little stays on bare twigs
     alb = mix(alb, vec3(.8, .82, .86) * (.9 + .1 * clump), cover);
   }
   if (info.z > 0.5) alb = vec3(0.07, 0.055, 0.045);
@@ -799,7 +835,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   float wrap = max(dot(n, sun) * 0.6 + 0.4, 0.);
   vec3 direct = Lsun * wrap * wrap * sh;
   // light coming through the needles when the sun is behind
-  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35 * (1. - cover);
+  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35 * (1. - cover) * (info.w == 2. ? 0. : 1.);
   vec3 sky = skyLook(normalize(n + vec3(0, 1.5, 0))) * PI * inner;
   return alb / PI * (direct + sky) + alb * through;
 }
@@ -930,7 +966,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 forest = hasColor ? mix(vec3(dot(sat, vec3(0.3, 0.5, 0.2))), sat, 0.7) * 0.8 : vec3(0.03, 0.05, 0.025);
   if (fa.x > 0.01) {
     float rel, id; float th = trees(pos.xz, 0.35 + 0.6 * smoothstep(0.2, 0.8, fa.x), rel, id);
-    vec3 tint = mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 1.0, 0.75), id);
+    vec3 tint = TREEK == 2. ? vec3(2.6, 1.9, 1.5) : mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 1.0, 0.75), id) * (TREEK == 1. ? vec3(.8, .95, 1.05) : vec3(1));   // the bare larches grey brown amid the dark green
     float needles = 0.7 + 0.6 * noise(pos.xz / 0.35 + id * 9.);
     float inside = th > 0.5 ? (0.35 + 0.75 * pow(rel, 0.6)) * needles : 0.25;
     forest *= mix(0.6 + 0.4 * noise(pos.xz / 6.), inside, mid) * mix(vec3(1), tint, mid);
@@ -1407,7 +1443,8 @@ void main() {
 
 <script>
 const q = new URLSearchParams(location.search);
-const name = q.get("dem");
+// the place's files, in data/ beside web/ unless data= says where
+const name = (q.has("data") ? q.get("data") : "../data/") + q.get("dem");
 const W = +q.get("w"), H = +q.get("h");
 const view = q.get("view").split(",").map(Number);
 const look = q.get("look").split(",").map(Number);

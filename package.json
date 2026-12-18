@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The renderer's tools: shoot.js and preview.py drive a browser through Playwright",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
