@@ -17,7 +17,6 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
@@ -70,6 +69,7 @@ class SettingsActivity : Activity() {
 	/** The wallpaper itself, drawn as on the phone: the look, the weather and the motion as set. */
 	private val painter by lazy { Painter(assets, Motion(prefs.look())) }
 	private val preview by lazy { previewView() }
+	private val body by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
 	private var unlisten: () -> Unit = {}
 	/** Set when the user went to set the wallpaper, to see on return whether it stayed. */
 	private var settingLive = false
@@ -89,6 +89,7 @@ class SettingsActivity : Activity() {
 		unlisten = prefs.listen(::showScene)
 		painter.act { it.go(Stage.Home, SystemClock.uptimeMillis(), jump = true) }
 		showScene()
+		page()
 		render()
 		sync.refresh()
 		look(quiet = true)
@@ -187,7 +188,11 @@ class SettingsActivity : Activity() {
 		painter.act { it.go(to ?: if (it.target == Stage.Home) Stage.Lock else Stage.Home, now) }
 	}
 
-	private fun render() {
+	/**
+	 * The screen once: the preview stays put while the settings below it are redrawn, so its surface
+	 * and its frame loop live on through every change.
+	 */
+	private fun page() {
 		val root = LinearLayout(this).apply {
 			orientation = LinearLayout.VERTICAL
 			setOnApplyWindowInsetsListener { v, insets ->
@@ -196,13 +201,17 @@ class SettingsActivity : Activity() {
 				insets
 			}
 		}
-		// taken out of the old screen first, so its surface goes before the new one comes
-		(preview.parent as? ViewGroup)?.removeView(preview)
 		val screen = resources.displayMetrics
 		val h = (screen.heightPixels * PREVIEW_SHARE).toInt()
 		root.addView(preview, LinearLayout.LayoutParams(h * screen.widthPixels / screen.heightPixels, h).apply { gravity = Gravity.CENTER_HORIZONTAL })
 		root.addView(text(getString(R.string.preview_hint), 12f, MUTE).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(S2), 0, 0) })
+		root.addView(body)
+		setContentView(ScrollView(this).apply { addView(root) })
+	}
 
+	private fun render() {
+		val root = body
+		root.removeAllViews()
 		root.addView(text(getString(R.string.app_name), 24f, INK).apply { setPadding(0, dp(S4), 0, dp(S2)) })
 
 		val places = PLACES.map { getString(if (it.id == "zermatt") R.string.place_zermatt else R.string.place_riffelsee) }
@@ -265,8 +274,6 @@ class SettingsActivity : Activity() {
 		updateLink = link(R.string.update_check) {}.also { root.addView(it) }
 		updateNote = text(updateText, 13f, MUTE).also { root.addView(it) }
 		showUpdate()
-
-		setContentView(ScrollView(this).apply { addView(root) })
 	}
 
 	/** Tries [ways] in turn until one opens; when none does, says how to set it by hand. */

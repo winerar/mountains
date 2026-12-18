@@ -54,6 +54,11 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	/** The place whose frame and depth are in the textures. */
 	private var loaded: String? = null
 
+	/** The place, frame and snow last put in the textures: a scene set while there was no surface differs. */
+	private var drawn: String? = null
+
+	private fun key(place: Place, time: Time, tenths: Int) = "${place.id}/${place.frame(time)}/$tenths"
+
 	fun attach(surface: Surface) = onGl {
 		if (!egl.start() || !egl.attach(surface)) return@onGl
 		if (!started) {
@@ -61,7 +66,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			started = true
 		}
 		val p = place
-		if (p != null && loaded != p.id) load(p, time ?: Time.Day, trees, fade = false)
+		if (p != null && drawn != key(p, time ?: Time.Day, trees)) load(p, time ?: Time.Day, trees, fade = false)
+		// the loop stopped with the last surface
+		frame()
 	}
 
 	fun resize(w: Int, h: Int) = onGl {
@@ -121,6 +128,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	}
 
 	private fun load(place: Place, time: Time, tenths: Int, fade: Boolean) {
+		drawn = key(place, time, tenths)
 		var color = decode(place.colorAsset(time), mutable = tenths in 1..9) ?: return
 		val snowy = if (tenths > 0) decode(place.snowyAsset(time)) else null
 		when {
