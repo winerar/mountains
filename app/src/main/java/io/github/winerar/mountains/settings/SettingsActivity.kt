@@ -49,6 +49,9 @@ private const val S5 = 24
 /** The preview takes this share of the screen's height. */
 private const val PREVIEW_SHARE = 0.45f
 
+/** Another screen that opens does so within this, in ms. */
+private const val NOTHING_MS = 1500L
+
 /** Tap targets are at least this tall, in dp. */
 private const val TARGET = 48
 
@@ -70,6 +73,7 @@ class SettingsActivity : Activity() {
 	private var unlisten: () -> Unit = {}
 	/** Set when the user went to set the wallpaper, to see on return whether it stayed. */
 	private var settingLive = false
+	private var paused = false
 	private var status: TextView? = null
 	private val updater by lazy { Updater(this) }
 	private var release: Release? = null
@@ -108,6 +112,7 @@ class SettingsActivity : Activity() {
 
 	override fun onResume() {
 		super.onResume()
+		paused = false
 		painter.show(true)
 		if (settingLive) {
 			settingLive = false
@@ -117,6 +122,7 @@ class SettingsActivity : Activity() {
 	}
 
 	override fun onPause() {
+		paused = true
 		painter.show(false)
 		super.onPause()
 	}
@@ -241,15 +247,9 @@ class SettingsActivity : Activity() {
 		}
 
 		root.addView(link(R.string.set_live) {
-			settingLive = true
-			// some systems have no direct preview, or refuse it to an app: then the list of live wallpapers
-			try {
-				startActivity(wallpapers.livePreview())
-			} catch (_: ActivityNotFoundException) {
-				openChooser()
-			} catch (_: SecurityException) {
-				openChooser()
-			}
+			// the direct preview first; a system without it, or that refuses it, gets the list of live
+			// wallpapers, then its own wallpaper picker
+			setLive(listOf(wallpapers.livePreview(), wallpapers.liveChooser(), wallpapers.systemPicker()))
 		}.apply { setPadding(0, dp(S5), 0, 0) })
 		root.addView(text(getString(R.string.lock_note), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
 		root.addView(link(R.string.set_still) {
@@ -269,13 +269,27 @@ class SettingsActivity : Activity() {
 		setContentView(ScrollView(this).apply { addView(root) })
 	}
 
-	private fun openChooser() {
-		try {
-			startActivity(wallpapers.liveChooser())
-		} catch (_: Exception) {
+	/** Tries [ways] in turn until one opens; when none does, says how to set it by hand. */
+	private fun setLive(ways: List<Intent>) {
+		val way = ways.firstOrNull()
+		if (way == null) {
 			settingLive = false
 			status?.text = getString(R.string.live_not_set)
+			return
 		}
+		settingLive = true
+		val opened = try {
+			startActivity(way)
+			true
+		} catch (_: ActivityNotFoundException) {
+			false
+		} catch (_: SecurityException) {
+			false
+		}
+		if (!opened) return setLive(ways.drop(1))
+		// Xiaomi's Chinese HyperOS takes the direct preview and shows nothing: if this screen is still
+		// in front a moment later, nothing opened
+		window.decorView.postDelayed({ if (!paused && !isDestroyed) setLive(ways.drop(1)) }, NOTHING_MS)
 	}
 
 	/** Asks GitHub for a newer release; [quiet] says nothing when there is none or no answer. */

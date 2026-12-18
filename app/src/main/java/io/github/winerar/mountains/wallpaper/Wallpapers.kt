@@ -20,6 +20,9 @@ class Wallpapers(private val context: Context) {
 	/** The list of every live wallpaper, if a system has no direct preview. */
 	fun liveChooser(): Intent = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
 
+	/** The system's own wallpaper picker, where some systems keep their live wallpapers. */
+	fun systemPicker(): Intent = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)
+
 	/** The frame for [place] at [time], decoded for a view; null if it cannot be read. */
 	fun frame(place: Place, time: Time, sample: Int = 1): Bitmap? = runCatching {
 		context.assets.open(place.colorAsset(time)).use {
