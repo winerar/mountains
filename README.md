@@ -82,7 +82,7 @@ Then in a new terminal, so the new PATH holds:
 ```
 npm install
 npx playwright install chromium
-py -m pip install numpy pillow
+py -I -m pip install numpy pillow
 ```
 
 `npx playwright install chromium` downloads Playwright's own Chromium into its cache (`%LOCALAPPDATA%\ms-playwright`); Chrome is not needed and nothing is installed system-wide. Put the place's files in `data\` (`matterhorn.png`, `matterhorn-color.png` and the rest), then:
