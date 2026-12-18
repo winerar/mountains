@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const [,, out, query] = process.argv;
 (async () => {
-  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'] });
   const q = new URLSearchParams(query);
   const p = await b.newPage({ viewport: { width: +q.get('w'), height: +q.get('h') } });
   p.on('console', m => console.log('console', m.text()));

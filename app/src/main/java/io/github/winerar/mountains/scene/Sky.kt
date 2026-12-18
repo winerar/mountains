@@ -2,10 +2,11 @@ package io.github.winerar.mountains.scene
 
 /**
  * The weather on screen, each 0 to 1: [clouds] over the sky, [fog] closing in the distance,
- * [snow] falling, [wind] ruffling the water and driving the clouds. Snow never falls from a
- * clear sky: where it falls, the sky is overcast and the distance greys.
+ * [snow] falling, [wind] ruffling the water and driving the clouds, [trees] the snow still on the
+ * trees: 1 just after a snowfall, gone a couple of days on. Snow never falls from a clear sky:
+ * where it falls, the sky is overcast and the distance greys.
  */
-data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f, val wind: Float = 0.3f) {
+data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f, val wind: Float = 0.3f, val trees: Float = 0f) {
 	init {
 		require(clouds >= OVERCAST * snow && fog >= SNOW_FOG * snow) { "snow from a clear sky" }
 	}
@@ -24,35 +25,42 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 			fog = if (fog) 0.35f else 0f,
 			snow = if (snow) 0.7f else 0f,
 			wind = 0.3f,
+			trees = if (snow) 1f else 0f,
 		)
 
 		/**
 		 * The sky for a WMO weather code with the cloud cover (%), the visibility (m) and the
-		 * wind (km/h), as weather services report them. Rain is drawn as low cloud and mist.
+		 * wind (km/h), as weather services report them, and [trees], the snow left on the trees.
+		 * The wallpaper is always winter: rain and drizzle fall as snow, as heavy as they are.
 		 */
-		fun of(code: Int, cover: Float, visibility: Float, windKmh: Float): Sky {
+		fun of(code: Int, cover: Float, visibility: Float, windKmh: Float, trees: Float = 0f): Sky {
 			val snow = when (code) {
-				71 -> 0.35f; 73 -> 0.65f; 75 -> 1f; 77 -> 0.3f; 85 -> 0.5f; 86 -> 1f
+				51, 56, 61, 66, 71, 77 -> 0.35f
+				53, 80, 85 -> 0.5f
+				63, 73, 81 -> 0.65f
+				55, 57, 65, 67, 75, 82, 86, 95, 96, 99 -> 1f
 				else -> 0f
 			}
-			val rain = code in 51..67 || code in 80..82 || code >= 95
 			val fogged = code == 45 || code == 48
 			val haze = ((8000f - visibility) / 7000f).coerceIn(0f, 1f)
 			return settled(
-				clouds = maxOf(cover / 100f, if (rain) 1f else 0f),
-				fog = maxOf(haze, if (fogged) 0.85f else 0f, if (rain) 0.35f else 0f),
+				clouds = cover / 100f,
+				fog = maxOf(haze, if (fogged) 0.85f else 0f),
 				snow = snow,
 				wind = windKmh / 40f,
+				trees = trees,
 			)
 		}
 
-		private fun settled(clouds: Float, fog: Float, snow: Float, wind: Float): Sky {
+		private fun settled(clouds: Float, fog: Float, snow: Float, wind: Float, trees: Float): Sky {
 			val s = snow.coerceIn(0f, 1f)
 			return Sky(
 				clouds = maxOf(clouds, OVERCAST * s).coerceIn(0f, 1f),
 				fog = maxOf(fog, SNOW_FOG * s).coerceIn(0f, 1f),
 				snow = s,
 				wind = wind.coerceIn(0f, 1f),
+				// while it snows, it settles on the trees
+				trees = maxOf(trees, s).coerceIn(0f, 1f),
 			)
 		}
 	}

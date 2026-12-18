@@ -16,7 +16,7 @@ CI builds every push; a push to `main` publishes the signed APK as a GitHub rele
 
 The settings screen checks the latest release and offers "update to …". The APK is installed only if its SHA-256 matches the digest GitHub lists for the release asset, it is the same app with a higher version, and it is signed with the same key as the installed app; Android then asks to confirm. The first update asks to allow installs from mountains.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples), all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples); Zermatt also has `zermatt-TIME-snowy.jpg`, the same frame with fresh snow on the trees (`tsnow=1`), which the phone mixes in after a snowfall and lets fade over a day or two, all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -55,12 +55,13 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `cover.py`: cuts WorldCover onto the same grid at half its size.
 - `color.py`: builds the Sentinel-2 composite on the same grid.
 - `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, `NAME-detail-w.png` (red: a weight that fades out at the edges of the survey; green: still water, found where the survey is flat to the centimetre), and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
+- `near.py`: the ground round a camera at half a metre, from swissALTI3D (0.5 m, Switzerland only), on the place's own grid: `python3 -I near.py data matterhorn zermatt 46.0250 7.7543 1000` (tag, camera, radius in metres; an optional step, default 13, gives about 0.51 m). It writes `NAME-near-TAG.png` (terrarium heights) and `NAME-near-TAG.json`; `near=TAG` uses it, fading it out towards its edges and off lakes. Inside it the renderer invents no relief: the nearest rock, scree and banks are the surveyed ones.
 - `sculpt.py`: gives back towers the data cut off, at their true heights, shaped from photos: flat granite faces, almost vertical walls from the foot up, then the faces close into the summit; an ice mushroom on top where asked. Towers come from a list like `peaks/fitzroy.txt` (top, foot, plan size and turn, where the faces start to close, rime); each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It also writes `NAME-rock.png` (red: bare granite, green: summit ice), which the renderer paints as warm pale stone with dark streaks down the cracks and keeps free of snow. It keeps the data as `NAME-raw.png` and starts from it each run.
 - `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
 - `buildings.py`: the real buildings and streets of a village, for Switzerland. It takes swissBUILDINGS3D 2.0 sheets (DXF, from data.geo.admin.ch, collection `ch.swisstopo.swissbuildings3d_2`) and, if given, the roads of swissTLM3D (`swissTLM3D_TLM_STRASSE.shp` from the national shapefile archive): `python3 -I buildings.py data/matterhorn data/matterhorn 1348-11.dxf 1348-12.dxf --box 45.995,7.735,46.035,7.770 --roads swissTLM3D_TLM_STRASSE.shp`. It writes `NAME-bld.png` (roof heights and the distance to the nearest wall, every 0.5 m), `NAME-bld2.png` (each building's foot and its way, from its walls), `NAME-lane.png` (streets as wide as their class, paths, and yards between houses) and `NAME-bld.json`. Each building is set on the renderer's own ground at its lowest corner. Where these exist the renderer draws them instead of the invented houses and streets; `bld=0` turns them off.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
-- `web/terrain.html`: the renderer.
+- `web/terrain.html`: the renderer. `web/tex/` holds its facade textures, cut from photographs on Wikimedia Commons; `web/tex/ATTRIBUTION.md` names each source. Those textures are shared under their sources' licences (CC BY-SA 4.0 for the derived ones); the code is not affected.
 - `web/grade.html`: the looks.
 - `dusk.py`: a sunset sky for an evening frame, before the look: `python3 -I dusk.py FRAME.png DEPTH.png OUT.png HORIZON` warms the sky and its mirror, orange at the horizon (a share of the frame's height from the top) and rose higher; the land stays as rendered.
 
@@ -82,6 +83,10 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 | `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
 | `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
 | `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
+| `hs` | house style where `buildings.py` has run: 0 the first look, 1 Valais chalets, 2 chalets and hotels by real height, 3 chalets as photographed, 4 (the frames) four kinds from photographed walls: old log chalets in dark brown, newer ones in honey boards over whitewash, plastered houses, stone; with solid eaves and balconies |
+| `near` | the half metre ground of `near.py` with this tag |
+| `tsnow` | snow on the trees, 0..1: 1 just after a snowfall (the tiers white, dark beneath), 0.5 a day on (the rims), 0 shaken off |
+| `strip` | rows drawn per call (default 32); fewer keeps each call short on a software GPU |
 | `bld` | `0` leaves out the real buildings and streets of `buildings.py` and draws invented ones |
 | `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
 | `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
@@ -104,7 +109,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
   - a moraine on gentle ground between 2600 and 3000 m, off the water: low knolls and boulders of grey gneiss, snow on their tops, rock on their sides and on the wind-scoured crowns.
 - **Surfaces.** Land cover chooses the material. The satellite gives each one its hue, with the shading of the satellite's own sun divided out. Procedural texture gives detail: rock beds, water streaks, lichen, scree, grass clumps, and a small-scale normal for the light only.
 - **Snow.** Snow lies where it can: on gentle ground, more on shady faces and in hollows. Shadows in it stay soft and blue, and it glitters up close.
-- **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights.
+- **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights. After a snowfall (`tsnow`) snow lies in clumps on the upper sides of the tiers, and specks it over the far forest's crowns.
 - **Water.** Lakes are flat. Waves fade into a mirror with distance. A reflection ray marches the terrain. On top come Fresnel, the lake's own colour from the satellite (milky turquoise for glacial lakes), shallows near the shore, and the sun's path.
 - **Weather and light.** Clouds cast shadows on the land. Valley fog has a billowing top lit from above and shadowed by the mountains.
 - **Night and tone.** Stars (a few hundred in view, most faint, white to blue to orange, only where the sky is dark), the moon opposite the sun, and a blue night vision for the eye. AgX tone mapping.
@@ -119,9 +124,9 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 
 ## Views matched to photos
 
-Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 3`); the lake is 2756.6 m in the survey:
+Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 3`, the near ground from `near.py data matterhorn riffel 45.983381 7.762643 1000`); the lake is 2756.6 m in the survey:
 ```
-dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650
+dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel
   day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
   evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain), then dusk.py
@@ -133,9 +138,9 @@ Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `s
 ```
 dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500
 ```
-Matterhorn from the north end of Zermatt in winter, over the village. The camera is the same for all five:
+Matterhorn from the north end of Zermatt in winter, over the village (the near ground from `near.py data matterhorn zermatt 46.0250 7.7543 1000`). The camera is the same for all five; each is baked again with `tsnow=1` for the snowy trees:
 ```
-dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300
+dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt
 ```
 - day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
 - sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`

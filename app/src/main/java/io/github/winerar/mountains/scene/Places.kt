@@ -21,6 +21,8 @@ data class Place(
 	val horizon: Float = 0f,
 	/** How high the camera stands over that water, in metres: the lens blurs the water by its own distance. */
 	val eye: Float = 0f,
+	/** Whether each frame has a twin baked with fresh snow on the trees, mixed in as the weather says. */
+	val snowyTrees: Boolean = false,
 ) {
 	/**
 	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
@@ -34,6 +36,9 @@ data class Place(
 	}
 
 	fun colorAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}.jpg"
+
+	/** The frame for [time] with fresh snow on the trees. */
+	fun snowyAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}-snowy.jpg"
 	val depthAsset get() = "frames/$id-depth.png"
 }
 
@@ -54,7 +59,7 @@ val PLACES = listOf(
 		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 8f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
 		// the Vispa runs about 45 m below the camera and 600 m off: its ripples are small and far
-		horizon = -0.089f, eye = 45f,
+		horizon = -0.089f, eye = 45f, snowyTrees = true,
 	),
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore

@@ -75,17 +75,23 @@ void main() {
 </script>
 
 <script id="fs" type="x-shader/x-fragment">
-uniform sampler2D dem, cover, color, skyLut, det, detW, rockTex;
+uniform sampler2D dem, cover, color, skyLut, det, detW, rockTex, nearDet;   // nearDet shares rockTex's unit: no place has both
 uniform bool hasRock;   // towers rebuilt by sculpt.py: red bare granite, green summit ice
 uniform bool hasDet;
 // real buildings (swissBUILDINGS3D, by buildings.py): roof heights, distance to the walls, feet,
 // a number for each, and the lanes between them
 uniform sampler2D bld, bld2, laneTex;
+uniform sampler2D logsTex, winTex, railTex, stoneTex, plankTex;   // facades from photographs: old logs, a window with curtains, a balcony's boards, dry laid stone, sawn boards (alpha: rough cast render)
+uniform bool hasFac;
+uniform bool hasPlank;      // tex/planks.png is optional: its source scans are not cleared for the repo
 uniform bool hasBld;
 uniform vec2 bldOrigin, bldSize;   // metres, texels
 uniform float bldStep;
 uniform vec2 detOrigin, detSize;   // metres, texels
 uniform float detMpp;
+uniform bool hasNear;                 // the ground round the camera at half a metre (near.py)
+uniform vec2 nearOrigin, nearSize;    // metres, texels
+uniform float nearMpp;
 uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
@@ -95,6 +101,9 @@ uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
+uniform int hstyle;         // houses: 0 the first look, 1 Valais chalets, 2 chalets and, by real height, hotels, 3 the chalets as photographed, 4 four kinds from photographed walls (old logs, honey boards, plaster, stone) with solid eaves and balconies
+uniform int ZERO;          // never set, so 0; the compiler cannot know it, and loops counted with it stay loops instead of a copy of the body per turn
+uniform float treeSnow;    // snow on the trees: 1 just after a snowfall, the crowns white; .5 a day or two on, the tiers' rims; 0 shaken off
 uniform float lights;       // windows and street lamps on the map's built-up ground, 0..1
 uniform vec2 ridge;        // a far ridge towards the sun, outside the data: height and distance in metres
 uniform float fogTop, fogDensity;         // where the sun was when the satellite took the colour
@@ -108,7 +117,7 @@ vec2 hash2(vec2 p){ return vec2(hash(p), hash(p + 17.31)); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
 const mat2 ROT = mat2(1.6, 1.2, -1.2, 1.6);
-float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * noise(p); p = ROT * p; a *= .5; } return s; }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5 + ZERO; i++){ s += a * noise(p); p = ROT * p; a *= .5; } return s; }
 
 // ---- the data
 float texH(ivec2 i) {
@@ -120,6 +129,17 @@ float DETW = 0.;   // how much of the height came from the finer survey
 float texHd(ivec2 i) {
   vec3 c = texelFetch(det, clamp(i, ivec2(0), ivec2(detSize) - 1), 0).rgb * 255.;
   return c.r * 256. + c.g + c.b / 256. - 32768.;
+}
+vec2 detLake(vec2 xz);
+float NEARW = 0.;  // how much of the height came from the half metre survey round the camera
+// metres as floats, filtered by the hardware: one fetch where sixteen added a quarter of an hour to the compile
+float nearH(vec2 xz) { return texture(nearDet, (xz - nearOrigin) / (nearMpp * nearSize)).r; }
+// it fades out over the outer tenth of its square, into the 2 m survey
+float nearWeight(vec2 xz) {
+  if (!hasNear) return 0.;
+  vec2 uv = (xz - nearOrigin) / (nearMpp * nearSize);
+  // on a lake it gives way to the 2 m survey: its water is a mesh of flat triangles that breaks through the surface
+  return smoothstep(0., .1, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y))) * (1. - detLake(xz).y);
 }
 float detWeight(vec2 xz) {
   if (!hasDet) return 0.;
@@ -135,21 +155,27 @@ vec2 detLake(vec2 xz) {
   return texture(detW, uv).rg;
 }
 // 4x4 texels around a point: height and gradient, both without seams
-float bicubicish(sampler2D tx, bool fine, vec2 t, float px, out vec2 grad) {
+float bicubicish(int src, vec2 t, float px, out vec2 grad) {
   ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
   float v[16];
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y * 4 + x] = fine ? texHd(i + ivec2(x - 1, y - 1)) : texH(i + ivec2(x - 1, y - 1));
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) { ivec2 k = i + ivec2(x - 1, y - 1); v[y * 4 + x] = src == 1 ? texHd(k) : texH(k); }
   vec2 g00 = vec2(v[6] - v[4], v[9] - v[1]), g10 = vec2(v[7] - v[5], v[10] - v[2]);
   vec2 g01 = vec2(v[10] - v[8], v[13] - v[5]), g11 = vec2(v[11] - v[9], v[14] - v[6]);
   grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y) * 0.5 / px;
   return mix(mix(v[5], v[6], f.x), mix(v[9], v[10], f.x), f.y);
 }
 float hData(vec2 xz, out vec2 grad) {
-  float base = bicubicish(dem, false, xz / mpp - 0.5, mpp, grad);
+  float base = bicubicish(0, xz / mpp - 0.5, mpp, grad);
   DETW = detWeight(xz);
   if (DETW > 0.) {
-    vec2 gd; float hd = bicubicish(det, true, (xz - detOrigin) / detMpp - 0.5, detMpp, gd);
+    vec2 gd; float hd = bicubicish(1, (xz - detOrigin) / detMpp - 0.5, detMpp, gd);
     base = mix(base, hd, DETW); grad = mix(grad, gd, DETW);
+  }
+  NEARW = nearWeight(xz);
+  if (NEARW > 0.) {
+    vec2 e = vec2(nearMpp, 0.);
+    vec2 gn = vec2(nearH(xz + e.xy) - nearH(xz - e.xy), nearH(xz + e.yx) - nearH(xz - e.yx)) * .5 / nearMpp;
+    base = mix(base, nearH(xz), NEARW); grad = mix(grad, gn, NEARW);
   }
   return base;
 }
@@ -162,6 +188,8 @@ float hLow(vec2 xz) {
     float hd = mix(mix(texHd(j), texHd(j + ivec2(1, 0)), g.x), mix(texHd(j + ivec2(0, 1)), texHd(j + ivec2(1, 1)), g.x), g.y);
     hb = mix(hb, hd, w);
   }
+  float wn = nearWeight(xz);
+  if (wn > 0.) hb = mix(hb, nearH(xz), wn);
   return hb;
 }
 // land cover classes (ESA WorldCover): weights for forest, grass, bare, snow, water, built
@@ -380,6 +408,83 @@ vec4 houseWall(vec2 xz, out float wlen) {
   wlen = ((endWall ? sh.y : sh.x) + EAVE) * 20.;
   return vec4((endWall ? fr.y : fr.x) * 20., hash(ci + 21.), pad, sh.z);
 }
+
+// ---- the kinds of house in Zermatt, from photographs: 0 a new chalet of honey larch over a
+// gneiss base, 1 an old one of dark logs on a low plinth, 2 honey larch over whitewashed
+// storeys, 3 a modern block clad in gneiss with panels of larch
+vec3 facTex(sampler2D tx, vec2 uv) { return pow(texture(tx, uv).rgb, vec3(2.2)); }
+// Zermatt from above is mostly the old chocolate brown: dark, sun burnt larch, the big ones on a
+// whitewashed ground floor; honey larch only on the newer chalets
+int bldKind(float hy) { float k = fract(hy * 29.); return k < .25 ? 0 : k < .7 ? 1 : k < .85 ? 2 : 3; }
+float bldWoodFrom(float hy, float H) {
+  int kd = bldKind(hy);
+  if (kd == 3) return H + 1.;
+  if (kd == 1) return H > 10. ? 3. + 2.7 * step(.5, fract(hy * 17.)) + .3 * fract(hy * 11.) : 1.2 + .6 * fract(hy * 11.);
+  return (H > 10. && fract(hy * 19.) > .4 ? 5.6 : 2.9) + .3 * fract(hy * 11.);
+}
+// ---- eaves and balconies, as solids: the height field cannot overhang, so the roofs' eaves and
+// the wooden balconies are boxes beside it, found from the survey's walls (style 4)
+const float OV = 1.1;   // the eaves reach past the walls
+float box3(vec3 d) { return length(max(d, 0.)) + min(max(d.x, max(d.y, d.z)), 0.); }
+// the way out of the nearest wall, and a point half a metre inside the building
+void wallFrame(vec2 xz, float sd, out vec2 n, out vec2 in_) {
+  const float e = .4;
+  vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+  n = normalize(g + vec2(1e-6, 0)); in_ = xz - n * (.5 + max(sd, 0.));
+}
+// the eave: a slab of rafters under a lid of snow, carrying the roof's slope on past the wall
+float eaveD(vec3 q) {
+  if (hstyle < 4 || LOD > 1.2 || !inBld(q.xz)) return 1e5;
+  float sd = bldSdf(q.xz);
+  if (sd > OV + 2. || sd < -2.) return 1e5;
+  vec2 n, in_; wallFrame(q.xz, sd, n, in_);
+  float t0 = bldH(bld, in_);
+  if (q.y > t0 + 3. || q.y < t0 - 4.) return max(abs(q.y - t0) - 2., .5);
+  float t1 = bldH(bld, in_ - n);
+  float s = clamp(t1 - t0, 0., 1.);
+  float top = t0 - s * (max(sd, 0.) + .5) + .18;          // the snow's top, a little over the roof's
+  float dh = max(-sd - .6, sd - OV);
+  float dv = max(q.y - top, top - .62 - q.y);
+  return length(max(vec2(dh, dv), 0.)) + min(max(dh, dv), 0.);
+}
+// a balcony: a floor and a solid rail of boards, 1.2 m out from a wooden storey, in front of a
+// run of window bays (the same runs the walls' shading uses)
+float BAL_PART = 0.;   // 0 its floor, 1 its rail
+float BAL_HY = 0.;     // its building's number
+float BAL_FLOOR = 0.;  // the height of its floor
+float balcD(vec3 q) {
+  if (hstyle < 4 || LOD > 1. || !inBld(q.xz)) return 1e5;
+  float sd = bldSdf(q.xz);
+  if (sd > 2.2 || sd < -.6) return 1e5;
+  vec2 n, in_; wallFrame(q.xz, sd, n, in_);
+  float foot = bldH(bld2, in_), top = bldH(bld, in_), H = max(top - foot, 3.);
+  if (q.y > top + .5 || q.y < foot + 2.) return max(min(abs(q.y - top), abs(q.y - foot - 2.)), .5);
+  float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
+  vec2 t1 = vec2(cos(way), sin(way)), t2 = vec2(-t1.y, t1.x);
+  vec2 T = abs(dot(t1, n)) < abs(dot(t2, n)) ? t1 : t2;
+  float hy = fract(way * 41.3 + foot * .37);
+  int kd = bldKind(hy);
+  if (fract(hy * 13.) < .1) return .4;   // nearly every Valais chalet has them, the new ones on each storey
+  BAL_HY = hy;
+  float woodFrom = bldWoodFrom(hy, H);
+  float st = (q.y - foot - .4) / 2.7, fl = floor(st + .15);
+  float floorY = foot + .4 + fl * 2.7; BAL_FLOOR = floorY;
+  if (floorY < foot + woodFrom - .2 || floorY + 1.2 > top - 1.) return .4;
+  float u = dot(q.xz - bldOrigin, T);
+  // the old houses have a balcony or two of one bay, the new ones run them along the whole storey
+  float sp = 3.2 + 2.2 * fract(hy * 5.3), len = kd == 1 ? 1. : 2. + floor(4. * fract(hy * 7.7));
+  float run = floor(floor(u / sp) / len);
+  if (hash(vec2(run, fl) + hy * 53.) < (kd == 1 ? .4 : .12)) return .4;
+  float r0 = run * len * sp + .4, r1 = (run + 1.) * len * sp - .4;
+  // the run stands on one flat wall, or not at all
+  vec2 w0 = q.xz - n * sd;
+  if (abs(bldSdf(w0 + T * (r0 - u))) > .6 || abs(bldSdf(w0 + T * (r1 - u))) > .6) return .4;
+  float du = max(r0 - u, u - r1);
+  float slab = box3(vec3(max(-sd, sd - 1.2), abs(q.y - floorY + .09) - .09, du));
+  float rail = box3(vec3(max(1.05 - sd, sd - 1.2), abs(q.y - floorY - .5) - .5, du));
+  BAL_PART = rail < slab ? 1. : 0.;
+  return min(slab, rail);
+}
 // where the moraine lies: gentle ground between 2600 and 3000 m, off the water
 float moraine(float base, float s, float wet) {
   return smoothstep(0.45, 0.12, s) * smoothstep(2550., 2650., base) * (1. - smoothstep(2950., 3050., base)) * (1. - smoothstep(0.3, 0.6, wet));
@@ -403,11 +508,12 @@ float boulders(vec2 xz) {
 float h(vec2 xz) {
   vec2 g; float base = hData(xz, g); float hh = base;
   float s = length(g);
-  float invent = 1. - 0.75 * DETW;   // where the survey is fine, invent less
+  float invent = (1. - 0.75 * DETW) * (1. - NEARW);   // where the survey is fine, invent less; at half a metre, nothing
   // give back the crests the data lost: an unsharp mask on the heights
   float r1 = mpp * 2., r2 = mpp * 5.;
-  float blur1 = (hLow(xz + vec2(r1, 0)) + hLow(xz - vec2(r1, 0)) + hLow(xz + vec2(0, r1)) + hLow(xz - vec2(0, r1))) * 0.25;
-  float blur2 = (hLow(xz + vec2(r2, r2) * .7) + hLow(xz - vec2(r2, r2) * .7) + hLow(xz + vec2(-r2, r2) * .7) + hLow(xz + vec2(r2, -r2) * .7)) * 0.25;
+  const vec2 AROUND[8] = vec2[8](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1), vec2(.7), vec2(-.7), vec2(-.7, .7), vec2(.7, -.7));
+  float blur1 = 0., blur2 = 0.;
+  for (int k = 0; k < 8 + ZERO; k++) { float v = hLow(xz + AROUND[k] * (k < 4 ? r1 : r2)) * .25; if (k < 4) blur1 += v; else blur2 += v; }
   float sharpen = smoothstep(0.3, 0.9, s);
   hh += (clamp(base - blur1, -30., 30.) * 0.9 + clamp(base - blur2, -60., 60.) * 0.35) * sharpen * (1. - DETW);
   vec3 ca = vec3(0), cb = vec3(0);
@@ -428,7 +534,7 @@ float h(vec2 xz) {
     amp *= 0.5; wl *= 0.5;
   }
   // steep rock: tilted beds, each a ledge on top and a wall below, then blocks and cracks
-  float rk = smoothstep(0.55, 1.2, s) * (1. - snowy) * (0.45 + 0.55 * invent);
+  float rk = smoothstep(0.55, 1.2, s) * (1. - snowy) * (0.45 + 0.55 * invent) * (1. - NEARW);
   float rkBeds = rk * beds;
   if (rk > 0.) {
     float bed = 9. + 8. * noise(xz / 400.);
@@ -459,7 +565,7 @@ float h(vec2 xz) {
   if (f > 0.) {
     if (LOD >= TREE_LOD || !hasCover) hh += f * (10. + 6. * noise(xz / 9.) + 4. * noise(xz / 37.));
   }
-  hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7);
+  hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7) * (1. - NEARW);
   // a village: houses where the map is built-up, only near enough to be more than a pixel
   if (inBld(xz)) {
     float lg = 1. - smoothstep(4., 8., LOD);
@@ -537,10 +643,11 @@ float cloudShadow(vec3 p) {
 
 // ---- fog lying in the valleys: dense below fogTop, thinning above it
 // ---- marching
-int HIT = 0;   // 0 ground, 1 tree
+int HIT = 0;   // 0 ground, 1 tree, 2 eave, 3 balcony
 float sceneD(vec3 q, float t) {
   float d = q.y - curvature(t) - h(q.xz);
   if (hasCover && LOD < TREE_LOD && d < 32.) d = min(d, treeSDF(vec3(q.x, q.y - curvature(t), q.z)));
+  if (hstyle >= 4 && d < 40.) { vec3 qf = vec3(q.x, q.y - curvature(t), q.z); d = min(d, min(eaveD(qf), balcD(qf))); }
   return d;
 }
 float march(vec3 ro, vec3 rd, float tmax, out vec3 pos) {
@@ -552,13 +659,15 @@ float march(vec3 ro, vec3 rd, float tmax, out vec3 pos) {
     float d = sceneD(pos, t);
     if (d < 0.) {
       float a = t - lastStep, b = t;
-      for (int k = 0; k < 7; k++) { float m = (a + b) * .5; LOD = m / focal;
+      for (int k = 0; k < 7 + ZERO; k++) { float m = (a + b) * .5; LOD = m / focal;
         if (sceneD(ro + rd * m, m) < 0.) b = m; else a = m; }
       t = b; pos = ro + rd * t; LOD = t / focal;
-      if (hasCover && LOD < TREE_LOD) {
-        vec3 pf = vec3(pos.x, pos.y - curvature(t), pos.z);
-        float dt = treeSDF(pf), dg = pf.y - h(pos.xz);
-        HIT = dt < dg ? 1 : 0;
+      vec3 pf = vec3(pos.x, pos.y - curvature(t), pos.z);
+      float dg = pf.y - h(pos.xz), best = dg;
+      if (hasCover && LOD < TREE_LOD) { float dt = treeSDF(pf); if (dt < best) { best = dt; HIT = 1; } }
+      if (hstyle >= 4) {
+        float de = eaveD(pf); if (de < best) { best = de; HIT = 2; }
+        float db = balcD(pf); if (db < best) { best = db; HIT = 3; }
       }
       return t;
     }
@@ -582,6 +691,7 @@ float softShadow(vec3 p, vec3 L, float lod0) {
   for (int i = 0; i < 80; i++) {
     LOD = max(lod0, t * 0.01);
     vec3 q = p + L * t; float d = q.y - h(q.xz);
+    if (hstyle >= 4 && t < 12.) d = min(d, min(eaveD(q), balcD(q)));
     s = min(s, 8. * d / t);
     if (s < 0.) break;
     t += clamp(d * 0.5, 1. + t * 0.02, 400.);
@@ -592,11 +702,11 @@ float softShadow(vec3 p, vec3 L, float lod0) {
 // how much of the sky a point sees: the horizon in eight directions
 float skyView(vec3 p, vec3 n) {
   float open = 0.;
-  for (int k = 0; k < 8; k++) {
+  for (int k = 0; k < 8 + ZERO; k++) {
     float a = float(k) * PI / 4. + hash(p.xz) * 0.7;
     vec2 d = vec2(cos(a), sin(a)); float m = 0.;
     float r = 12.;
-    for (int j = 0; j < 6; j++) { m = max(m, (hLow(p.xz + d * r) - p.y) / r); r *= 2.6; }
+    for (int j = 0; j < 6 + ZERO; j++) { m = max(m, (hLow(p.xz + d * r) - p.y) / r); r *= 2.6; }
     open += 1. - sin(atan(max(m, 0.)));
   }
   return open / 8. * (0.5 + 0.5 * n.y);
@@ -604,8 +714,10 @@ float skyView(vec3 p, vec3 n) {
 float CAV = 0.;  // > 0 on bumps and crests, < 0 in cracks and hollows
 vec3 normalAt(vec2 xz) {
   float e = max(0.3, LOD * 0.7);
-  float a = h(xz - vec2(e, 0)), b = h(xz + vec2(e, 0)), c = h(xz - vec2(0, e)), d = h(xz + vec2(0, e));
-  float m = h(xz);
+  const vec2 AT[5] = vec2[5](vec2(-1, 0), vec2(1, 0), vec2(0, -1), vec2(0, 1), vec2(0));
+  float v[5];
+  for (int k = 0; k < 5 + ZERO; k++) v[k] = h(xz + AT[k] * e);   // the centre last: DETW and NEARW are left as there
+  float a = v[0], b = v[1], c = v[2], d = v[3], m = v[4];
   CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.);
   return normalize(vec3(a - b, 2. * e, c - d));
 }
@@ -661,13 +773,23 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   float lod = LOD;
   vec3 pf = pos;
   treeSDF(pf); vec4 info = TREE;
-  vec3 n = treeNormal(pf);
+  vec3 n = treeNormal(pf), n0 = n;
   // needles: a fine, broken surface
   n = normalize(n + (vec3(noise(pos.xz * 3.1), noise(pos.zy * 3.3 + 5.), noise(pos.xy * 2.9 + 9.)) - .5) * 0.9);
   vec3 base = vec3(0.028, 0.045, 0.022);
   if (hasColor) { vec3 s0 = satColor(pos.xz); base = mix(base, mix(vec3(dot(s0, vec3(.3, .5, .2))), s0, 0.6) * 0.75, 0.5); }
   vec3 tint = mix(vec3(0.85, 1.05, 0.85), vec3(1.1, 1.0, 0.72), info.y);
   vec3 alb = base * tint * (0.7 + 0.6 * noise(pos.xz * 6. + pos.y * 3.));
+  float cover = 0.;
+  if (treeSnow > 0. && info.z < 0.5) {
+    // snow lies on the tiers' upper faces in clumps: fresh, it buries all but the undersides and
+    // the shade deep in; after a day or two of sun and wind only the clumps on the rims are left
+    // small clumps on the branch ends, and larger patches where a whole bough caught it or shed it:
+    // the tiers do not read as even white stripes
+    float clump = noise(pos.xz * 2.3 + pos.y * 1.7 + info.y * 31.) * .6 + noise(pos.xz * .6 + pos.y * .45 + info.y * 7.) * .4;
+    cover = smoothstep(.95 - .65 * treeSnow, 1.15 - .5 * treeSnow, n0.y * .6 + clump * .55 + .15 * info.x) * smoothstep(0., .2, treeSnow);
+    alb = mix(alb, vec3(.8, .82, .86) * (.9 + .1 * clump), cover);
+  }
   if (info.z > 0.5) alb = vec3(0.07, 0.055, 0.045);
   // deep inside and low down the crown sees little sky
   float inner = 0.42 + 0.58 * pow(info.x, 0.6);
@@ -678,13 +800,64 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   float wrap = max(dot(n, sun) * 0.6 + 0.4, 0.);
   vec3 direct = Lsun * wrap * wrap * sh;
   // light coming through the needles when the sun is behind
-  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35;
+  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35 * (1. - cover);
   vec3 sky = skyLook(normalize(n + vec3(0, 1.5, 0))) * PI * inner;
   return alb / PI * (direct + sky) + alb * through;
+}
+
+// an eave or a balcony: snow on what faces up, old larch elsewhere, the eave's underside in shadow
+vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
+  float lod = LOD;
+  const float e = .03;
+  vec3 n;
+  if (kind == 2) n = normalize(vec3(eaveD(pos + vec3(e, 0, 0)) - eaveD(pos - vec3(e, 0, 0)), eaveD(pos + vec3(0, e, 0)) - eaveD(pos - vec3(0, e, 0)), eaveD(pos + vec3(0, 0, e)) - eaveD(pos - vec3(0, 0, e))));
+  else n = normalize(vec3(balcD(pos + vec3(e, 0, 0)) - balcD(pos - vec3(e, 0, 0)), balcD(pos + vec3(0, e, 0)) - balcD(pos - vec3(0, e, 0)), balcD(pos + vec3(0, 0, e)) - balcD(pos - vec3(0, 0, e))));
+  balcD(pos); float part = BAL_PART;
+  float grain = noise(pos.xz * 3. + pos.y * 2.);
+  vec3 wood = (hstyle == 4 ? vec3(.12, .055, .024) : vec3(.04, .025, .016)) * (.85 + .3 * grain);
+  vec3 snowW = vec3(.82, .84, .88) * (.94 + .06 * noise(pos.xz * 4.));
+  vec3 alb = wood;
+  float under = 1.;
+  if (kind == 2) {
+    // the lid of snow: its top, and its edge down to 0.3 m under it; then the rafters' dark ends
+    float top = pos.y - (pos.y - 0.);
+    float lid = smoothstep(.2, .6, n.y) + (1. - smoothstep(-.2, .2, abs(n.y) - .5)) * 0.;
+    alb = n.y > .4 ? snowW : wood;
+    if (abs(n.y) < .4) { float fy = fract((pos.y) * 1.); alb = wood; }
+    // underneath: the rafters' ends every 0.9 m, dark between
+    if (n.y < -.4) { float ut = pos.x * .7 + pos.z * .7; alb = wood * mix(.35, 1., step(.7, fract(ut / .9))); under = .35; }
+  } else {
+    // balusters: sawn larch boards a hand wide with gaps the shade behind shows through; a top rail
+    int kd = bldKind(BAL_HY);
+    vec3 bw = kd == 1 ? vec3(.06, .036, .02) : mix(vec3(.17, .075, .03), vec3(.26, .12, .045), fract(BAL_HY * 7.31));
+    float ut = dot(pos.xz, vec2(-n.z, n.x));
+    float gap = step(.55, fract(ut / .15)) * step(abs(n.y), .5) * part * smoothstep(.1, .04, lod);
+    alb = n.y > .5 ? (part > .5 ? snowW : bw) : mix(bw * (.9 + .2 * noise(pos.xz * 8.)), vec3(.006, .005, .005), gap);
+    if (hasFac && part > .5 && abs(n.y) < .5) {
+      vec3 rt = facTex(railTex, vec2(ut / 1.5, 1. - clamp((pos.y - BAL_FLOOR) / 1., 0., 1.)));
+      alb = kd == 1 ? rt * .45 : rt;
+    }
+    if (n.y < -.5) under = .4;
+  }
+  // the snow's side on the eave's edge: the upper 0.3 m of its face is snow
+  if (kind == 2 && abs(n.y) < .4) {
+    float d0 = eaveD(pos + vec3(0, .3, 0));
+    alb = d0 > .02 ? snowW * .92 : wood;
+  }
+  vec3 pa = vec3(0, RE + pos.y, 0);
+  vec3 Ls = toLight(pa, sun) * sunI, Lm = toLight(pa, moon) * moonI;
+  float sh = sun.y > -0.02 ? softShadow(pos + n * .05, sun, lod) * cloudShadow(pos) * ridgeLit(pos.y, sun) : 0.;
+  LOD = lod;
+  vec3 direct = Ls * max(dot(n, sun), 0.) * sh + Lm * max(dot(n, moon), 0.);
+  // what lies under the eave and the balcony sees the snow below and little sky
+  vec3 sky = skyLook(normalize(n + vec3(0, 1.2, 0))) * PI * (n.y < -.4 ? 0. : .7 + .3 * n.y);
+  vec3 bounce = skyLook(vec3(0, 1, 0)) * PI * .35 * .8 * max(-n.y, 0.);
+  return alb / PI * (direct + sky * under + bounce);
 }
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float lod = LOD;
   if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
+  if (HIT >= 2) { specMask = 0.; return shadeBuilt(vec3(pos.x, pos.y - curvature(t), pos.z), rd, HIT); }
   vec3 n = normalAt(pos.xz);
   vec2 g; float alt = hData(pos.xz, g);
   float cav = CAV;
@@ -746,6 +919,13 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 grass = hasColor ? sat : mix(vec3(0.06, 0.08, 0.03), vec3(0.12, 0.11, 0.05), patch_);
   grass *= 0.75 + 0.5 * mix(grain, noise(pos.xz / 0.9), fine);
   grass = mix(grass, vec3(0.18, 0.17, 0.15), smoothstep(0.82, 0.9, noise(pos.xz / 2.5 + 3.)) * fine * 0.8);
+  // winter: what the snow leaves of the meadows is dry, straw brown grass, not the satellite's summer green;
+  // and on steep ground the satellite's pixel smears down the fall line, so there the grass is mostly the rock it grows on
+  if (hasColor && snowAlt < 5000.) {
+    float gL = dot(grass, vec3(.3, .5, .2));
+    grass = mix(grass, vec3(1.35, 1.05, .62) * gL, .8);
+    grass = mix(grass, bare * vec3(1.04, 1., .94), smoothstep(.82, .55, n.y) * .85);
+  }
 
   // --- forest: each tree its own shade, dark at the skirt, black gaps between
   vec3 forest = hasColor ? mix(vec3(dot(sat, vec3(0.3, 0.5, 0.2))), sat, 0.7) * 0.8 : vec3(0.03, 0.05, 0.025);
@@ -755,6 +935,12 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float needles = 0.7 + 0.6 * noise(pos.xz / 0.35 + id * 9.);
     float inside = th > 0.5 ? (0.35 + 0.75 * pow(rel, 0.6)) * needles : 0.25;
     forest *= mix(0.6 + 0.4 * noise(pos.xz / 6.), inside, mid) * mix(vec3(1), tint, mid);
+    // snow on the crowns: white specks on the dark wood from afar, the gaps between stay dark
+    if (treeSnow > 0.) {
+      float sn = noise(pos.xz / .5 + id * 7.);
+      float onCrown = th > .5 ? smoothstep(.95 - .7 * treeSnow, 1.25 - .6 * treeSnow, sn + .45 * rel) : 0.;
+      forest = mix(forest, vec3(.8, .82, .86), mix(.42 * treeSnow * smoothstep(.3, .7, fa.x), onCrown, mid));   // from afar only real woods whiten, not the scattered trees on the screes
+    }
   }
 
   // --- snow and ice
@@ -840,13 +1026,87 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     vec3 stone = mix(vec3(0.42, 0.4, 0.37), vec3(0.62, 0.6, 0.56), fract(hw.y * 3.7)) * mix(1., blocks, smoothstep(0.2, 0.05, lod)) * (0.85 + 0.3 * grain);
     // one in five is rendered white up to its top floor, which is larch as on the rest: the hotels
     float white = step(0.8, hw.y);
-    float woodFrom = mix(2.7 + 0.6 * fract(hw.y * 11.), H - 2.8, white);
-    vec3 wallC = mix(stone, wood, smoothstep(woodFrom - 0.1, woodFrom + 0.1, above));
+    // the styles: Valais chalets of horizontal larch logs on a stone or whitewashed ground floor;
+    // and (2) hotels where the survey's building is tall: plastered in cream, ochre or salmon,
+    // a wooden top floor and a balcony on every floor
+    float hotel = hstyle == 2 && real ? step(11.5, H) * step(.2, fract(hw.y * 5.7)) : (hstyle == 1 || hstyle >= 3 ? 0. : white);
+    vec3 stucco = mix(vec3(.80, .77, .70), vec3(.80, .72, .58), fract(hw.y * 17.3)) * (.93 + .07 * noise(vec2(u / 3., above / 2.))) * (.9 + .2 * grain);
+    if (hstyle == 2) stucco *= mix(vec3(1), mix(vec3(1.03, .93, .82), vec3(1.04, .88, .84), step(.5, fract(hw.y * 31.))), step(.55, fract(hw.y * 23.1)));
+    if (hstyle > 0) {
+      float log_ = .82 + .18 * smoothstep(.0, .25, fract(above / .21)) * smoothstep(1., .75, fract(above / .21));
+      wood = mix(vec3(.05, .032, .02), vec3(.12, .08, .05), tone) * streak * mix(log_, 1., smoothstep(.04, .12, lod)) * (.9 + .2 * grain);
+      stone = mix(stone, stucco * .97, step(.5, fract(hw.y * 29.)));
+    }
+    float woodFrom = mix(2.7 + 0.6 * fract(hw.y * 11.), H - 2.8, hotel);
+    vec3 base = hstyle > 0 && hotel > .5 ? stucco : stone;
+    if ((hstyle == 3 || hstyle == 4)) {
+      // as the photographs show: larch burnt by the sun near black, some boards silvered; most
+      // chalets whitewashed below, two floors of it on the bigger ones; the plaster greyed and
+      // streaked under the windows
+      float silver = smoothstep(.7, .9, fract(hw.y * 41.)) * (.5 + .5 * noise(vec2(u / 2., above / 3.)));
+      float logs = .9 + .1 * smoothstep(0., .2, fract(above / .21)) * smoothstep(1., .8, fract(above / .21));
+      wood = mix(vec3(.028, .017, .011), vec3(.065, .038, .022), tone) * (.88 + .24 * noise(vec2(u / 2.5, above / 5.)));
+      wood = mix(wood, vec3(.075, .07, .065), silver * .6) * mix(logs, 1., smoothstep(.04, .12, lod)) * (.92 + .16 * grain);
+      vec3 plaster = vec3(.78, .77, .74) * (.9 + .1 * noise(vec2(u / 1.5, above / 6.))) * (1. - .12 * smoothstep(.5, .9, noise(vec2(u / .6, above / 4.))));
+      base = mix(stone, plaster, step(.25, fract(hw.y * 29.)));
+      woodFrom = (H > 10. && fract(hw.y * 19.) > .4 ? 5.6 : 2.9) + .3 * fract(hw.y * 11.);
+      if (hstyle == 4) {
+        int kd = bldKind(hw.y);
+        // larch: honey on the new houses, near black on the old; planks or logs with dark seams
+        float seam = mix(.72 + .28 * smoothstep(.0, .12, fract(above / .19)) * smoothstep(1., .88, fract(above / .19)), .93, smoothstep(.03, .09, lod));
+        vec3 honey = mix(vec3(.15, .066, .027), vec3(.27, .125, .048), tone) * (.85 + .3 * noise(vec2(u / 1.8, above / 7.)));
+        vec3 dark = mix(vec3(.045, .027, .016), vec3(.095, .056, .033), tone) * (.85 + .3 * noise(vec2(u / 2.2, above / 4.)));
+        wood = (kd == 1 ? dark : honey) * seam * (.92 + .16 * grain);
+        if (hasFac) {
+          // the photographed logs: as they are on the old houses, their grain under honey on the new
+          // one strip of the photo per log, each from its own place and long along the wall, so the
+          // close grain stays grain and never reads as bricks; the photo's red is only half kept
+          float lr = floor(above / .19), lv = fract(above / .19);
+          // the photo is a 2 m tall piece of a 1752 log wall, ten courses: each log takes one of them
+          vec3 lg = facTex(logsTex, vec2(u / 4.5 + hash(vec2(lr, hw.y)), (floor(10. * hash(vec2(lr, 5.))) + lv) / 10.));
+          float ll = dot(lg, vec3(.2126, .7152, .0722));
+          lg = mix(vec3(ll), lg, .5) * seam;
+          // the new houses: a scan of sawn boards, nine to 1.6 m, brought to each house's honey
+          vec3 pk = facTex(plankTex, vec2(u / 1.6 + fract(hw.y * 5.), above / 1.6));
+          float pl = dot(pk, vec3(.2126, .7152, .0722));
+          if (kd == 1) wood = dark * clamp(ll / .129, .4, 1.8) * seam * mix(.9, 1.1, tone);   // the photo's grain and cracks only: its silver grey is the weather of Vaud, Zermatt's old larch is sun burnt brown
+          else if (hasPlank) wood = honey * clamp(pl / .12, .5, 1.6) * mix(vec3(1.), pk / max(pl, .01) * vec3(.59, 1.16, 3.), .25);
+        }
+        // gneiss in courses with lighter mortar, warm greys
+        float row = floor(above / .32), bl = floor((u + row * .37) / (.55 + .3 * hash(vec2(row, 3.))));
+        vec3 gneiss = mix(vec3(.16, .15, .135), vec3(.33, .31, .27), hash(vec2(bl, row) + 7.)) * (.9 + .2 * grain);
+        float mortar = (1. - smoothstep(.0, .06, fract(above / .32)) * smoothstep(1., .94, fract(above / .32))) * smoothstep(.06, .02, lod);
+        gneiss = mix(mix(gneiss, vec3(.25, .24, .22), smoothstep(.02, .08, lod)), vec3(.42, .4, .37), mortar * .7);
+        if (hasFac) {
+          // the photographed dry laid stone, its own greys and lichen, a little warmer or cooler per house
+          // the crop is some 7 m of the Simplon wall: stones of a span or two, the orange lichen kept faint
+          vec3 st = facTex(stoneTex, vec2(u / 7. + fract(hw.y * 13.), above / 3.3));
+          float sl = dot(st, vec3(.2126, .7152, .0722));
+          // half the photo's contrast: its sunlit edges and black gaps are the sun of that day, not the stone
+          st = mix(vec3(sl), st, .45) * max(.2 + .5 * (sl - .17), .03) / max(sl, .004);
+          gneiss = mix(st * mix(vec3(.95, .97, 1.03), vec3(1.06, 1., .92), fract(hw.y * 23.)), gneiss, smoothstep(.05, .12, lod));
+        }
+        vec3 plaster = vec3(.74, .72, .68) * (.92 + .08 * noise(vec2(u / 1.5, above / 6.)));
+        // rough cast render, a scan of a square metre: only its relief, the colour stays the lime's
+        if (hasPlank) plaster *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
+        woodFrom = bldWoodFrom(hw.y, H);
+        base = kd == 2 || (kd == 1 && H > 10.) ? plaster : gneiss;
+        // the modern blocks: a band of upright larch boards on part of each wall
+        if (kd == 3) {
+          float panel = step(.68, fract(u / 13. + hw.y * 3.));
+          base = mix(gneiss, honey * (.8 + .2 * step(.5, fract(u / .16))), panel);
+        }
+      }
+    }
+    vec3 wallC = mix(base, wood, smoothstep(woodFrom - 0.1, woodFrom + 0.1, above));
     // storeys of 2.7 m: a window band in each, a balcony along the wooden ones
     float st = (above - 0.4) / 2.7, sf = fract(st);
     // windows: a whole number of them along each wall, spread from corner to corner, none
     // within 0.8 m of a corner
     float ww = 0.12 + 0.06 * fract(hw.y * 9.7);                 // half a window's width, in spacings
+    if (hstyle == 4) { int kd = bldKind(hw.y); ww = kd == 1 ? .1 : kd == 3 ? .3 : .17 + .05 * fract(hw.y * 9.7); }
+    float shop = hstyle == 2 && real && above < 3.1 ? step(.6, laneAt(pos.xz + normalize(n.xz + 1e-5) * 2.5)) : 0.;
+    if (shop > .5) ww = .4;
     float sp, wc, whole = 1.; vec2 wf;
     if (wlen > 0.) {
       float span = max(2. * wlen - 1.6, 0.5);
@@ -863,25 +1123,68 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
     winCell = vec2(floor(wc) + hw.y * 97., floor(st));
     vec2 aw = clamp(vec2(lod / sp, lod / 2.7), 0.01, 1.);
+    vec2 gy = shop > .5 ? vec2(.08, .88) : vec2(.32, .78);
     float glass = smoothstep(0.5 - ww - aw.x, 0.5 - ww + aw.x, wf.x) * smoothstep(0.5 + ww + aw.x, 0.5 + ww - aw.x, wf.x)
-                * smoothstep(0.32 - aw.y, 0.32 + aw.y, wf.y) * smoothstep(0.78 + aw.y, 0.78 - aw.y, wf.y);
+                * smoothstep(gy.x - aw.y, gy.x + aw.y, wf.y) * smoothstep(gy.y + aw.y, gy.y - aw.y, wf.y);
+    // a casement's cross: a post and a transom, where they are wider than a pixel
+    float bars = 0.;
+    if (hstyle > 0 && shop < .5) {
+      float bw = .045 / sp, bh = .045 / 2.7;
+      bars = max(smoothstep(bw + aw.x, bw, abs(wf.x - .5)), smoothstep(bh + aw.y, bh, abs(wf.y - .6))) * smoothstep(.06, .02, lod);
+    }
     float fw = 0.035;                                            // the frame round it
     float frame = smoothstep(0.5 - ww - fw - aw.x, 0.5 - ww - fw + aw.x, wf.x) * smoothstep(0.5 + ww + fw + aw.x, 0.5 + ww + fw - aw.x, wf.x)
                 * smoothstep(0.28 - aw.y, 0.28 + aw.y, wf.y) * smoothstep(0.82 + aw.y, 0.82 - aw.y, wf.y) - glass;
     float inWall = step(0.3, above) * step(above, H - 0.4) * whole;
     hwin = mix(glass, 0.14, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * inWall;
     frame = max(frame, 0.) * inWall * (1. - smoothstep(0.25, 0.6, max(aw.x, aw.y)));
+    frame = max(frame, bars * glass * inWall); hwin *= 1. - bars;
     // a balcony: slats a metre high at each wooden floor, dark between, and its shadow below
     float wooden = smoothstep(woodFrom, woodFrom + 0.3, above) * step(above, H - 0.6);
     float bal = wooden * step(sf, 0.36) * step(0.02, sf) * step(0.3, fract(hw.y * 13.));
     float slat = 0.75 + 0.35 * step(0.45, fract(u / 0.16));
     wallC = mix(wallC, wood * 1.25 * mix(slat, 1., smoothstep(0.08, 0.03, lod)), bal);
     wallC *= 1. - 0.55 * wooden * smoothstep(0.9, 0.97, sf) * step(0.3, fract(hw.y * 13.));
+    if (hstyle > 0) {
+      // a balcony stands out from the wall: light sawn slats with dark gaps, snow along its rail,
+      // its floor's deep shadow on the wall below; hotels have one on every floor
+      // balconies run in front of some runs of windows, not along the whole wall: a run of one to
+      // three window bays, on chalets most often on the upper floors
+      float bay = floor(wc), run = floor(bay / (1. + floor(3. * fract(hw.y * 7.7))));
+      float has = step(.45, hash(vec2(run, floor(st)) + hw.y * 53.));
+      float on2 = max(wooden, hotel * step(3., above) * step(above, H - .6)) * step(.25, fract(hw.y * 13.)) * (1. - shop) * has;
+      float b2 = on2 * step(.02, sf) * step(sf, .33);
+      vec3 slatC = mix(vec3(.09, .06, .035), vec3(.14, .10, .065), fract(hw.y * 3.3)) * mix(.5 + .5 * step(.35, fract(u / .14)), .8, smoothstep(.03, .08, lod));
+      if ((hstyle == 3 || hstyle == 4)) slatC = wood * (1.15 + .15 * step(.5, fract(u / .9)));   // a solid board front
+      if (hstyle == 4) { b2 = 0.; on2 = 0.; }   // the balconies are solids now
+      wallC = mix(wallC, slatC, b2);
+      wallC = mix(wallC, vec3(.85, .87, .9), on2 * smoothstep(.305, .315, sf) * step(sf, .34));
+      wallC *= 1. - ((hstyle == 3 || hstyle == 4) ? .7 : .5) * on2 * smoothstep(.88, .99, sf);
+      hwin *= 1. - b2;
+      // the eaves: a dark carved board under the roof's edge
+      wallC = mix(wallC, wood * .7, smoothstep(H - .45, H - .35, above));
+    }
     vec3 glassC = vec3(0.035, 0.045, 0.06) + skyLook(reflect(rd, vec3(normalize(n.xz + 1e-5), 0.).xzy)) * 0.12;
-    wallC = mix(wallC, vec3(0.32, 0.3, 0.27), frame);
+    // dark glass in white frames, a curtain drawn in some
+    if ((hstyle == 3 || hstyle == 4)) glassC = mix(vec3(.012, .014, .018) + skyLook(reflect(rd, vec3(normalize(n.xz + 1e-5), 0.).xzy)) * .05,
+                                  vec3(.32, .28, .22), step(.75, hash(winCell + 3.)) * step(abs(wf.x - .5), ww * .55));
+    vec3 frameC = (hstyle == 3 || hstyle == 4) ? vec3(.62, .61, .58) : vec3(0.32, 0.3, 0.27);
+    if (hstyle == 4) { int kd = bldKind(hw.y); frameC = kd == 1 ? vec3(.62, .61, .58) : kd == 3 ? vec3(.03) : vec3(.3, .14, .055); }
+    wallC = mix(wallC, frameC, frame);
+    if (hstyle == 4 && hasFac && bldKind(hw.y) != 1 && shop < .5) {
+      // the photographed window: panes, curtains and frames together, over the whole opening
+      float x0 = .5 - ww - fw, wv = (wf.x - x0) / (2. * (ww + fw)), wh = (wf.y - .28) / .54;
+      float inside = step(0., wv) * step(wv, 1.) * step(0., wh) * step(wh, 1.) * inWall * (1. - smoothstep(.25, .6, max(aw.x, aw.y)));
+      vec3 wc = facTex(winTex, vec2(wv * .5 + .5 * step(.5, fract(winCell.x * .37)), 1. - wh)) * .8;
+      wallC = mix(wallC, wc, inside); hwin *= 1. - .6 * inside; frame *= 1. - inside;
+    }
     wallC = mix(wallC, glassC, hwin);
     // under the eaves: the roof stands out over the wall and shades its top
-    wallC *= 1. - 0.6 * smoothstep(H - 1.6, H - 0.2, above);
+    if ((hstyle == 3 || hstyle == 4)) {
+      // a deep eave a metre out: its shadow, and the snow on its edge seen from below as a white lip
+      wallC *= 1. - .8 * smoothstep(H - 1.4, H - .5, above);
+      if (hstyle == 3) wallC = mix(wallC, vec3(.8, .82, .86), smoothstep(H - .42, H - .3, above));
+    } else wallC *= 1. - 0.6 * smoothstep(H - 1.6, H - 0.2, above);
     // the snow and the ground hold the light low on the wall
     wallC *= mix(0.6, 1., smoothstep(0., 1.2, ag));
     alb = mix(alb, wallC, hwall);
@@ -1117,6 +1420,7 @@ const snowAlt = +(q.get("snow") || 99999);
 const haze = +(q.get("haze") || 1), fogTop = +(q.get("fogtop") || 0), fogDensity = +(q.get("fog") || 0);
 const cloudAmount = +(q.get("clouds") || 0), cloudAlt = +(q.get("cloudalt") || 0);
 const seed = +(q.get("seed") || 0.37);
+const treeSnow = +(q.get("tsnow") || 0);
 const c = document.getElementById("c"); c.width = W; c.height = H;
 const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
 if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float targets");
@@ -1144,6 +1448,22 @@ function texture(unit, img, internal, format, filter) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return t;
 }
+// the half metre heights decoded here to float metres, so the shader can let the hardware filter them
+function nearTexture(unit, img) {
+  if (!gl.getExtension("OES_texture_float_linear")) throw new Error("no filtering of float textures");
+  // read back through a byte texture: a 2d canvas may colour-manage the bytes, and they are heights
+  const raw = texture(unit, img, gl.RGBA8, gl.RGBA, gl.NEAREST), fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, raw, 0);
+  const px = new Uint8Array(img.width * img.height * 4); gl.readPixels(0, 0, img.width, img.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(raw);
+  const hm = new Float32Array(img.width * img.height);
+  for (let i = 0; i < hm.length; i++) hm[i] = px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768;
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, img.width, img.height, 0, gl.RED, gl.FLOAT, hm);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
 // sun direction: azimuth from north, clockwise; x east, z south
 const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
 (async () => {
@@ -1152,6 +1472,9 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const detMeta = await fetch(name + "-detail.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const detImg = detMeta ? await image(name + "-detail.png") : null, detWImg = detMeta ? await image(name + "-detail-w.png") : null;
   const rockImg = await image(name + "-rock.png");
+  const nearTag = q.get("near"), nearMeta = nearTag ? await fetch(`${name}-near-${nearTag}.json`).then(r => r.ok ? r.json() : null).catch(() => null) : null;
+  const nearImg = nearMeta ? await image(`${name}-near-${nearTag}.png`) : null;
+  if (nearTag && !nearImg) throw new Error("no near heights for " + nearTag);
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
@@ -1205,15 +1528,22 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(2, colorImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(4, detImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(5, detWImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
-  texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  if (nearImg) nearTexture(6, nearImg); else texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(7, bldImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(8, bld2Img, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(9, laneImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  const facs = q.get("fac") === "0" ? [] : await Promise.all(["tex/logs.png", "tex/window.png", "tex/rail.png", "tex/stone.png", "tex/planks.png"].map(image));
+  facs.forEach((im, k) => { if (!im) return; texture(11 + k, im, gl.RGBA8, gl.RGBA, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    // mipmaps: a wall a few hundred metres off gets the stones' average, not a sparkle of single pixels
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); });
   const u = use(program("fs"));
   gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
+  gl.uniform1i(u("logsTex"), 11); gl.uniform1i(u("winTex"), 12); gl.uniform1i(u("railTex"), 13); gl.uniform1i(u("stoneTex"), 14); gl.uniform1i(u("plankTex"), 15); gl.uniform1i(u("hasFac"), facs.length === 5 && facs.slice(0, 4).every(Boolean) ? 1 : 0); gl.uniform1i(u("hasPlank"), facs[4] ? 1 : 0);
   if (bldMeta) { gl.uniform2f(u("bldOrigin"), bldMeta.x0, bldMeta.z0); gl.uniform2f(u("bldSize"), bldMeta.w, bldMeta.h); gl.uniform1f(u("bldStep"), bldMeta.step); }
   else { gl.uniform2f(u("bldSize"), 1, 1); gl.uniform1f(u("bldStep"), 1); }
-  gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockTex"), 6); gl.uniform1i(u("hasRock"), rockImg ? 1 : 0); gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
+  gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockTex"), 6); gl.uniform1i(u("nearDet"), 6); gl.uniform1i(u("hasRock"), rockImg && !nearImg ? 1 : 0); gl.uniform1i(u("hasNear"), nearImg ? 1 : 0);
+  if (nearMeta) { gl.uniform2f(u("nearOrigin"), nearMeta.x0 * meta.m, nearMeta.y0 * meta.m); gl.uniform2f(u("nearSize"), nearMeta.w, nearMeta.h); gl.uniform1f(u("nearMpp"), meta.m / nearMeta.step); }
+  else { gl.uniform2f(u("nearSize"), 1, 1); gl.uniform1f(u("nearMpp"), 1); } gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
   if (detMeta) { gl.uniform2f(u("detOrigin"), detMeta.x0 * meta.m, detMeta.y0 * meta.m); gl.uniform2f(u("detSize"), detMeta.w, detMeta.h); gl.uniform1f(u("detMpp"), meta.m / detMeta.step); }
   else { gl.uniform2f(u("detSize"), 1, 1); gl.uniform1f(u("detMpp"), 1); }
   gl.uniform1i(u("dem"), 0); gl.uniform1i(u("cover"), 1); gl.uniform1i(u("color"), 2); gl.uniform1i(u("skyLut"), 3);
@@ -1223,13 +1553,13 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
   gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
-  gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt);
+  gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow);
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
-  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
   // several passes, each shifted inside the pixel, averaged as they come
-  const ss = +(q.get("ss") || 1), passes = ss * ss, strip = 32;
+  const ss = +(q.get("ss") || 1), passes = ss * ss, strip = +(q.get("strip") || 32);   // thinner strips: no single draw long enough to look hung
   gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
   for (let k = 0; k < passes; k++) {
     gl.uniform2f(u("jitter"), ((k % ss) + 0.5) / ss - 0.5, (Math.floor(k / ss) + 0.5) / ss - 0.5);
@@ -1262,6 +1592,8 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
     }
     gl.uniform1i(u("aaOn"), 0);
   }
+  // wait here for the GPU: left to the screenshot, a long render loses the context
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   window.info = { eye: [ex, ey, ez], skyLum, autoExp, aaShare };
   window.done = true;
 })().catch(e => { window.error = String(e); });

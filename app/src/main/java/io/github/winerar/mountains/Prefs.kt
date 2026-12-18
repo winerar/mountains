@@ -93,14 +93,14 @@ class Prefs(context: Context) {
 	val weatherAt: Long get() = sp.getLong(WEATHER_AT, 0L)
 
 	fun weather(sky: Sky, at: Long) = sp.edit {
-		putFloat(W_CLOUDS, sky.clouds); putFloat(W_FOG, sky.fog); putFloat(W_SNOW, sky.snow); putFloat(W_WIND, sky.wind)
+		putFloat(W_CLOUDS, sky.clouds); putFloat(W_FOG, sky.fog); putFloat(W_SNOW, sky.snow); putFloat(W_WIND, sky.wind); putFloat(W_TREES, sky.trees)
 		putLong(WEATHER_AT, at)
 	}
 
 	/** The sky to show: the weather when it is followed and fresh enough, else the switches. */
 	fun sky(now: Long = System.currentTimeMillis()): Sky =
 		if (sync && now - weatherAt < STALE_MS) runCatching {
-			Sky(sp.getFloat(W_CLOUDS, 0f), sp.getFloat(W_FOG, 0f), sp.getFloat(W_SNOW, 0f), sp.getFloat(W_WIND, 0.3f))
+			Sky(sp.getFloat(W_CLOUDS, 0f), sp.getFloat(W_FOG, 0f), sp.getFloat(W_SNOW, 0f), sp.getFloat(W_WIND, 0.3f), sp.getFloat(W_TREES, 0f))
 		}.getOrElse { Sky() }
 		else Sky.of(clouds, fog, snowfall)
 
@@ -152,6 +152,7 @@ class Prefs(context: Context) {
 		private const val W_FOG = "w_fog"
 		private const val W_SNOW = "w_snow"
 		private const val W_WIND = "w_wind"
+		private const val W_TREES = "w_trees"
 
 		/** A weather reading older than this is not shown, in ms. */
 		private const val STALE_MS = 3 * 60 * 60 * 1000L

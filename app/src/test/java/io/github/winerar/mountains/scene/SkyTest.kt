@@ -27,11 +27,12 @@ class SkyTest {
 		assertEquals(0.2f, clear.wind, 1e-6f)
 		assertEquals(0.85f, Sky.of(45, 100f, 20_000f, 0f).fog, 1e-6f)
 		assertTrue(Sky.of(3, 100f, 30_000f, 0f).clouds == 1f)
-		// rain is drawn as low cloud and mist, without drops
+		// it is always winter here: rain falls as snow, as heavy as the rain, and whitens the trees
 		val rain = Sky.of(63, 80f, 9_000f, 20f)
-		assertEquals(1f, rain.clouds, 1e-6f)
-		assertEquals(0f, rain.snow, 1e-6f)
-		assertTrue(rain.fog >= 0.35f)
+		assertEquals(0.65f, rain.snow, 1e-6f)
+		assertTrue(rain.clouds >= Sky.OVERCAST * rain.snow)
+		assertTrue(rain.fog >= Sky.SNOW_FOG * rain.snow)
+		assertEquals(0.65f, rain.trees, 1e-6f)
 		// thick haze is fog too
 		assertTrue(Sky.of(1, 20f, 1_000f, 0f).fog == 1f)
 	}

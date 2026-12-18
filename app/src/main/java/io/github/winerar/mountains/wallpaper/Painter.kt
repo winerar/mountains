@@ -14,6 +14,7 @@ import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
 import java.util.concurrent.CountDownLatch
+import kotlin.math.roundToInt
 
 /** Frames come at most this often while the camera moves, in ns. */
 private const val FAST_NS = 1_000_000_000L / 60 - 1_000_000L
@@ -46,6 +47,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	private var place: Place? = null
 	private var time: Time? = null
+	/** The snow on the trees in the textures, in tenths: finer steps would not show. */
+	private var trees = 0
 	private var fadeStart = -1L
 
 	/** The place whose frame and depth are in the textures. */
@@ -58,7 +61,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			started = true
 		}
 		val p = place
-		if (p != null && loaded != p.id) load(p, time ?: Time.Day, fade = false)
+		if (p != null && loaded != p.id) load(p, time ?: Time.Day, trees, fade = false)
 	}
 
 	fun resize(w: Int, h: Int) = onGl {
@@ -83,14 +86,19 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (visible) frame() else stopLoop()
 	}
 
-	/** Shows [place] at [time]; a new time of the same place fades in, a new place cuts. */
-	fun scene(place: Place, time: Time) = onGl {
+	/**
+	 * Shows [place] at [time] with [snowOnTrees] (0 to 1); a new time or new snow on the same place
+	 * fades in, a new place cuts.
+	 */
+	fun scene(place: Place, time: Time, snowOnTrees: Float = 0f) = onGl {
+		val tenths = if (place.snowyTrees) (snowOnTrees.coerceIn(0f, 1f) * 10f).roundToInt() else 0
 		val samePlace = this.place?.id == place.id
-		val sameFrame = samePlace && this.time?.let { place.frame(it) } == place.frame(time)
+		val sameFrame = samePlace && this.time?.let { place.frame(it) } == place.frame(time) && tenths == trees
 		this.place = place
 		this.time = time
+		this.trees = tenths
 		if (sameFrame || !egl.ready) return@onGl
-		load(place, time, fade = samePlace && loaded == place.id)
+		load(place, time, tenths, fade = samePlace && loaded == place.id)
 		frame()
 	}
 
@@ -112,8 +120,42 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		gl.post(work)
 	}
 
-	private fun load(place: Place, time: Time, fade: Boolean) {
-		val color = decode(place.colorAsset(time)) ?: return
+	private fun load(place: Place, time: Time, tenths: Int, fade: Boolean) {
+		var color = decode(place.colorAsset(time), mutable = tenths in 1..9) ?: return
+		val snowy = if (tenths > 0) decode(place.snowyAsset(time)) else null
+		when {
+			snowy == null -> {}
+			!snowy.sameSizeAs(color) -> snowy.recycle()
+			tenths >= 10 -> { color.recycle(); color = snowy }
+			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
+		}
+		load(place, color, fade)
+	}
+
+	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
+
+	/** Mixes [over] into [base] by [amount], row by row: once per new frame or new snow, not per draw. */
+	private fun mix(base: Bitmap, over: Bitmap, amount: Float) {
+		val w = base.width
+		val a = IntArray(w)
+		val b = IntArray(w)
+		val k = (amount * 256f).roundToInt()
+		for (y in 0 until base.height) {
+			base.getPixels(a, 0, w, 0, y, w, 1)
+			over.getPixels(b, 0, w, 0, y, w, 1)
+			for (x in 0 until w) {
+				val p = a[x]
+				val q = b[x]
+				val r = (p shr 16 and 255) + (((q shr 16 and 255) - (p shr 16 and 255)) * k shr 8)
+				val g = (p shr 8 and 255) + (((q shr 8 and 255) - (p shr 8 and 255)) * k shr 8)
+				val bl = (p and 255) + (((q and 255) - (p and 255)) * k shr 8)
+				a[x] = (0xff shl 24) or (r shl 16) or (g shl 8) or bl
+			}
+			base.setPixels(a, 0, w, 0, y, w, 1)
+		}
+	}
+
+	private fun load(place: Place, color: Bitmap, fade: Boolean) {
 		if (fade) {
 			parallax.next(color)
 			fadeStart = SystemClock.uptimeMillis()
@@ -127,10 +169,10 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		color.recycle()
 	}
 
-	private fun decode(path: String): Bitmap? = runCatching {
+	private fun decode(path: String, mutable: Boolean = false): Bitmap? = runCatching {
 		assets.open(path).use {
 			// the depth map's bytes are numbers, not colours: no premultiplying, no conversion
-			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false })
+			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false; inMutable = mutable })
 		}
 	}.getOrNull()
 

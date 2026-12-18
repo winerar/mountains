@@ -58,7 +58,7 @@ class MountainWallpaper : WallpaperService() {
 			unlisten = prefs.listen {
 				val look = prefs.look()
 				painter.act { it.look = look }
-				painter.scene(prefs.place, prefs.timeNow())
+				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
 				notifyColorsChanged()
 				sync.refresh()
 			}
@@ -70,7 +70,7 @@ class MountainWallpaper : WallpaperService() {
 			}
 			val now = SystemClock.uptimeMillis()
 			painter.act { it.go(stage, now, jump = true) }
-			painter.scene(prefs.place, prefs.timeNow())
+			painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
 		}
 
 		override fun onDestroy() {
@@ -101,7 +101,7 @@ class MountainWallpaper : WallpaperService() {
 				// the hour and the weather may have turned while hidden; and an unlock may have come unheard
 				sync.refresh()
 				painter.act { it.look = prefs.look() }
-				painter.scene(prefs.place, prefs.timeNow())
+				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
 				if (!isPreview && !keyguard.isKeyguardLocked) {
 					val now = SystemClock.uptimeMillis()
 					painter.act { if (it.target != Stage.Home) it.go(Stage.Home, now) }
