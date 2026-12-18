@@ -7,12 +7,8 @@ import io.github.winerar.mountains.motion.Look
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Sky
 import io.github.winerar.mountains.scene.Time
-import io.github.winerar.mountains.scene.ZERMATT_LAT
-import io.github.winerar.mountains.scene.ZERMATT_LON
 import io.github.winerar.mountains.scene.place
-import io.github.winerar.mountains.scene.sunAt
 import io.github.winerar.mountains.scene.timeAt
-import io.github.winerar.mountains.scene.timeOfSun
 import java.util.Calendar
 
 /**
@@ -105,12 +101,7 @@ class Prefs(context: Context) {
 		else Sky.of(clouds, fog, snowfall)
 
 	/** The light to show now. */
-	fun timeNow(now: Long = System.currentTimeMillis()): Time = time ?: if (sync) {
-		val (lat, lon) = here()
-		timeOfSun(sunAt(now, lat, lon))
-	} else {
-		Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
-	}
+	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
 
 	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, sky(), grade) }
 
@@ -155,6 +146,9 @@ class Prefs(context: Context) {
 		private const val W_TREES = "w_trees"
 
 		/** A weather reading older than this is not shown, in ms. */
+		/** Zermatt, the wallpaper's window: its weather when the phone's place is not known. */
+		private const val ZERMATT_LAT = 46.0207
+		private const val ZERMATT_LON = 7.7491
 		private const val STALE_MS = 3 * 60 * 60 * 1000L
 	}
 }

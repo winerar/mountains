@@ -31,10 +31,9 @@
 	<string name="grade_faded">desvaído</string>
 	<string name="clouds_title">nubes</string>
 	<string name="fog_title">niebla</string>
-	<string name="sync_title">sol y tiempo reales</string>
-	<string name="time_sun">sol</string>
-	<string name="sync_here">el sol y el tiempo son los de donde estás, a unos 10 km. solo ese lugar redondeado va a open-meteo para el tiempo.</string>
-	<string name="sync_zermatt">sin tu ubicación, el sol y el tiempo son los de zermatt.</string>
+	<string name="sync_title">tiempo real</string>
+	<string name="sync_here">el tiempo es el de donde estás, a unos 10 km. solo ese lugar redondeado va a open-meteo. la hora del día sigue el reloj del teléfono.</string>
+	<string name="sync_zermatt">sin tu ubicación, el tiempo es el de zermatt.</string>
 	<string name="sync_ask">usar mi ubicación →</string>
 	<string name="on">sí</string>
 	<string name="off">no</string>

@@ -218,7 +218,7 @@ class SettingsActivity : Activity() {
 		root.addView(choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] })
 
 		val times = listOf(null, Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night)
-		val timeNames = listOf(if (prefs.sync) R.string.time_sun else R.string.time_auto, R.string.time_day, R.string.time_sunrise, R.string.time_evening, R.string.time_twilight, R.string.time_night).map(::getString)
+		val timeNames = listOf(R.string.time_auto, R.string.time_day, R.string.time_sunrise, R.string.time_evening, R.string.time_twilight, R.string.time_night).map(::getString)
 		root.addView(text(getString(R.string.time_title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })
 		root.addView(HorizontalScrollView(this).apply {
 			isHorizontalScrollBarEnabled = false

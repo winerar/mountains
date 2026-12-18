@@ -34,10 +34,9 @@
 	<string name="grade_faded">faded</string>
 	<string name="clouds_title">clouds</string>
 	<string name="fog_title">fog</string>
-	<string name="sync_title">real sun and weather</string>
-	<string name="time_sun">sun</string>
-	<string name="sync_here">the sun and the weather are those where you are, to about 10 km. only that rounded place goes to open-meteo for the weather.</string>
-	<string name="sync_zermatt">without your location, the sun and the weather are zermatt\'s.</string>
+	<string name="sync_title">real weather</string>
+	<string name="sync_here">the weather is the one where you are, to about 10 km. only that rounded place goes to open-meteo. the time of day follows the phone\'s clock.</string>
+	<string name="sync_zermatt">without your location, the weather is zermatt\'s.</string>
 	<string name="sync_ask">use my location →</string>
 	<string name="on">on</string>
 	<string name="off">off</string>
