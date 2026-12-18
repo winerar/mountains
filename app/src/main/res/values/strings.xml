@@ -46,6 +46,8 @@
 	<string name="lock_note">if hyperos gives the lock screen no live wallpaper, put the still frame there.</string>
 	<string name="set_still">still frame on the lock screen →</string>
 	<string name="still_done">done. lock the phone to see it.</string>
+	<string name="preview_hint">tap for the lock screen, swipe to turn the pages</string>
+	<string name="live_not_set">the wallpaper was not set. on xiaomi phones allow autostart for mountains (settings → apps → mountains), then try again, or set it from the themes app.</string>
 	<string name="still_failed">android did not allow it.</string>
 
 	<string name="version">version %1$s</string>

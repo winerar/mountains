@@ -43,6 +43,8 @@
 	<string name="lock_note">si hyperos no permite un fondo animado en la pantalla de bloqueo, pon allí la imagen quieta.</string>
 	<string name="set_still">imagen quieta en la pantalla de bloqueo →</string>
 	<string name="still_done">listo. bloquea el teléfono para verlo.</string>
+	<string name="preview_hint">toca para ver la pantalla de bloqueo, desliza para pasar las páginas</string>
+	<string name="live_not_set">el fondo no se aplicó. en los xiaomi permite el inicio automático de mountains (ajustes → aplicaciones → mountains) y vuelve a intentarlo, o aplícalo desde la app temas.</string>
 	<string name="still_failed">android no lo permitió.</string>
 
 	<string name="version">versión %1$s</string>

@@ -5,18 +5,23 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.graphics.Bitmap
+import android.app.WallpaperManager
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,13 +29,17 @@ import androidx.core.net.toUri
 import io.github.winerar.mountains.BuildConfig
 import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.R
+import io.github.winerar.mountains.motion.Motion
+import io.github.winerar.mountains.motion.Stage
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
 import io.github.winerar.mountains.update.Release
 import io.github.winerar.mountains.update.Updater
+import io.github.winerar.mountains.wallpaper.Painter
 import io.github.winerar.mountains.wallpaper.Wallpapers
 import io.github.winerar.mountains.weather.Sync
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 /** Space in dp. */
 private const val S2 = 8
@@ -55,7 +64,12 @@ class SettingsActivity : Activity() {
 	private val prefs by lazy { Prefs(this) }
 	private val wallpapers by lazy { Wallpapers(this) }
 	private val sync by lazy { Sync(this, prefs) }
-	private var shown: Bitmap? = null
+	/** The wallpaper itself, drawn as on the phone: the look, the weather and the motion as set. */
+	private val painter by lazy { Painter(assets, Motion(prefs.look())) }
+	private val preview by lazy { previewView() }
+	private var unlisten: () -> Unit = {}
+	/** Set when the user went to set the wallpaper, to see on return whether it stayed. */
+	private var settingLive = false
 	private var status: TextView? = null
 	private val updater by lazy { Updater(this) }
 	private var release: Release? = null
@@ -68,6 +82,9 @@ class SettingsActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		window.decorView.setBackgroundColor(PAGE)
 		updater.clean()
+		unlisten = prefs.listen(::showScene)
+		painter.act { it.go(Stage.Home, SystemClock.uptimeMillis(), jump = true) }
+		showScene()
 		render()
 		sync.refresh()
 		look(quiet = true)
@@ -89,10 +106,79 @@ class SettingsActivity : Activity() {
 		render()
 	}
 
+	override fun onResume() {
+		super.onResume()
+		painter.show(true)
+		if (settingLive) {
+			settingLive = false
+			// some systems, Xiaomi's Chinese HyperOS among them, drop a live wallpaper whose app may not start on its own
+			if (WallpaperManager.getInstance(this).wallpaperInfo?.packageName != packageName) status?.text = getString(R.string.live_not_set)
+		}
+	}
+
+	override fun onPause() {
+		painter.show(false)
+		super.onPause()
+	}
+
 	override fun onDestroy() {
+		unlisten()
 		sync.release()
-		shown?.recycle()
+		painter.release()
 		super.onDestroy()
+	}
+
+	private fun showScene() {
+		val look = prefs.look()
+		painter.act { it.look = look }
+		painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+	}
+
+	/**
+	 * The preview: one surface kept across redraws of the screen, in the phone's own shape. A tap
+	 * goes between the home and the lock screen, a swipe turns the pages.
+	 */
+	private fun previewView() = object : SurfaceView(this) {
+		private val slop = ViewConfiguration.get(context).scaledTouchSlop
+		private var downX = 0f
+		private var from = .5f
+		private var offset = .5f
+		private var swiped = false
+
+		init {
+			contentDescription = getString(R.string.preview_description)
+			holder.addCallback(object : SurfaceHolder.Callback {
+				override fun surfaceCreated(holder: SurfaceHolder) = painter.attach(holder.surface)
+				override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = painter.resize(width, height)
+				override fun surfaceDestroyed(holder: SurfaceHolder) = painter.detach()
+			})
+		}
+
+		override fun onTouchEvent(e: MotionEvent): Boolean {
+			when (e.actionMasked) {
+				MotionEvent.ACTION_DOWN -> { downX = e.x; from = offset; swiped = false }
+				MotionEvent.ACTION_MOVE -> if (swiped || abs(e.x - downX) > slop) {
+					swiped = true
+					offset = (from - (e.x - downX) / width).coerceIn(0f, 1f)
+					val o = offset
+					painter.act { it.scroll(o) }
+				}
+				MotionEvent.ACTION_UP -> if (!swiped) performClick()
+			}
+			return true
+		}
+
+		override fun performClick(): Boolean {
+			super.performClick()
+			flip(null)
+			return true
+		}
+	}
+
+	/** Shows the lock screen, the home screen, or ([to] null) the other one of the two. */
+	private fun flip(to: Stage?) {
+		val now = SystemClock.uptimeMillis()
+		painter.act { it.go(to ?: if (it.target == Stage.Home) Stage.Lock else Stage.Home, now) }
 	}
 
 	private fun render() {
@@ -104,21 +190,12 @@ class SettingsActivity : Activity() {
 				insets
 			}
 		}
-		val image = ImageView(this).apply {
-			scaleType = ImageView.ScaleType.CENTER_CROP
-			contentDescription = getString(R.string.preview_description)
-		}
-		root.addView(image, LinearLayout.LayoutParams(MATCH_PARENT, (resources.displayMetrics.heightPixels * PREVIEW_SHARE).toInt()))
-		thread {
-			val frame = wallpapers.frame(prefs.place, prefs.timeNow(), sample = 2)
-			runOnUiThread {
-				if (isDestroyed) frame?.recycle() else {
-					shown?.recycle()
-					shown = frame
-					image.setImageBitmap(frame)
-				}
-			}
-		}
+		// taken out of the old screen first, so its surface goes before the new one comes
+		(preview.parent as? ViewGroup)?.removeView(preview)
+		val screen = resources.displayMetrics
+		val h = (screen.heightPixels * PREVIEW_SHARE).toInt()
+		root.addView(preview, LinearLayout.LayoutParams(h * screen.widthPixels / screen.heightPixels, h).apply { gravity = Gravity.CENTER_HORIZONTAL })
+		root.addView(text(getString(R.string.preview_hint), 12f, MUTE).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(S2), 0, 0) })
 
 		root.addView(text(getString(R.string.app_name), 24f, INK).apply { setPadding(0, dp(S4), 0, dp(S2)) })
 
@@ -133,7 +210,8 @@ class SettingsActivity : Activity() {
 			addView(options(timeNames, times.indexOf(prefs.time)) { prefs.time = times[it] })
 		})
 
-		root.addView(toggle(R.string.dof_title, prefs.depthOfField) { prefs.depthOfField = it })
+		// the depth of field is the lock screen's: show it there
+		root.addView(toggle(R.string.dof_title, prefs.depthOfField) { prefs.depthOfField = it; flip(Stage.Lock) })
 		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
 		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
 		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })
@@ -163,10 +241,14 @@ class SettingsActivity : Activity() {
 		}
 
 		root.addView(link(R.string.set_live) {
+			settingLive = true
+			// some systems have no direct preview, or refuse it to an app: then the list of live wallpapers
 			try {
 				startActivity(wallpapers.livePreview())
 			} catch (_: ActivityNotFoundException) {
-				startActivity(wallpapers.liveChooser())
+				openChooser()
+			} catch (_: SecurityException) {
+				openChooser()
 			}
 		}.apply { setPadding(0, dp(S5), 0, 0) })
 		root.addView(text(getString(R.string.lock_note), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
@@ -185,6 +267,15 @@ class SettingsActivity : Activity() {
 		showUpdate()
 
 		setContentView(ScrollView(this).apply { addView(root) })
+	}
+
+	private fun openChooser() {
+		try {
+			startActivity(wallpapers.liveChooser())
+		} catch (_: Exception) {
+			settingLive = false
+			status?.text = getString(R.string.live_not_set)
+		}
 	}
 
 	/** Asks GitHub for a newer release; [quiet] says nothing when there is none or no answer. */
