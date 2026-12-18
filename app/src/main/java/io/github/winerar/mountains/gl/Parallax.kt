@@ -197,6 +197,12 @@ float fbm(vec2 x) {
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
 }
+// puffs: folded noise, round on top and creased between, as a cloud's cauliflower edge
+float billow(vec2 x) {
+  float s = 0., a = .5;
+  for (int i = 0; i < 5; i++) { s += a * abs(2. * noise(x) - 1.); x = x * 2.07 + vec2(4.1, 2.3); a *= .5; }
+  return s;
+}
 
 // the colour looks: 1 cinema, 2 film, 3 vivid, 4 black and white through a red filter, 5 faded
 vec3 graded(vec3 c) {
@@ -394,19 +400,36 @@ void main() {
     if (v == 0.) sk = max(sk, .5);
     if (sk > 0.) {
       float ys = (water ? 2. * horizon * src.y - p.y : p.y) - horizon * src.y;
-      // a gentle perspective: flatter and smaller toward the horizon, round overhead
-      float h = max(ys, 0.) + .3 * src.y;
-      vec2 w = vec2(p.x, ys * 2.) / h * 4. + vec2(1., .15) * time * (.004 + .04 * weather.z);
-      // billows: a broad shape eaten at its edges by finer ones
-      float d = fbm(w) + .28 * (fbm(w * 2.7 + vec2(time * .02, 3.)) - .45);
-      float thr = mix(.7, .22, cl);
-      float a = smoothstep(thr, thr + .1, d);
-      // lit like the sky round them, brighter and paler than it; thick parts darker underneath;
-      // the overcast sheet is a grey of the sky's own brightness
+      // a layer some 1.6 km up: a ray from the eye meets it the further off the lower it runs, so the
+      // clouds shrink and crowd toward the horizon as real ones do
+      float e = max(ys, 0.) / f + .012, dist = 1.6 / e;
+      // the depth squeezed less than a flat sheet's: clouds have height, and a billow seen from below is round
+      vec2 w = vec2(p.x / f * dist, dist * .45) * .4 + vec2(1., .15) * time * (.004 + .04 * weather.z);
+      // billows: the shape warped by a broad flow, then eaten at its edges by finer ones
+      w += .45 * vec2(fbm(w * .45 + vec2(time * .002, 0.)), fbm(w * .45 + vec2(5.2, 1.3))) - .2;
+      float base = fbm(w), d = base + .32 * (billow(w * 3.1 + vec2(time * .006, 3.)) - .45);
+      float thr = mix(.7, .3, cl);
+      float a = 1. - exp(-max(d - thr, 0.) * mix(26., 40., cl));
+      // the light comes from the brighter side of the sky over the horizon, low and warm at dawn and
+      // dusk; the side of a billow toward it is lit, the far side and a thick cloud's base in shade
+      float hy = horizon * src.y + .05 * src.y;
+      vec3 hl = colAt(vec2(-.4 * src.x, hy)), hr = colAt(vec2(.4 * src.x, hy));
+      float ll = dot(hl, LUM), lr = dot(hr, LUM);
+      vec3 sunC = lr > ll ? hr : hl;
+      float ls = max(ll, lr);
+      // sunlight: near white by day, the glow's own colour when the sun is low
+      vec3 sunL = mix(vec3(1.), sunC / max(ls, .01), .6) * min(ls * 1.8, 1.15);
+      float side = (lr - ll) / (lr + ll + .01);
+      float lit = clamp(.55 + (base - fbm(w + normalize(vec2(side, .6)) * .22)) * 5., 0., 1.);
+      float thick = smoothstep(thr, thr + .35, d);
       vec3 c0 = colAt(p);
       float l0 = dot(c0, LUM);
-      vec3 cc = mix(vec3(l0), c0, .6) * (1.32 - .35 * smoothstep(thr + .1, thr + .45, d)) + .03 * l0 / max(lsk, .02);
-      cc = mix(cc, vec3(mix(lsk, l0, .5)) * vec3(.97, .99, 1.02) * (1.08 - .3 * smoothstep(thr, thr + .6, d)), over);
+      vec3 amb = mix(vec3(l0), c0, .7) * .9 + lsk * .05;
+      vec3 cc = amb * mix(1.05, .55, thick) + sunL * lit * mix(.8, .35, thick) * (1. - .5 * over);
+      // the overcast sheet: grey of the sky's own brightness, its undulating base darker
+      cc = mix(cc, vec3(mix(lsk, l0, .5)) * vec3(.96, .98, 1.02) * (1.15 - .45 * thick), over * .8);
+      // far off, the air between pales them into the sky
+      cc = mix(c0, cc, .35 + .65 * exp(-dist / 60.));
       c = mix(c, cc, a * sk * (water ? .85 : .95));
     }
   }
