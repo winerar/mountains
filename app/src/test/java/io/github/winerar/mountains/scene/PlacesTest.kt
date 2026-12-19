@@ -33,8 +33,13 @@ class PlacesTest {
 	fun everyFrameIsInTheAssets() {
 		val assets = File("src/main/assets")
 		for (p in PLACES) {
-			assertTrue(p.depthAsset, File(assets, p.depthAsset).isFile)
-			for (t in Time.entries) assertTrue(p.colorAsset(t), File(assets, p.colorAsset(t)).isFile)
+			for (set in listOfNotNull(p.id, p.lock?.id)) {
+				assertTrue(p.depthAsset(set), File(assets, p.depthAsset(set)).isFile)
+				for (t in Time.entries) {
+					assertTrue(p.colorAsset(t, set), File(assets, p.colorAsset(t, set)).isFile)
+					if (p.snowyTrees) assertTrue(p.snowyAsset(t, set), File(assets, p.snowyAsset(t, set)).isFile)
+				}
+			}
 		}
 	}
 }

@@ -17,7 +17,8 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * per unit of disparity, in pixels of a 900-high frame; [awake] goes from the dim screen-off
  * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
  * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
- * the weather; [grade] the colour look, 0 natural.
+ * the weather; [grade] the colour look, 0 natural; [home] how far the unlock has come, 0 on the
+ * lock screen to 1 at home, eased.
  */
 data class Shot(
 	val tx: Float,
@@ -31,6 +32,7 @@ data class Shot(
 	val snow: Float = 0f,
 	val sky: Sky = Sky(),
 	val grade: Int = 0,
+	val home: Float = 0f,
 )
 
 /** The settings that shape the motion. */
@@ -54,8 +56,8 @@ private const val OFF_BACK = 25f
 /** How far the camera dips on unlocking, in metres. */
 private const val DIP = 1.2f
 
-/** The turn across all home screens, in degrees each way. */
-private const val YAW = 2f
+/** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows. */
+private const val YAW = 3.2f
 
 /** Lock-screen blur, per unit of disparity, and the glow. */
 private const val APERTURE = 90f
@@ -124,9 +126,26 @@ class Motion(var look: Look) {
 			snow = look.sky.snow * awake,
 			sky = look.sky,
 			grade = look.grade,
+			home = home,
 		)
 	}
 }
 
 /** A smooth start and a smooth stop. */
 fun ease(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+
+/**
+ * The pull back on unlocking from the lock screen's longer lens into the home view, at [home]
+ * (0 lock, 1 home), where the lock view shows the summit [scale] times larger: each view's zoom,
+ * how far the summit has moved from where the lock view has it to where the home view does (0 to
+ * 1), and how much of the lock view still shows. The home view starts magnified to match the lock
+ * view and the lock view shrinks with it, so the summits stay laid over each other; the lock
+ * view fades early, before its shrinking frame shows its edges.
+ */
+data class Pull(val homeZoom: Float, val lockZoom: Float, val travel: Float, val lock: Float)
+
+fun pull(home: Float, scale: Float): Pull {
+	val h = home.coerceIn(0f, 1f)
+	val x = (h / 0.35f).coerceIn(0f, 1f)
+	return Pull(scale.pow(1f - h), scale.pow(-h), h, 1f - x * x * (3f - 2f * x))
+}

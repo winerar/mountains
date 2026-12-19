@@ -60,7 +60,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <button id="gradeBtn">Стиль: естественный</button>
     </div>
     <div class="knobs">
-      <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="4" step="0.25" value="2"><output id="oYaw"></output></label>
+      <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="5" step="0.1" value="3.2"><output id="oYaw"></output></label>
       <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
       <label for="kAp">Размытие фона<input id="kAp" type="range" min="0" max="160" step="5" value="90"><output id="oAp"></output></label>
       <label for="kVig">Виньетка<input id="kVig" type="range" min="0" max="0.6" step="0.05" value="0.25"><output id="oVig"></output></label>
@@ -220,7 +220,7 @@ show(+(ask.get("scene") || 0)).then(() => {
       scene.step * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
     gl.uniform1f(U("yaw"), o * knob("kYaw") * e + Math.sin(ts * .29) * .08 * br);
     gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
-    gl.uniform1f(U("zoom"), 1.04);
+    gl.uniform1f(U("zoom"), 1.04); gl.uniform1f(U("alpha"), 1);   // the home view alone, laid on the frame centre (pin 0)
     gl.uniform1f(U("aperture"), knob("kAp") * (1 - e)); gl.uniform1f(U("focus"), focusNow);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
     gl.uniform1f(U("fade"), 0);

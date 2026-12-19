@@ -11,8 +11,10 @@ import android.view.Surface
 import io.github.winerar.mountains.gl.Egl
 import io.github.winerar.mountains.gl.Parallax
 import io.github.winerar.mountains.motion.Motion
+import io.github.winerar.mountains.motion.pull
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.VFOV_DEGREES
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
@@ -51,7 +53,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private var trees = 0
 	private var fadeStart = -1L
 
-	/** The place whose frame and depth are in the textures. */
+	/** The place whose frames and depths are in the textures. */
 	private var loaded: String? = null
 
 	/** The place, frame and snow last put in the textures: a scene set while there was no surface differs. */
@@ -129,15 +131,28 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	private fun load(place: Place, time: Time, tenths: Int, fade: Boolean) {
 		drawn = key(place, time, tenths)
-		var color = decode(place.colorAsset(time), mutable = tenths in 1..9) ?: return
-		val snowy = if (tenths > 0) decode(place.snowyAsset(time)) else null
+		// the lock screen's view, then the home view: the place counts as loaded once both are in
+		val lock = place.lock
+		if (lock != null) {
+			val color = color(place, time, tenths, lock.id) ?: return
+			if (!load(1, place, lock.id, color, fade)) return
+		}
+		val color = color(place, time, tenths, place.id) ?: return
+		if (load(0, place, place.id, color, fade) && !fade) loaded = place.id
+		if (fade) fadeStart = SystemClock.uptimeMillis()
+	}
+
+	/** The frame of view [set] at [time], with [tenths] of the snowy frame mixed in. */
+	private fun color(place: Place, time: Time, tenths: Int, set: String): Bitmap? {
+		var color = decode(place.colorAsset(time, set), mutable = tenths in 1..9) ?: return null
+		val snowy = if (tenths > 0) decode(place.snowyAsset(time, set)) else null
 		when {
 			snowy == null -> {}
 			!snowy.sameSizeAs(color) -> snowy.recycle()
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, fade)
+		return color
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
@@ -163,18 +178,17 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 	}
 
-	private fun load(place: Place, color: Bitmap, fade: Boolean) {
-		if (fade) {
-			parallax.next(color)
-			fadeStart = SystemClock.uptimeMillis()
-		} else {
-			val depth = decode(place.depthAsset) ?: return color.recycle()
-			parallax.frame(color, depth)
+	/** Puts [color] of view [set] into [layer]; false if its depth could not be read. */
+	private fun load(layer: Int, place: Place, set: String, color: Bitmap, fade: Boolean): Boolean {
+		if (fade) parallax.next(layer, color)
+		else {
+			val depth = decode(place.depthAsset(set)) ?: run { color.recycle(); return false }
+			parallax.frame(layer, color, depth)
 			depth.recycle()
-			loaded = place.id
 			fadeStart = -1L
 		}
 		color.recycle()
+		return true
 	}
 
 	private fun decode(path: String, mutable: Boolean = false): Bitmap? = runCatching {
@@ -198,10 +212,33 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private fun drawNow() {
 		if (!egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
-		val focus = place?.peak ?: 0f
 		val p = place ?: return
+		val shot = motion.at(now)
+		val fade = fade(now)
+		val seed = (now % 9973) / 100f
+		val t = time ?: Time.Day
 		// the clock the water and snow run on turns over each hour, out of sight among the waves
-		parallax.draw(width, height, motion.at(now), focus, fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f)
+		val seconds = (now % 3_600_000L) / 1000f
+		val lock = p.lock
+		parallax.clear(width, height)
+		if (lock == null) {
+			val f = Parallax.Framing(VFOV_DEGREES, p.peak, 1f, 0f, 0f, 0f, 0f, 1f, p.horizon, p.eye, p.mist)
+			parallax.draw(width, height, 0, f, shot, fade, seed, t, seconds)
+		} else {
+			// the summit moves from where the lock view has it to where the home view does, each view
+			// magnified about its own summit so the two stay laid over each other
+			val pl = pull(shot.home, lock.scale)
+			val atX = lock.peakAt.first + (p.peakAt.first - lock.peakAt.first) * pl.travel
+			val atY = lock.peakAt.second + (p.peakAt.second - lock.peakAt.second) * pl.travel
+			if (pl.lock < 1f) {
+				val f = Parallax.Framing(VFOV_DEGREES, p.peak, pl.homeZoom, p.peakAt.first, p.peakAt.second, atX, atY, 1f, p.horizon, p.eye, p.mist)
+				parallax.draw(width, height, 0, f, shot, fade, seed, t, seconds)
+			}
+			if (pl.lock > 0f) {
+				val f = Parallax.Framing(lock.vfov, lock.peak, pl.lockZoom, lock.peakAt.first, lock.peakAt.second, atX, atY, pl.lock, 0f, 0f, lock.mist)
+				parallax.draw(width, height, 1, f, shot, fade, seed, t, seconds)
+			}
+		}
 		egl.swap()
 	}
 

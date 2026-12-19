@@ -23,9 +23,9 @@ class Wallpapers(private val context: Context) {
 	/** The system's own wallpaper picker, where some systems keep their live wallpapers. */
 	fun systemPicker(): Intent = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)
 
-	/** The frame for [place] at [time], decoded for a view; null if it cannot be read. */
-	fun frame(place: Place, time: Time, sample: Int = 1): Bitmap? = runCatching {
-		context.assets.open(place.colorAsset(time)).use {
+	/** The frame for [place] at [time] from the view [set], decoded for a view; null if it cannot be read. */
+	fun frame(place: Place, time: Time, sample: Int = 1, set: String = place.id): Bitmap? = runCatching {
+		context.assets.open(place.colorAsset(time, set)).use {
 			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
 		}
 	}.getOrNull()
@@ -38,7 +38,7 @@ class Wallpapers(private val context: Context) {
 	fun setStillLock(place: Place, time: Time): Boolean {
 		val manager = WallpaperManager.getInstance(context)
 		if (!manager.isWallpaperSupported || !manager.isSetWallpaperAllowed) return false
-		val frame = frame(place, time) ?: return false
+		val frame = frame(place, time, set = place.lock?.id ?: place.id) ?: return false
 		val screen = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
 		val w = (frame.height * screen.width().toFloat() / screen.height()).toInt().coerceAtMost(frame.width)
 		val cut = Bitmap.createBitmap(frame, (frame.width - w) / 2, 0, w, frame.height)

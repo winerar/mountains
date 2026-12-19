@@ -84,4 +84,20 @@ class MotionTest {
 		assertTrue(m.alive(0))
 		assertEquals(0.7f, m.at(0).snow, 1e-6f)
 	}
+
+	@Test
+	fun unlockPullsBackFromTheLockLens() {
+		val a = pull(0f, 2.5f)
+		assertEquals(2.5f, a.homeZoom, 1e-4f)
+		assertEquals(1f, a.lockZoom, 1e-4f)
+		assertEquals(1f, a.lock, 1e-4f)
+		val m = pull(0.3f, 2.5f)
+		// the summits stay together: the lock view is always scale times the home view
+		assertEquals(m.homeZoom / 2.5f, m.lockZoom, 1e-4f)
+		assertTrue(m.lock > 0f && m.lock < 1f)
+		val b = pull(1f, 2.5f)
+		assertEquals(1f, b.homeZoom, 1e-4f)
+		assertEquals(0f, b.lock, 1e-4f)
+		assertEquals(1f, b.travel, 1e-4f)
+	}
 }

@@ -15,8 +15,8 @@ FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
 W, H = 640, 1067
 # as in Places.kt: how far the camera steps and turns, where the horizon and the eye are, the valley mist
 PLACES = {
-    'zermatt': dict(peak=10 / 11500, step=15, side=8, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85]),
-    'riffelsee': dict(peak=10 / 7300, step=2, side=1.5, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55]),
+    'zermatt': dict(peak=10 / 11500, step=15, side=11, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85]),
+    'riffelsee': dict(peak=10 / 7300, step=2, side=2.1, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55]),
 }
 # the mist is thickest at dawn and dusk, as in Parallax.kt
 THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7}
