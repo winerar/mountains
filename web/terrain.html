@@ -761,29 +761,27 @@ float cells(vec3 p, float per) {
 }
 float remap(float v, float a, float b) { return clamp((v - a) / (b - a), 0., 1.); }
 // how dense the deck is at c: metres right of the eye, over the deck's base, ahead; 0 to 1.
-// Cells two kilometres or so across, flat below and domed above, in patches that come and go over
-// kilometres; finer billows eat at their edges. Coarse: the light's march, which needs no fine edge.
-// Each octave of the cells is drawn only where the ones still to come could make cloud
+// As a winter sky over the Alps has it: fields of cloudlets a few hundred metres across, clumped
+// into patches a couple of kilometres long that come and go over kilometres, flat below and domed
+// above, finer billows eating at their edges. Coarse: the light's march, which needs no fine edge.
+// Each octave is drawn only where the ones still to come could make cloud
 float cloudAt(vec3 c, bool fine) {
   float hf = c.y / cloudThick;
   if (hf <= 0. || hf >= 1.) return 0.;
-  // the wind tears the cells out of round
+  // the wind tears the patches out of round
   c.xz += (vec2(vnoise3(vec3(c.x / 4000., 5.3, c.z / 4000.), 4.), vnoise3(vec3(c.x / 4000., 9.1, c.z / 4000.), 4.)) - .5) * 2200.;
-  vec3 s = c / 2000.;
-  // what the shape must beat: more cloud, a lower bar; the tops round off, the more so the thinner the cloud
-  float bar = .78 - .5 * cloudAmount + .25 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
-  bar += .22 * smoothstep(.3, 1., hf);
-  float pw = .65 * vnoise3(s * vec3(1., 3., 1.), 8.) + .35 * vnoise3(s * vec3(2., 6., 2.) + 1.7, 16.);
-  float shape = .45 * pw;
-  if (shape + .55 <= bar) return 0.;
-  shape += .55 * .625 * cells(s * vec3(1., 2.5, 1.), 8.);
-  if (shape + .55 * .375 <= bar) return 0.;
-  if (fine) shape += .55 * (.25 * cells(s * 2. + .5, 16.) + .125 * cells(s * 4. + .9, 32.));
-  else shape += .55 * .19;
-  float d = (shape * smoothstep(0., .06, hf) - bar) * 7.;
+  // what the shape must beat: more cloud, a lower bar; the tops round off
+  float bar = .74 - .44 * cloudAmount + .3 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
+  bar += .2 * smoothstep(.35, 1., hf);
+  float shape = .4 * (.7 * vnoise3(c * vec3(1., 4., 1.) / 2000., 8.) + .3 * vnoise3(c * vec3(1., 4., 1.) / 1000. + 1.7, 16.));
+  if (shape + .6 <= bar) return 0.;
+  shape += .6 * .6 * cells(c * vec3(1., 1.6, 1.) / 500., 32.);
+  if (shape + .6 * .4 <= bar) return 0.;
+  shape += fine ? .6 * .4 * cells(c * vec3(1., 1.4, 1.) / 250. + .5, 64.) : .6 * .4 * .5;
+  float d = (shape * smoothstep(0., .08, hf) - bar) * 9.;
   if (d <= 0.) return 0.;
-  // cauliflower: billows of a couple of hundred metres bulge from the edges, finer ones from those
-  if (fine) d -= (.55 * cells(c / 250., 64.) + .3 * cells(c / 125. + .3, 128.) + .15 * cells(c / 62.5 + .6, 256.)) * .35 * (1. - .7 * smoothstep(.15, .6, d));
+  // cauliflower: billows of a hundred metres or so bulge from the edges, finer ones from those
+  if (fine) d -= (.6 * cells(c / 125. + .3, 128.) + .4 * cells(c / 62.5 + .6, 256.)) * .45 * (1. - .7 * smoothstep(.15, .6, d));
   return clamp(d, 0., 1.);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }   // Henyey-Greenstein, 1 for no preference
@@ -821,7 +819,7 @@ vec4 cloudMarch(vec3 rd, vec2 pix) {
       // a fresh edge facing the light has had no light scattered toward it yet: it looks darker (powder)
       Ls *= 1. - .55 * exp(-od * 2.5) * (1. - smoothstep(.6, .95, mu));
       float hf = c.y / cloudThick;
-      float La = mix(.32, 1., hf) * (1. - .4 * exp(-od));
+      float La = mix(.18, 1., hf * hf) * (1. - .3 * exp(-od));
       float e = exp(-s * dt), w = T * (1. - e);
       sunF += w * Ls; ambF += w * La; dist += w * t; T *= e;
       if (T < .01) break;
