@@ -417,17 +417,18 @@ float houseTop(vec2 xz) {
   if (max(abs(fr.x - cp.x), abs(fr.y - cp.y)) < .022) top += 1.3;
   return top;
 }
-// along a surveyed wall: the building's own way where the wall follows it, steady from pixel to
-// pixel (the distance's slope wavers, and a waver of a thousandth turns into metres this far from
-// the origin); where it does not, as on half the walls, the wall's own way, measured from the
-// corner of a 32 m square so its waver stays a few centimetres. xy the way, z where along it
-vec3 wallAxis(vec2 xz, vec2 n, vec2 in_) {
-  float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
-  vec2 t1 = vec2(cos(way), sin(way)), t2 = vec2(-t1.y, t1.x);
-  vec2 T = abs(dot(t1, n)) < abs(dot(t2, n)) ? t1 : t2, o = bldOrigin;
-  if (abs(dot(T, n)) > .1) { T = vec2(-n.y, n.x); o = floor(xz / 32.) * 32.; }
-  return vec3(T, dot(xz - o, T));
+// along a surveyed wall: its way, from the slope of the distance across 3 m, which holds to a
+// small fraction of a degree, and where along it, from the corner of the wall's 64 m square: a
+// waver of the way moves a window by that times the corner's distance off the wall's line, a
+// couple of centimetres. (Half the walls do not follow their building's recorded way.)
+vec3 wallAxis(vec2 xz) {
+  const float e = 1.5;
+  vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+  vec2 m = normalize(g + vec2(1e-6, 0)), T = vec2(-m.y, m.x);
+  return vec3(T, dot(xz - floor(xz / 64.) * 64., T));
 }
+// the squares' edges cut the windows' pattern: a window or a balcony stays within one square
+float sameSquare(vec2 a, vec2 b) { return all(equal(floor(a / 64.), floor(b / 64.))) ? 1. : 0.; }
 // on a house's wall: where along it (metres from its middle), a number for the house, its pad and
 // its eave height; [wlen] is half the wall's length
 vec4 houseWall(vec2 xz, out float wlen) {
@@ -439,7 +440,7 @@ vec4 houseWall(vec2 xz, out float wlen) {
     vec2 in_ = xz - n * (.6 + max(bldSdf(xz), 0.));
     float foot = bldH(bld2, in_), top = bldH(bld, in_);
     float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
-    vec3 ax = wallAxis(xz, n, in_); BLD_T = ax.xy;
+    vec3 ax = wallAxis(xz); BLD_T = ax.xy;
     wlen = -1.;   // none: the windows find the corners themselves
     return vec4(ax.z, fract(way * 41.3 + foot * .37), foot, max(top - foot, 3.));
   }
@@ -504,7 +505,7 @@ float eaveD(vec3 q) {
   // icicles: on one wall in three, a few to the metre, up to 40 cm, hanging from the lip
   float di = 1e5;
   if (abs(sd - OV - .05) < .3 && q.y < wood && q.y > wood - .6) {
-    float u = wallAxis(q.xz, n, in_).z, c = floor(u / .22);
+    float u = wallAxis(q.xz).z, c = floor(u / .22);
     if (hash(vec2(floor(u / 5.), floor(wood))) > .66 && hash(vec2(c, 9.)) > .35) {
       float L = .08 + .32 * pow(hash(vec2(c, 3.)), 2.), y = (wood - .04 - q.y) / L;
       float rad = .035 * (1. - clamp(y, 0., 1.));
@@ -529,7 +530,7 @@ float balcD(vec3 q) {
   float foot = bldH(bld2, in_), top = bldH(bld, in_), H = max(top - foot, 3.);
   if (q.y > top + .5 || q.y < foot + 2.) return max(min(abs(q.y - top), abs(q.y - foot - 2.)), .5);
   float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
-  vec3 ax = wallAxis(q.xz, n, in_); vec2 T = ax.xy;
+  vec3 ax = wallAxis(q.xz); vec2 T = ax.xy;
   float hy = fract(way * 41.3 + foot * .37);
   int kd = bldKind(hy);
   bool hot = isHotel(hy, H);
@@ -550,6 +551,7 @@ float balcD(vec3 q) {
   // the run stands on one flat wall, or not at all
   vec2 w0 = q.xz - n * sd;
   if (abs(bldSdf(w0 + T * (r0 - u))) > .6 || abs(bldSdf(w0 + T * (r1 - u))) > .6) return .4;
+  if (sameSquare(w0 + T * (r0 - u), q.xz) * sameSquare(w0 + T * (r1 - u), q.xz) < .5) return .4;
   float du = max(r0 - u, u - r1);
   float slab = box3(vec3(max(-sd, sd - 1.2), abs(q.y - floorY + .09) - .09, du));
   float rail = box3(vec3(max(1.05 - sd, sd - 1.2), abs(q.y - floorY - .5) - .5, du));
@@ -902,11 +904,12 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
     int kd = bldKind(BAL_HY);
     vec3 bw = kd == 1 || BAL_HOTEL > .5 ? vec3(.06, .036, .02) : mix(vec3(.17, .075, .03), vec3(.26, .12, .045), fract(BAL_HY * 7.31));
     float ut = dot(pos.xz, vec2(-n.z, n.x));
-    float gap = step(.55, fract(ut / .15)) * step(abs(n.y), .5) * part * smoothstep(.1, .04, lod);
+    // a hotel's parapet: dark stained boards, close fitted
+    float gap = step(.55, fract(ut / .15)) * step(abs(n.y), .5) * part * smoothstep(.1, .04, lod) * (1. - BAL_HOTEL);
     alb = n.y > .5 ? (part > .5 ? snowW : bw) : mix(bw * (.9 + .2 * noise(pos.xz * 8.)), vec3(.006, .005, .005), gap);
-    if (hasFac && part > .5 && abs(n.y) < .5) {
+    if (hasFac && part > .5 && abs(n.y) < .5 && BAL_HOTEL < .5) {
       vec3 rt = facTex(railTex, vec2(ut / 1.5, 1. - clamp((pos.y - BAL_FLOOR) / 1., 0., 1.)));
-      alb = kd == 1 || BAL_HOTEL > .5 ? rt * .4 : rt;   // the hotels' parapets dark stained boards
+      alb = kd == 1 ? rt * .4 : rt;
     }
     if (n.y < -.5) under = .4;
   }
@@ -1199,7 +1202,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       sp = baySpacing(hw.y, H); wc = u / sp; wf = vec2(fract(wc), sf);
       vec2 pc = pos.xz + BLD_T * ((floor(wc) + .5) * sp - u);
       float reach = ww * sp + .7;
-      whole = step(abs(bldSdf(pc + BLD_T * reach)), .3) * step(abs(bldSdf(pc - BLD_T * reach)), .3);
+      whole = step(abs(bldSdf(pc + BLD_T * reach)), .3) * step(abs(bldSdf(pc - BLD_T * reach)), .3)
+            * sameSquare(pc + BLD_T * reach, pos.xz) * sameSquare(pc - BLD_T * reach, pos.xz);
     }
     winCell = vec2(floor(wc) + hw.y * 97., floor(st));
     vec2 aw = clamp(vec2(lod / sp, lod / 2.7), 0.01, 1.);
