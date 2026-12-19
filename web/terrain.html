@@ -767,6 +767,8 @@ float remap(float v, float a, float b) { return clamp((v - a) / (b - a), 0., 1.)
 float cloudAt(vec3 c, bool fine) {
   float hf = c.y / cloudThick;
   if (hf <= 0. || hf >= 1.) return 0.;
+  // the wind tears the cells out of round
+  c.xz += (vec2(vnoise3(vec3(c.x / 4000., 5.3, c.z / 4000.), 4.), vnoise3(vec3(c.x / 4000., 9.1, c.z / 4000.), 4.)) - .5) * 2200.;
   vec3 s = c / 2000.;
   // what the shape must beat: more cloud, a lower bar; the tops round off, the more so the thinner the cloud
   float bar = .78 - .5 * cloudAmount + .25 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
@@ -778,9 +780,10 @@ float cloudAt(vec3 c, bool fine) {
   if (shape + .55 * .375 <= bar) return 0.;
   if (fine) shape += .55 * (.25 * cells(s * 2. + .5, 16.) + .125 * cells(s * 4. + .9, 32.));
   else shape += .55 * .19;
-  float d = (shape * smoothstep(0., .06, hf) - bar) * 4.;
+  float d = (shape * smoothstep(0., .06, hf) - bar) * 7.;
   if (d <= 0.) return 0.;
-  if (fine) d -= (.6 * cells(c / 250., 64.) + .4 * cells(c / 125. + .3, 128.)) * .2 * (1. - .6 * smoothstep(.1, .4, d));
+  // cauliflower: billows of a couple of hundred metres bulge from the edges, finer ones from those
+  if (fine) d -= (.55 * cells(c / 250., 64.) + .3 * cells(c / 125. + .3, 128.) + .15 * cells(c / 62.5 + .6, 256.)) * .35 * (1. - .7 * smoothstep(.15, .6, d));
   return clamp(d, 0., 1.);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }   // Henyey-Greenstein, 1 for no preference
@@ -808,7 +811,7 @@ vec4 cloudMarch(vec3 rd, vec2 pix) {
     vec3 c = vec3(xz.x, eye.y + rd.y * t + dot(xz, xz) / (2. * RE) - cloudAlt, xz.y);
     float d = cloudAt(c, true);
     if (d > 0.) {
-      float s = d * .035;   // extinction per metre: a cumulus is opaque within a hundred metres or so
+      float s = d * .05;   // extinction per metre: a cumulus is opaque within a hundred metres or so
       // toward the light: how much cloud lies before it
       float od = 0., l = 0., st = 40.;
       for (int k = 0; k < 6; k++) { l += st; od += cloudAt(c + Lc * (l - st * .5), false) * .035 * st; st *= 1.9; }
