@@ -689,7 +689,9 @@ float h(vec2 xz) {
     if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
   }
   // lakes lie flat; their shores keep the land's shape
-  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
+  // the snow stops at the water in a wall: 60 cm, the winter's depth, the lake a little below the land;
+  // seen along the water from 150 m a level strip of shore is a fraction of a pixel, a wall a line
+  return mix(hh, base - 0.6, smoothstep(0.45, 0.55, cb.y) * smoothstep(0.08, 0.03, s));
 }
 float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
 
@@ -1380,7 +1382,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= 1. - .5 * smoothstep(.5, 0., sdL);
   }
   float slope = n.y;
-  float wat = max(fb.y * smoothstep(0.98, 0.995, slope), detLake(pos.xz).y);
+  float wat = max(fb.y, detLake(pos.xz).y) * smoothstep(0.98, 0.995, slope);   // the wall at the edge is no water
 
   // light
   vec3 pa = vec3(0, RE + pos.y, 0) + vec3(pos.x - eye.x, 0, pos.z - eye.z) * 0.;
