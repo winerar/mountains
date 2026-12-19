@@ -45,7 +45,7 @@ const { chromium } = require('playwright');
 const [page, prefix, ...queries] = process.argv.slice(1);
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const p = await b.newPage({ viewport: { width: 1000, height: 900 } });
+  const p = await b.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 3 });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   for (const [i, q] of queries.entries()) {
     await p.goto('file://' + page + '?' + q); await p.waitForTimeout(3500);

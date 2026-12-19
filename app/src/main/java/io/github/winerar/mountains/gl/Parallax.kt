@@ -168,6 +168,15 @@ vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * 
 vec3 depAt(vec2 q) { return texture(dep, uvOf(q)).rgb; }
 float disp(vec2 q) { vec2 rg = depAt(q).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
 bool wet(vec2 q) { return depAt(q).b > .5; }
+// the water holds its mirror's depths: the near shore's image just over the far mountain's. A step
+// there would open a gap as the camera moves, its edge pixel smeared across it; smoothed up and
+// down, the step stretches instead
+float moveDisp(vec2 q) {
+  if (!wet(q)) return disp(q);
+  float s = 0., n = 0.;
+  for (int k = -2; k <= 2; k++) { vec2 t = q + vec2(0., float(k) * 5. * px); if (wet(t)) { s += disp(t); n += 1.; } }
+  return s / n;
+}
 // the distance the lens sees: still water holds what its mirror shows, but the lens blurs it by
 // how far its surface is, eye metres below and dy pixels under the horizon
 float lensV(vec2 q) {
@@ -262,15 +271,19 @@ vec4 ripple(vec2 p) {
   float calm = 1. - .55 * smoothstep(.55, .25, noise(w * vec2(.02, .012) + 4.1));
   float rough = (.25 + 1.5 * wind) * mix(1.2 * gust, .3 + 1.2 * gust, air) * smoothstep(0., .35, air + .25 * gust) * calm;
   vec2 g = vec2(0); float lost = 0., aw = atan(wd.y, wd.x);
+  // a lake's wind waves are short and short-crested: a span or two long, their crests bent and
+  // broken, so no wave keeps one line across the lake
+  vec2 wq = w + (vec2(noise(w * .35 + 1.3), noise(w * .35 + 7.9)) - .5) * 1.4;
   for (int i = 0; i < 7; i++) {
     float fi = float(i), h = fract(fi * .618034 + .21);
-    float L = .2 * pow(1.6, fi) * (.85 + .3 * h);
+    float L = .12 * pow(1.55, fi) * (.85 + .3 * h);
     float a = aw + (h - .5) * 2.4;
     vec2 d = vec2(cos(a), sin(a));
-    float k = 6.2832 / L, ph = dot(w, d) * k - time * sqrt(9.81 * k) + h * 40.;
+    float k = 6.2832 / L, ph = dot(wq, d) * k - time * sqrt(9.81 * k) + h * 40.;
     float s = .006 / (1. + .25 * fi), fd = length(d * fp);
     float keep = smoothstep(2. * fd, 5. * fd, L);
-    g += d * cos(ph) * s * keep; lost += s * s * (1. - keep);
+    // narrow crests over broad troughs, as wind waves are: the slope of a wave with its second harmonic
+    g += d * (cos(ph) + .35 * cos(2. * ph + 1.)) * s * keep; lost += s * s * (1. - keep);
   }
   // the ruffle: noise drifting with the wind, at two scales across one another
   for (int j = 0; j < 2; j++) {
@@ -286,7 +299,7 @@ vec4 ripple(vec2 p) {
   float th = atan(he, z), sh = sin(th + 2. * g.y), s0 = sin(th);
   float r1 = .02 + .98 * pow(1. - clamp(sh, 0., 1.), 5.), r0 = .02 + .98 * pow(1. - s0, 5.);
   vec2 shift = vec2(2. * f * g.x * (s0 + .25), -2. * f * g.y);
-  return vec4(shift, clamp(r1 / r0, .55, 1.7), min(.6 * f * lost, 6. * px));
+  return vec4(shift, clamp(r1 / r0, .55, 1.7), min(.6 * f * lost, 24. * px));
 }
 
 void main() {
@@ -295,7 +308,7 @@ void main() {
   // the frame pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), a few steps to solve
   vec2 p = q; float v = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
-  for (int i = 0; i < 5; i++) { v = disp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
+  for (int i = 0; i < 5; i++) { v = moveDisp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
   vec3 c = colAt(p);
   // depth of field: the blur circle grows with the distance from the focus, in disparity, as a lens does
   float ap = aperture * px, cmax = 9. * px, coc0 = 0.;
@@ -327,17 +340,27 @@ void main() {
       if (disp(p + vec2(cos(ak), sin(ak)) * 4. * px) > 0.) open = false;
     }
     if (water) {
-      // ripples shake the reflection; a ripple never reaches over the shore
+      // ripples shake the reflection
       vec4 rp = ripple(p);
+      // a ripple never reaches over the shore: toward it, the shift shrinks
       vec2 r = p + rp.xy;
+      if (!wet(r)) r = p + rp.xy * .5;
       if (!wet(r)) r = p;
-      // the unseen wavelets stretch the mirror up and down, as rough water does
+      // the unseen wavelets stretch the mirror up and down, as rough water does: each pixel takes the
+      // reflection over a tall streak, a little to the sides too, at taps jittered from pixel to
+      // pixel so a long streak is a smear and not a stack of copies. A bright light breaks up into
+      // glints along its streak, each wavelet catching it for a moment
       vec3 m = colAt(r) * 2.; float mw = 2.;
-      for (int k = 0; k < 4; k++) {
-        vec2 t = r + vec2(0., (float(k) - 1.5) * rp.w);
-        if (wet(t)) { m += colAt(t); mw += 1.; }
+      float j = hash(floor(p / px) + 3.7), gl = 0.;
+      for (int k = 0; k < 6; k++) {
+        float o = (float(k) + j) / 6. - .5;
+        vec2 t = r + vec2(o * .3, o * 2.) * rp.w;
+        if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
       }
-      c += (m / mw * mix(1., rp.z, .85) - c0) * sharp;
+      vec3 mm = m / mw;
+      float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
+      mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
+      c += (mm * mix(1., rp.z, .85) - c0) * sharp;
     } else if (open) {
       // clouds drift with the wind: two phases of a flow, each fading in as the other resets
       vec2 fl = (vec2(1., 0.) + (vec2(noise(p / (150. * px) + 3.1), noise(p / (150. * px) + 7.7)) - .5) * .8) * 26. * px;
