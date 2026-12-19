@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotionTest {
-	private val still = Look(step = 15f, side = 8f, depthOfField = true, breathing = false, pages = true)
+	private val still = Look(step = 15f, side = 8f, breathing = false, pages = true)
 
 	@Test
 	fun easeStartsAndStopsSoftly() {
@@ -20,18 +20,16 @@ class MotionTest {
 	}
 
 	@Test
-	fun unlockStepsInAndSharpens() {
+	fun unlockStepsIn() {
 		val m = Motion(still)
 		m.go(Stage.Lock, 0, jump = true)
 		val lock = m.at(0)
 		assertEquals(0f, lock.tz, 1e-4f)
-		assertTrue(lock.aperture > 0f)
 		m.go(Stage.Home, 1000)
 		assertTrue(m.moving(1000 + (STAGE_MS / 2).toLong()))
 		val home = m.at(1000 + STAGE_MS.toLong())
 		assertFalse(m.moving(1000 + STAGE_MS.toLong()))
 		assertEquals(15f, home.tz, 1e-4f)
-		assertEquals(0f, home.aperture, 1e-4f)
 	}
 
 	@Test

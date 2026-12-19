@@ -13,9 +13,8 @@ import kotlin.math.tan
 
 /**
  * Draws a baked frame from a camera a few metres off the one it was baked from, using the
- * frame's depth map: near things move more than far ones. Also the lens: depth of field
- * around a focus, a glow round the brightest light, a dim screen-off look, a vignette and
- * grain. And some life: ripples on still water, drifting clouds and valley mist, glittering
+ * frame's depth map: near things move more than far ones. Also the lens: a glow round the
+ * brightest light, a dim screen-off look, a vignette and grain. And some life: ripples on still water, drifting clouds and valley mist, glittering
  * snow, twinkling stars and lights, falling snow. The weather: clouds, the flat light under
  * them, fog. And a colour look over it all. One full-screen triangle pair and one fragment
  * shader. Use it on the GL thread.
@@ -34,7 +33,7 @@ class Parallax {
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
 		GLES30.glGenTextures(3, tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
@@ -64,7 +63,7 @@ class Parallax {
 	}
 
 	/** [seconds] runs the water, mist and snow; it may turn over now and then. */
-	fun draw(width: Int, height: Int, shot: Shot, focus: Float, fade: Float, seed: Float, place: Place, time: Time, seconds: Float) {
+	fun draw(width: Int, height: Int, shot: Shot, fade: Float, seed: Float, place: Place, time: Time, seconds: Float) {
 		GLES30.glViewport(0, 0, width, height)
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
@@ -81,8 +80,6 @@ class Parallax {
 		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, sx * srcH, atY * srcH)
 		GLES30.glUniform3f(u.getValue("T"), shot.tx, shot.ty, shot.tz)
 		GLES30.glUniform1f(u.getValue("yaw"), shot.yaw)
-		GLES30.glUniform1f(u.getValue("aperture"), shot.aperture)
-		GLES30.glUniform1f(u.getValue("focus"), focus)
 		GLES30.glUniform1f(u.getValue("awake"), shot.awake)
 		GLES30.glUniform1f(u.getValue("bloom"), shot.bloom)
 		GLES30.glUniform1f(u.getValue("vign"), 0.25f)
@@ -163,7 +160,7 @@ in vec2 sp; out vec4 o;
 uniform sampler2D col, nxt, dep;
 uniform vec2 src, view;
 uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
-uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom, fade, px;
+uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, fade, px;
 uniform float time, life, snow, horizon, eye;
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
@@ -181,13 +178,6 @@ float moveDisp(vec2 q) {
   float s = 0., n = 0.;
   for (int k = -2; k <= 2; k++) { vec2 t = q + vec2(0., float(k) * 5. * px); if (wet(t)) { s += disp(t); n += 1.; } }
   return s / n;
-}
-// the distance the lens sees: still water holds what its mirror shows, but the lens blurs it by
-// how far its surface is, eye metres below and dy pixels under the horizon
-float lensV(vec2 q) {
-  vec3 d = depAt(q);
-  if (d.b > .5 && eye > 0.) return 10. * max(horizon * src.y - q.y, 0.) / (f * eye);
-  return (d.r * 255. * 256. + d.g * 255.) / 65535.;
 }
 // sky with no land within a couple of pixels: an edge pixel there is half rock
 bool clear(vec2 q, float r) {
@@ -316,28 +306,10 @@ void main() {
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
   for (int i = 0; i < 5; i++) { v = moveDisp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
   vec3 c = colAt(p);
-  // depth of field: the blur circle grows with the distance from the focus, in disparity, as a lens does
-  float ap = aperture * px, cmax = 9. * px, coc0 = 0.;
-  if (ap > .5) {
-    float vd = lensV(p);
-    coc0 = min(ap * abs(vd - focus), cmax);
-    vec3 acc = c; float wsum = 1.;
-    for (int i = 1; i < 24; i++) {
-      float r = sqrt(float(i) / 24.) * cmax; float a = float(i) * 2.39996;
-      vec2 s = p + vec2(cos(a), sin(a)) * r;
-      float vi = lensV(s); float ci = min(ap * abs(vi - focus), cmax);
-      // a tap counts if its own blur reaches here; a sharp thing behind is not smeared over a blurred front
-      float w = smoothstep(r - px, r, ci) * (vi + .002 < vd ? smoothstep(r - px, r, coc0) : 1.);
-      acc += colAt(s) * w; wsum += w;
-    }
-    c = acc / wsum;
-  }
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
   if (life > 0.) {
-    // the live parts are sharp: where the lens blurs, they fade
-    float sharp = life / (1. + coc0 / px);
     vec3 c0 = colAt(p);
     // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
     bool open = v == 0.;
@@ -366,7 +338,7 @@ void main() {
       vec3 mm = m / mw;
       float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
       mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
-      c += (mm * mix(1., rp.z, .85) - c0) * sharp;
+      c += (mm * mix(1., rp.z, .85) - c0) * life;
     } else if (open) {
       // clouds drift with the wind: two phases of a flow, each fading in as the other resets
       vec2 fl = (vec2(1., 0.) + (vec2(noise(p / (150. * px) + 3.1), noise(p / (150. * px) + 7.7)) - .5) * .8) * 26. * px;
@@ -386,7 +358,7 @@ void main() {
       float tw = v == 0.
         ? .35 * sin(time * (4. + 6. * h) + h * 40.) + .3 * sin(time * (9. + 5. * h) + h * 17.)
         : .12 * sin(time * (.6 + .8 * h) + h * 30.) + .06 * sin(time * (2.3 + h) + h * 9.);
-      c += (c0 - nb) * tw * spike * sharp;
+      c += (c0 - nb) * tw * spike * life;
     }
     // snow nearby glitters: a crystal flashes when the sun, it and the eye line up, so as the camera moves
     float l0 = dot(c0, LUM);
@@ -395,7 +367,7 @@ void main() {
       float h = hash(cell * 1.37 + .5), h2 = hash(cell + 17.1);
       if (h > .982) {
         float ang = dot(T.xy, vec2(2.1, 1.7)) + T.z * .25 + yaw * .7 + time * .2;
-        c += pow(max(sin(h2 * 80. + ang * (3. + h2 * 4.)), 0.), 40.) * 1.3 * l0 * sharp;
+        c += pow(max(sin(h2 * 80. + ang * (3. + h2 * 4.)), 0.), 40.) * 1.3 * l0 * life;
       }
     }
     // valley mist: a band of drifting wisps lying a couple of kilometres off, over what is farther;
@@ -506,10 +478,9 @@ void main() {
       float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
       l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float r = (.5 + 1.1 * vl) * px * (.6 + .8 * h2);
-      float rr = r + (ap > .5 ? min(ap * abs(vl - focus), cmax) * .35 : 0.);
       float a;
       if (h3 < .55 || r < 1.5 * px) {
-        a = 1. - smoothstep(rr * .45, rr + px, length(l));
+        a = 1. - smoothstep(r * .45, r + px, length(l));
       } else {
         // a clump: lumps of different sizes round the middle, turning
         float rot = time * (h3 - .75) * 3. + h * 6.28;
@@ -517,15 +488,15 @@ void main() {
         for (int k = 0; k < 4; k++) {
           float ak = rot + float(k) * 1.9 + h2 * 3.;
           vec2 o = vec2(cos(ak), sin(ak) * .7) * r * (.35 + .45 * fract(h * float(k + 3) * 7.1));
-          float rk = rr * (.45 + .35 * fract(h2 * float(k + 5) * 3.3));
+          float rk = r * (.45 + .35 * fract(h2 * float(k + 5) * 3.3));
           a = max(a, 1. - smoothstep(rk * .4, rk + px, length(l - o)));
         }
         // a lacy edge, not a disc
         vec2 lr = mat2(.8, -.6, .6, .8) * l;
         a *= .72 + .28 * noise(lr / (1.6 * px) + h * 50.);
       }
-      // the lens and the smear spread a flake's light, they do not add to it
-      a *= min(1., r * r / (rr * (rr + len * .5)) * 1.6);
+      // the smear spreads a flake's light, it does not add to it
+      a *= min(1., r / (r + len * .5) * 1.6);
       c = mix(c, flake * (.8 + .35 * h2), a * (.55 + .4 * h) * snow);
     }
   }

@@ -62,7 +62,6 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
     <div class="knobs">
       <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="5" step="0.1" value="3.2"><output id="oYaw"></output></label>
       <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
-      <label for="kAp">Размытие фона<input id="kAp" type="range" min="0" max="160" step="5" value="90"><output id="oAp"></output></label>
       <label for="kVig">Виньетка<input id="kVig" type="range" min="0" max="0.6" step="0.05" value="0.25"><output id="oVig"></output></label>
       <label for="kBl">Ореол<input id="kBl" type="range" min="0" max="1" step="0.05" value="0.35"><output id="oBl"></output></label>
       <label for="kBr">Дыхание камеры<input id="kBr" type="range" min="0" max="1" step="0.05" value="0.5"><output id="oBr"></output></label>
@@ -128,12 +127,12 @@ let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, 
 const GRADES = ["естественный", "кино", "плёнка", "насыщенный", "чёрно-белый", "выцветший"];
 let tw = { from: 1, to: 1, t0: 0 };
 const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
-let scene = null, srcW = 1, srcH = 1, focal = 1, focusTo = 0, focusNow = 0, depthPx = null;
+let scene = null, srcW = 1, srcH = 1, focal = 1;
 const knob = id => +$(id).value;
 function setOut(){ $("oYaw").textContent = knob("kYaw") + "°";
-  $("oDur").textContent = knob("kDur") + " с"; $("oAp").textContent = knob("kAp"); $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000);
+  $("oDur").textContent = knob("kDur") + " с"; $("oVig").textContent = Math.round(knob("kVig") * 100) + "%"; $("oGr").textContent = Math.round(knob("kGr") * 1000);
   $("oBl").textContent = Math.round(knob("kBl") * 100) + "%"; $("oBr").textContent = Math.round(knob("kBr") * 100) + "%"; }
-for (const id of ["kYaw","kDur","kAp","kVig","kGr","kBl","kBr"]) $(id).addEventListener("input", setOut);
+for (const id of ["kYaw","kDur","kVig","kGr","kBl","kBr"]) $(id).addEventListener("input", setOut);
 setOut();
 $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
 
@@ -142,8 +141,7 @@ async function show(i){
   const [c, dp] = await Promise.all([load(s.color), load(s.depth)]);
   tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
-  const k = new OffscreenCanvas(srcW, srcH).getContext("2d"); k.drawImage(dp, 0, 0); depthPx = k.getImageData(0, 0, srcW, srcH).data;
-  scene = s; focusTo = focusNow = s.peak;
+  scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
 }
 $("scenes").innerHTML = SCENES.map((s, i) => `<button data-i="${i}">${s.name}</button>`).join("");
@@ -152,7 +150,6 @@ $("scenes").onclick = e => { const b = e.target.closest("button"); if (b) show(+
 function setStage(n){
   unlockTo = n;
   tw = { from: unlocked, to: unlockTo, t0: performance.now() };
-  if (scene) focusTo = scene.peak;
   $("lockBtn").textContent = n === 2 ? "Заблокировать" : "Разблокировать";
   $("powerBtn").textContent = n === 0 ? "Включить экран" : "Выключить экран";
   $("lock").hidden = n === 2; $("home").hidden = n !== 2;
@@ -170,21 +167,14 @@ const go = d => { if (unlockTo < 2) setStage(2); pageTo = Math.max(0, Math.min(P
 $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
 addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
 
-function focusAt(cx, cy){
-  if (!depthPx) return;
-  const r = scr.getBoundingClientRect(), x = (cx - r.left) / r.width - .5, y = (cy - r.top) / r.height - .5;
-  const vw = srcH * r.width / r.height / 1.04, px = Math.round(srcW / 2 + x * vw), py = Math.round(srcH / 2 + y * srcH / 1.04);
-  const i = (Math.max(0, Math.min(srcH - 1, py)) * srcW + Math.max(0, Math.min(srcW - 1, px))) * 4;
-  focusTo = (depthPx[i] * 256 + depthPx[i + 1]) / 65535 || scene.peak;
-}
-scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, cx: e.clientX, cy: e.clientY, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
+scr.addEventListener("pointerdown", e => { drag = { x: e.clientX, p: pageTo, moved: false }; scr.setPointerCapture(e.pointerId); });
 scr.addEventListener("pointermove", e => {
   if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 6) drag.moved = true;
   if (unlockTo === 2 && drag.moved) { pageTo = page = Math.max(-.3, Math.min(PAGES - .7, drag.p - dx / scr.clientWidth)); }
 });
 scr.addEventListener("pointerup", () => {
   if (!drag) return;
-  if (!drag.moved) { if (unlockTo < 2) setStage(unlockTo + 1); else focusAt(drag.cx, drag.cy); }
+  if (!drag.moved) { if (unlockTo < 2) setStage(unlockTo + 1); }
   else pageTo = Math.max(0, Math.min(PAGES - 1, Math.round(pageTo)));
   drag = null;
 });
@@ -206,7 +196,6 @@ show(+(ask.get("scene") || 0)).then(() => {
     const dur = knob("kDur") * 1000 * Math.abs(tw.to - tw.from);
     const x = reduce || dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / dur);
     unlocked = tw.from + (tw.to - tw.from) * ease(x);
-    focusNow += (focusTo - focusNow) * (reduce ? 1 : 1 - Math.exp(-dt * 5));
     if (!drag) page += (pageTo - page) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
     const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -225,7 +214,6 @@ show(+(ask.get("scene") || 0)).then(() => {
     const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1];
     gl.uniform1f(U("zoom"), Math.pow(scene.lockZoom || 1, 1 - e));
     gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, pk[0] * srcH, (ly + (pk[1] - ly) * e) * srcH);
-    gl.uniform1f(U("aperture"), knob("kAp") * (1 - e)); gl.uniform1f(U("focus"), focusNow);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
     gl.uniform1f(U("fade"), 0);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));

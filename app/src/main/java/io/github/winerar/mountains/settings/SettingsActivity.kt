@@ -177,15 +177,15 @@ class SettingsActivity : Activity() {
 
 		override fun performClick(): Boolean {
 			super.performClick()
-			flip(null)
+			flip()
 			return true
 		}
 	}
 
-	/** Shows the lock screen, the home screen, or ([to] null) the other one of the two. */
-	private fun flip(to: Stage?) {
+	/** Shows the other one of the lock screen and the home screen. */
+	private fun flip() {
 		val now = SystemClock.uptimeMillis()
-		painter.act { it.go(to ?: if (it.target == Stage.Home) Stage.Lock else Stage.Home, now) }
+		painter.act { it.go(if (it.target == Stage.Home) Stage.Lock else Stage.Home, now) }
 	}
 
 	/**
@@ -225,8 +225,6 @@ class SettingsActivity : Activity() {
 			addView(options(timeNames, times.indexOf(prefs.time)) { prefs.time = times[it] })
 		})
 
-		// the depth of field is the lock screen's: show it there
-		root.addView(toggle(R.string.dof_title, prefs.depthOfField) { prefs.depthOfField = it; flip(Stage.Lock) })
 		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
 		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
 		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })

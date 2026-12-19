@@ -4,7 +4,7 @@
 	<string name="app_name" translatable="false">mountains</string>
 
 	<string name="wallpaper_name">mountains</string>
-	<string name="wallpaper_description">the matterhorn, drawn close to a photograph from open survey data. the lock screen is in focus on the peak; unlocking steps in, and the home screens turn the view.</string>
+	<string name="wallpaper_description">the matterhorn, drawn close to a photograph from open survey data. the lock screen comes close to the peak; unlocking steps back and in, and the home screens turn the view.</string>
 
 	<string name="preview_description">the frame the wallpaper shows now.</string>
 
@@ -20,7 +20,6 @@
 	<string name="time_twilight">twilight</string>
 	<string name="time_night">night</string>
 
-	<string name="dof_title">depth of field</string>
 	<string name="breathing_title">camera breathes</string>
 	<string name="pages_title">pages turn it</string>
 	<string name="life_title">water, clouds and lights move</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="wallpaper_name">mountains</string>
-	<string name="wallpaper_description">el cervino, dibujado casi como una foto a partir de datos abiertos. la pantalla de bloqueo enfoca la cima; al desbloquear la cámara avanza, y las pantallas de inicio giran la vista.</string>
+	<string name="wallpaper_description">el cervino, dibujado casi como una foto a partir de datos abiertos. la pantalla de bloqueo se acerca a la cima; al desbloquear la cámara se aleja y avanza, y las pantallas de inicio giran la vista.</string>
 
 	<string name="preview_description">la imagen que muestra el fondo ahora.</string>
 
@@ -17,7 +17,6 @@
 	<string name="time_twilight">crepúsculo</string>
 	<string name="time_night">noche</string>
 
-	<string name="dof_title">profundidad de campo</string>
 	<string name="breathing_title">la cámara respira</string>
 	<string name="pages_title">las páginas la giran</string>
 	<string name="life_title">agua, nubes y luces se mueven</string>

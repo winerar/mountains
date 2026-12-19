@@ -28,11 +28,6 @@ class Prefs(context: Context) {
 		get() = Time.entries.firstOrNull { it.name == sp.getString(TIME, null) }
 		set(v) = sp.edit { putString(TIME, v?.name) }
 
-	/** The lock screen is shot wide open, the near ground soft. */
-	var depthOfField: Boolean
-		get() = sp.getBoolean(DOF, true)
-		set(v) = sp.edit { putBoolean(DOF, v) }
-
 	/** The camera moves a little at rest. */
 	var breathing: Boolean
 		get() = sp.getBoolean(BREATHING, true)
@@ -103,7 +98,7 @@ class Prefs(context: Context) {
 	/** The light to show now. */
 	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
 
-	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, sky(), grade, it.lockZoom, it.lockSide, it.peak) }
+	fun look(): Look = place.let { Look(it.step, it.side, breathing, pages, life, sky(), grade, it.lockZoom, it.lockSide, it.peak) }
 
 	/**
 	 * Calls [onChange] after every change until the returned function is called. The
@@ -127,7 +122,6 @@ class Prefs(context: Context) {
 
 		private const val PLACE = "place"
 		private const val TIME = "time"
-		private const val DOF = "depth_of_field"
 		private const val BREATHING = "breathing"
 		private const val PAGES = "pages"
 		private const val LIFE = "life"

@@ -198,10 +198,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private fun drawNow() {
 		if (!egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
-		val focus = place?.peak ?: 0f
 		val p = place ?: return
 		// the clock the water and snow run on turns over each hour, out of sight among the waves
-		parallax.draw(width, height, motion.at(now), focus, fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f)
+		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f)
 		egl.swap()
 	}
 

@@ -13,8 +13,7 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
 
 /**
  * Where the camera stands and how the lens is set for one frame. [tx], [ty], [tz] move the
- * camera in metres (right, up, forward); [yaw] turns it in degrees; [aperture] is the blur
- * per unit of disparity, in pixels of a 900-high frame; [awake] goes from the dim screen-off
+ * camera in metres (right, up, forward); [yaw] turns it in degrees; [awake] goes from the dim screen-off
  * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
  * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
  * the weather; [grade] the colour look, 0 natural; [home] how far the unlock has come, 0 on the
@@ -25,7 +24,6 @@ data class Shot(
 	val ty: Float,
 	val tz: Float,
 	val yaw: Float,
-	val aperture: Float,
 	val awake: Float,
 	val bloom: Float,
 	val life: Float = 0f,
@@ -40,7 +38,6 @@ data class Shot(
 data class Look(
 	val step: Float,
 	val side: Float,
-	val depthOfField: Boolean,
 	val breathing: Boolean,
 	val pages: Boolean,
 	val life: Boolean = false,
@@ -65,8 +62,7 @@ private const val DIP = 1.2f
 /** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows. */
 private const val YAW = 3.2f
 
-/** Lock-screen blur, per unit of disparity, and the glow. */
-private const val APERTURE = 90f
+/** The glow's strength. */
 private const val BLOOM = 0.35f
 
 /**
@@ -128,8 +124,6 @@ class Motion(var look: Look) {
 			ty = -DIP * home + sin(t * 0.5f) * 0.4f * br,
 			tz = look.step * home - OFF_BACK * (1f - awake) + sin(t * 0.37f) * 1.5f * br,
 			yaw = page * YAW * home + back + sin(t * 0.29f) * 0.08f * br,
-			// the lock screen is shot wide open on the peak; unlocking stops down to all sharp
-			aperture = if (look.depthOfField) APERTURE * (1f - home) else 0f,
 			awake = awake,
 			bloom = BLOOM * awake,
 			life = if (look.life) awake else 0f,

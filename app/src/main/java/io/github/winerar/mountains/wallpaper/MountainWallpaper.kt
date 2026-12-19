@@ -19,7 +19,7 @@ import io.github.winerar.mountains.weather.Sync
 
 /**
  * The mountains as a live wallpaper. Three stages, as the phone goes: the screen off (a dim
- * silhouette from further back), the lock screen (the peak in focus, the near ground soft)
+ * silhouette from further back), the lock screen (the same view closer, from a step aside)
  * and the home screens (a step in, all sharp, turning with the pages). Between them the
  * camera moves smoothly. It draws only while seen and while the camera moves.
  */
