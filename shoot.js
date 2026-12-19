@@ -18,6 +18,8 @@ const args = gpu
     : await chromium.launch({ args });
   const p = gpu ? (b.pages()[0] || await b.newPage()) : await b.newPage({ viewport });
   p.on('console', m => console.log('console', m.text()));
+  // a crashed graphics process takes the context with it and the page would wait for ever
+  await p.addInitScript(() => addEventListener('webglcontextlost', () => { window.error = window.error || 'context lost'; }, true));
   await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/web/' + (process.env.PAGE || 'terrain.html') + '?' + query);
   if (gpu) {
     // the page's own context: a laptop may give a high-performance one a different card
