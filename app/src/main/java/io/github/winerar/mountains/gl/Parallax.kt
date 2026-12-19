@@ -250,10 +250,17 @@ vec4 ripple(vec2 p) {
   vec2 w = vec2(p.x * z / f, z), fp = vec2(z / f, z * z / (f * he));
   vec2 wd = vec2(.48, -.88);
   float wind = weather.z;
-  // gusts: cat's paws, patches of ruffled water that drift with the wind between calm streaks
-  float gust = smoothstep(.3, .85, noise((w - wd * time * 1.2) * vec2(.06, .035)));
+  // the air comes and goes over a minute or two: a mirror calm, a light air that ruffles a patch
+  // here and there, a breeze over the whole lake. The hour of time goes round a circle, so the
+  // hour's turn is seamless; a real wind never falls calm
+  float ta = time * 6.2832 / 3600.;
+  float air = smoothstep(.22, .78, noise(vec2(cos(ta), sin(ta)) * 6.4 + 17.));
+  air = mix(air, 1., smoothstep(.35, .8, wind));
+  // gusts: cat's paws, patches of ruffled water that drift with the wind between calm streaks,
+  // fewer and smaller in a light air
+  float gust = smoothstep(.3 + .35 * (1. - air), .85 + .1 * (1. - air), noise((w - wd * time * 1.2) * vec2(.06, .035)));
   float calm = 1. - .55 * smoothstep(.55, .25, noise(w * vec2(.02, .012) + 4.1));
-  float rough = (.25 + 1.5 * wind) * (.3 + 1.2 * gust) * calm;
+  float rough = (.25 + 1.5 * wind) * mix(1.2 * gust, .3 + 1.2 * gust, air) * smoothstep(0., .35, air + .25 * gust) * calm;
   vec2 g = vec2(0); float lost = 0., aw = atan(wd.y, wd.x);
   for (int i = 0; i < 7; i++) {
     float fi = float(i), h = fract(fi * .618034 + .21);
