@@ -101,7 +101,7 @@ uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform float cloudThick;
 uniform vec3 cloudFwd, cloudRight;   // the view's heading and its right, level: the deck's pattern is laid out along them
-uniform int cloudTex, cloudDbg;                // 1: the deck's plan, for the phone (see main)
+uniform int cloudTex;                // 1: the deck's plan, for the phone (see main)
 uniform vec2 cloudQ;                 // the plan's rows: the deck's height over the eye per metre ahead, at its bottom and top
 uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
@@ -738,20 +738,24 @@ vec3 discs(vec3 rd) {
 // every CLOUD_P metres across the view, so the phone can drift a baked picture of it with the wind
 // and wrap it round
 const float CLOUD_P = 16000.;
-uvec3 pcg3(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
-// integer hashes: the lattice runs to thousands of cells, where float hashes repeat in lines
-vec3 h33(ivec3 i, int per) { i.x = (i.x % per + per) % per; return vec3(pcg3(uvec3(i + ivec3(0, 4096, 65536))) & 0xffffffu) / 16777215.; }
-float vnoise3(vec3 p, int per) {
-  ivec3 i = ivec3(floor(p)); vec3 f = fract(p); f = f * f * (3. - 2. * f);
-  float a = h33(i, per).x, b = h33(i + ivec3(1, 0, 0), per).x, c = h33(i + ivec3(0, 1, 0), per).x, d = h33(i + ivec3(1, 1, 0), per).x;
-  float e = h33(i + ivec3(0, 0, 1), per).x, g = h33(i + ivec3(1, 0, 1), per).x, h = h33(i + ivec3(0, 1, 1), per).x, k = h33(i + ivec3(1, 1, 1), per).x;
+// a lattice point's three random numbers; across, the lattice wraps every per cells (Dave Hoskins' hash)
+vec3 h33(vec3 i, float per) {
+  i.x = mod(i.x, per);
+  vec3 p = fract(i * vec3(.1031, .1030, .0973) + vec3(.13, .37, .71));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float vnoise3(vec3 p, float per) {
+  vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
+  float a = h33(i, per).x, b = h33(i + vec3(1, 0, 0), per).x, c = h33(i + vec3(0, 1, 0), per).x, d = h33(i + vec3(1, 1, 0), per).x;
+  float e = h33(i + vec3(0, 0, 1), per).x, g = h33(i + vec3(1, 0, 1), per).x, h = h33(i + vec3(0, 1, 1), per).x, k = h33(i + vec3(1, 1, 1), per).x;
   return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
 // 1 at a cell's heart, falling to 0 between cells: billows
-float cells(vec3 p, int per) {
-  ivec3 i = ivec3(floor(p)); vec3 f = fract(p); float d = 9.;
+float cells(vec3 p, float per) {
+  vec3 i = floor(p), f = p - i; float d = 9.;
   for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec3 o = ivec3(x, y, z); vec3 r = vec3(o) + h33(i + o, per) - f; d = min(d, dot(r, r));
+    vec3 o = vec3(x, y, z), r = o + h33(i + o, per) - f; d = min(d, dot(r, r));
   }
   return 1. - min(sqrt(d), 1.);
 }
@@ -765,18 +769,18 @@ float cloudAt(vec3 c, bool fine) {
   if (hf <= 0. || hf >= 1.) return 0.;
   vec3 s = c / 1000.;
   // what the shape must beat: less cloud, a higher bar; the tops round off, the more so the thinner the cloud
-  float bar = .8 - .3 * cloudAmount + .3 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2) - .5);
+  float bar = .8 - .3 * cloudAmount + .3 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
   bar += .25 * smoothstep(.25, 1., hf);
-  float pw = .65 * vnoise3(s * vec3(1., 1.6, 1.), 16) + .35 * vnoise3(s * vec3(2., 3.2, 2.) + 1.7, 32);
+  float pw = .65 * vnoise3(s * vec3(1., 1.6, 1.), 16.) + .35 * vnoise3(s * vec3(2., 3.2, 2.) + 1.7, 32.);
   float shape = .45 * pw;
   if (shape + .55 <= bar) return 0.;
-  shape += .55 * .625 * cells(s * vec3(1., 1.5, 1.), 16);
+  shape += .55 * .625 * cells(s * vec3(1., 1.5, 1.), 16.);
   if (shape + .55 * .375 <= bar) return 0.;
-  if (fine) shape += .55 * (.25 * cells(s * 2. + .5, 32) + .125 * cells(s * 4. + .9, 64));
+  if (fine) shape += .55 * (.25 * cells(s * 2. + .5, 32.) + .125 * cells(s * 4. + .9, 64.));
   else shape += .55 * .19;
   float d = (shape * smoothstep(0., .07, hf) - bar) * 4.;
   if (d <= 0.) return 0.;
-  if (fine) d -= (.6 * cells(c / 160., 100) + .4 * cells(c / 80. + .3, 200)) * .25 * (1. - .6 * smoothstep(.1, .4, d));
+  if (fine) d -= (.6 * cells(c / 160., 100.) + .4 * cells(c / 80. + .3, 200.)) * .25 * (1. - .6 * smoothstep(.1, .4, d));
   return clamp(d, 0., 1.);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }   // Henyey-Greenstein, 1 for no preference
@@ -1632,8 +1636,6 @@ void main() {
     vec2 st = gl_FragCoord.xy / res;
     float hrel = cloudAlt - eye.y, Z = hrel / mix(cloudQ.x, cloudQ.y, st.y), X = (st.x - .5) * CLOUD_P;
     vec3 o = cloudRight * X + cloudFwd * Z;
-    if (cloudDbg == 1) { outColor = vec4(vnoise3(vec3(X, 300., Z) / 1000., 16), cells(vec3(X, 300., Z) / 1000., 16), cloudAt(vec3(X, cloudThick * .3, Z), false), 1.); return; }
-    if (cloudDbg == 2) { vec4 mm = cloudMarch(normalize(vec3(o.x, hrel - (X * X + Z * Z) / (2. * RE), o.z)), gl_FragCoord.xy); outColor = vec4(mm.w / 150000., float(pcg3(uvec3(7, 9, 11)).x & 255u) / 255., h33(ivec3(-3, 2, 5), 16).x, 1.); return; }
     vec4 m = cloudMarch(normalize(vec3(o.x, hrel - (X * X + Z * Z) / (2. * RE), o.z)), gl_FragCoord.xy);
     outColor = vec4(sqrt(clamp(m.x / 12., 0., 1.)), clamp(m.y, 0., 1.), m.z, 1.);
     return;
@@ -1832,7 +1834,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   const level = v => norm([v[0], 0, v[2]]);
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
-  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform1i(u("cloudDbg"), +(q.get("cdbg") || 0)); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
+  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
   gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
