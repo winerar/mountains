@@ -1377,9 +1377,13 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a lake's shore: the snow stops short of the water above a dark wet undercut; without it the snow
   // ran straight into its own white reflection
   float sdL = hasDet && lod < .5 ? shoreDist(pos.xz) : 99.;
-  if (sdL > 0. && sdL < 1.) {
-    alb = mix(alb, vec3(.07, .065, .06) * (.8 + .4 * grain), smoothstep(.9, .15, sdL) * .85);
-    ao *= 1. - .5 * smoothstep(.5, 0., sdL);
+  if (abs(sdL) < 2.) {
+    // the wall itself is snow, plain: as rock, its texture ran down it in columns
+    float wall = smoothstep(.95, .6, n.y);
+    alb = mix(alb, snowC * .92, wall); snow = max(snow, wall);
+    if (wall > 0.) n = normalize(mix(n, normalAt(pos.xz), wall));
+    alb = mix(alb, vec3(.07, .065, .06) * (.8 + .4 * grain), smoothstep(.9, .15, sdL) * step(0., sdL) * .85 * (1. - wall));
+    ao *= 1. - .5 * smoothstep(.5, 0., sdL) * step(0., sdL);
   }
   float slope = n.y;
   float wat = max(fb.y, detLake(pos.xz).y) * smoothstep(0.98, 0.995, slope);   // the wall at the edge is no water
