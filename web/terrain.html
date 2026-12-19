@@ -116,8 +116,11 @@ float LOD = 1.;              // metres one pixel covers at the current distance
 // ---- noise
 float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 vec2 hash2(vec2 p){ return vec2(hash(p), hash(p + 17.31)); }
-float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+// the lattice wrapped at 4096, each corner on its own: hash() of a corner a hundred thousand cells out
+// (world metres times fbm's octaves) ran in straight lines, drawn as scratches on the snow
+float noise(vec2 p){ vec2 i = floor(p), f = p - i; f = f*f*(3.-2.*f);
+  vec2 a = mod(i, 4096.), b = mod(i + 1., 4096.);
+  return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y); }
 const mat2 ROT = mat2(1.6, 1.2, -1.2, 1.6);
 float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5 + ZERO; i++){ s += a * noise(p); p = ROT * p; a *= .5; } return s; }
 
