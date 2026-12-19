@@ -340,7 +340,10 @@ float treeSDF(vec3 p) {
     float dC = max((r - R) * .4, max(cb - .4 - y, y - ht));
     // bare twigs: gaps the sky shows through
     if (kind >= 2.) dC = max(dC, (noise(vec2(a * 14. + y * 1.7, y * 4.3 + r * 3.7)) - .42) * .6);
-    float dT = max(r - .1 - .012 * ht * (kind > 0. ? 1.6 : 1.), max(-y - 1., y - ht * (kind > 0. ? .85 : .7)));
+    // the trunk thins to a twig at the top: a column of one width ended flat, and through a bare
+    // crown it showed as one
+    float top = ht * (kind > 0. ? .85 : .7), rt = (.1 + .012 * ht * (kind > 0. ? 1.6 : 1.)) * mix(1., .15, clamp(y / top, 0., 1.));
+    float dT = max(r - rt, max(-y - 1., y - top));
     float d = min(dC, dT);
     if (d < best) { best = d; TREE = vec4(tt, id, dT < dC ? 1. : 0., kind); }
   }
@@ -883,7 +886,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   vec3 tint = mix(vec3(0.85, 1.05, 0.85), vec3(1.1, 1.0, 0.72), info.y);
   vec3 alb = base * tint * (0.7 + 0.6 * noise(pos.xz * 6. + pos.y * 3.));
   if (info.w == 1.) alb *= vec3(.8, .95, 1.05);                                          // the Arolla pine's needles are bluer and darker
-  if (info.w >= 2.) alb = vec3(.13, .105, .085) * (.75 + .5 * noise(pos.xz * 9. + pos.y * 5.));   // bare larch twigs, grey brown
+  if (info.w >= 2.) alb = vec3(.2, .13, .08) * (.75 + .5 * noise(pos.xz * 9. + pos.y * 5.));   // bare larch twigs, the rusty grey brown of a winter larch
   float cover = 0.;
   if (treeSnow > 0. && info.z < 0.5) {
     // snow lies on the tiers' upper faces in clumps: fresh, it buries all but the undersides and
