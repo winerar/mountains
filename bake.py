@@ -1,7 +1,7 @@
 """Bakes a place's frames for the app, as bake.json describes them: each time of day (and with fresh
-snow on the trees, where the place has trees) and the depth map, rendered by web/terrain.html two
-browsers at a time; then the sunset sky on the evening, the realistic look, and the copy into the
-app's assets.
+snow on the trees, where the place has trees), the depth map, and for each time the plan of the cloud
+deck the phone lays over the clear frame (bake.json's deck), rendered by web/terrain.html two browsers at
+a time; then the sunset sky on the evening, the realistic look, and the copy into the app's assets.
 
 Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers N]
   --gpu      on the computer's graphics card (shoot.js GPU=1), one frame at a time: minutes, not hours
@@ -23,14 +23,18 @@ LUM = np.array([.2126, .7152, .0722], np.float32)
 def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
 
-def jobs(cfg, size, aa):
+def jobs(cfg, size, aa, deck):
     w, h = size
     base = f"{cfg['view']}&w={w}&h={h}"
     out = [('depth', f"{base}&{cfg['depth']}&depth=1&aa=0")]
     for t in TIMES:
         out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
         if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
+        out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1"))
     return out
+
+def plan(n):
+    return n.endswith('-clouds')
 
 GPU = False
 WEB = 'web'   # the renderer's folder, under this one: watch.py bakes with a copy from the branch
@@ -59,7 +63,8 @@ def render(port, out, query):
         code, text = shoot(port, out, query)
         open(out + '.log', 'w').write(text)
         if GPU: log(*[l for l in text.splitlines() if l.startswith('renderer ')][:1])
-        lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or black(out)
+        # a cloud plan is black where the sky is clear
+        lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or (not plan(os.path.basename(out)[:-4]) and black(out))
         if not lost:
             open(qf, 'w').write(key)
             return True
@@ -92,9 +97,11 @@ def main():
     cfg = json.load(open(a.config))[a.place]
     # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
     size, aa = ((720, 1200), 1) if a.draft else ((1440, 2400), 6)
+    # the deck's plan: a texel across about a frame pixel and a half at the top, three at the horizon
+    deck = (1024, 256) if a.draft else (2048, 512)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
-    todo = [j for j in jobs(cfg, size, aa) if not a.only or j[0] in a.only.split(',')]
+    todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
 
     ports = [8765 + i for i in range(a.workers)]
     servers = serve(ports); time.sleep(2)
@@ -114,7 +121,7 @@ def main():
         if failed: sys.exit('lost twice: ' + ', '.join(failed))
         # the sunset sky, then the look, frame by frame
         for n, _ in todo:
-            if n == 'depth': continue
+            if n == 'depth' or plan(n): continue
             src = n + '.png'
             if n.startswith('evening') and cfg.get('dusk'):
                 subprocess.run([sys.executable, '-I', os.path.join(HERE, 'dusk.py'), os.path.join(out, src),
@@ -132,6 +139,10 @@ def main():
     for n, _ in todo:
         if n == 'depth':
             Image.open(os.path.join(out, 'depth.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
+            continue
+        if plan(n):
+            # numbers, not a picture: no grading, and every channel at full resolution
+            Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=92, subsampling=0, optimize=True)
             continue
         im = Image.open(os.path.join(out, 'real', n + '.png')).convert('RGB')
         if n.startswith('day'): im = lift(im)
