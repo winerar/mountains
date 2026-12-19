@@ -6,8 +6,9 @@ const [,, out, query] = process.argv;
 const gpu = !!process.env.GPU;
 const args = gpu
   ? ['--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--force_high_performance_gpu',
-     // ANGLE=gl hands the shader to the card's own driver instead of Direct3D's slower compiler
-     ...(process.env.ANGLE ? ['--use-angle=' + process.env.ANGLE] : [])]
+     // Vulkan hands the shader to the card's own driver: Direct3D's compiler stalls on a shader this
+     // size, and OpenGL on a laptop's discrete card loses the context; ANGLE= picks another
+     '--use-angle=' + (process.env.ANGLE || 'vulkan')]
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 (async () => {
   const q = new URLSearchParams(query), viewport = { width: +q.get('w'), height: +q.get('h') };
