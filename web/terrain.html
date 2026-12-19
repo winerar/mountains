@@ -813,7 +813,8 @@ vec4 cloudMarch(vec3 rd, vec2 pix) {
   for (int i = 0; i < N; i++) {
     vec2 xz = hz * t;
     vec3 c = vec3(xz.x, eye.y + rd.y * t + dot(xz, xz) / (2. * RE) - cloudAlt, xz.y);
-    float d = cloudAt(c, true);
+    // far off a step is hundreds of metres, too coarse for the small billows: they would only flicker into streaks
+    float d = cloudAt(c, t < 25000.);
     if (d > 0.) {
       float s = d * .05;   // extinction per metre: a cumulus is opaque within a hundred metres or so
       // toward the light: how much cloud lies before it
@@ -835,8 +836,9 @@ vec4 cloudMarch(vec3 rd, vec2 pix) {
     }
     t += dt;
   }
-  float al = 1. - T;
-  return vec4(sunF, ambF, al, al > 0. ? dist / al : t0);
+  // and past some hundred kilometres the deck fades into the haze
+  float far = smoothstep(150000., 90000., t0), al = 1. - T;
+  return vec4(sunF * far, ambF * far, al * far, al > 0. ? dist / al : t0);
 }
 // high wisps of ice, CIRRUS_ALT up: streaks drawn out across the view by the wind, thin enough to see the
 // sky through, lit through in the strong forward lobe ice has. Premultiplied colour and opacity. Their

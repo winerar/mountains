@@ -30,7 +30,8 @@ def jobs(cfg, size, aa, deck):
     for t in TIMES:
         out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
         if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
-        out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1"))
+        # four rays a texel: the march's jitter averaged out
+        out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1&ss=2"))
     return out
 
 def plan(n):
