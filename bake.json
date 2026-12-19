@@ -24,5 +24,31 @@
       "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
       "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"
     }
+  },
+  "zermatt-lock": {
+    "view": "dem=matterhorn&fov=12.08&view=46.00241,7.75642,25&look=45.9763,7.6586,0&lookalt=4115&snow=1300&hs=4&strip=8",
+    "depth": "sunaz=165&sunel=20",
+    "dusk": 0.73,
+    "snowyTrees": true,
+    "times": {
+      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
+      "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5",
+      "evening": "sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45",
+      "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
+    }
+  },
+  "riffelsee-lock": {
+    "view": "dem=matterhorn&fov=10.86&view=45.9833,7.7844,8&look=45.9763,7.6586,0&lookalt=4099&snow=2650&hs=4&strip=8",
+    "depth": "sunaz=100&sunel=38",
+    "dusk": 0.66,
+    "snowyTrees": false,
+    "times": {
+      "day": "sunaz=100&sunel=38&haze=0.5&exp=0.85",
+      "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000",
+      "evening": "sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
+      "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"
+    }
   }
 }

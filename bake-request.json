@@ -1,17 +1,6 @@
 {
- "id": "lock-5",
- "frames": [
-  {
-   "name": "zl-findeln-up",
-   "query": "dem=matterhorn&fov=12.08&view=46.00350,7.76050,70&look=45.9763,7.6586,0&lookalt=4102&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  },
-  {
-   "name": "zl-findeln-fwd",
-   "query": "dem=matterhorn&fov=12.08&view=46.00241,7.75642,25&look=45.9763,7.6586,0&lookalt=4115&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  },
-  {
-   "name": "zl-findeln-fwd2",
-   "query": "dem=matterhorn&fov=12.08&view=46.00160,7.75337,25&look=45.9763,7.6586,0&lookalt=4124&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  }
- ]
+ "id": "lock-bake-z",
+ "bake": {
+  "place": "zermatt-lock"
+ }
 }
