@@ -97,8 +97,8 @@ def main():
     cfg = json.load(open(a.config))[a.place]
     # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
     size, aa = ((720, 1200), 1) if a.draft else ((1440, 2400), 6)
-    # the deck's plan: a texel across about a frame pixel and a half at the top, three at the horizon
-    deck = (1024, 256) if a.draft else (2048, 512)
+    # the deck's plan, colour over opacity: a texel across about a frame pixel and a half at the top, three at the horizon
+    deck = (1024, 512) if a.draft else (2048, 1024)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
     todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
