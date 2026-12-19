@@ -20,7 +20,8 @@ const args = gpu
   p.on('console', m => console.log('console', m.text()));
   await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/web/' + (process.env.PAGE || 'terrain.html') + '?' + query);
   if (gpu) {
-    const r = await p.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); const x = g && g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
+    // the page's own context: a laptop may give a high-performance one a different card
+    const r = await p.evaluate(() => { const g = typeof gl !== 'undefined' ? gl : document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }); const x = g && g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
     console.log('renderer', r);
     if (/swiftshader/i.test(r)) { console.log('no graphics card for the browser: drop GPU=1 or update the card\'s driver'); process.exit(1); }
   }

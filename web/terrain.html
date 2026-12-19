@@ -1458,7 +1458,7 @@ const cloudAmount = +(q.get("clouds") || 0), cloudAlt = +(q.get("cloudalt") || 0
 const seed = +(q.get("seed") || 0.37);
 const treeSnow = +(q.get("tsnow") || 0);
 const c = document.getElementById("c"); c.width = W; c.height = H;
-const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false });
+const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false, powerPreference: "high-performance" });
 if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float targets");
 const common = document.getElementById("common").text;
 function program(fsId) {
