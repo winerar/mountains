@@ -1365,6 +1365,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= 1. - 0.3 * occ / 4. * smoothstep(0.35, 0.65, fb.z);
   }
 
+  vec3 nGeo = n;   // the shape's own normal, before the relief drawn only for the light
   // --- small relief for the light only: rock grain, snow crust, grass clumps
   if (mid > 0.) {
     float e = max(0.15, lod);
@@ -1386,7 +1387,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= 1. - .5 * smoothstep(.5, 0., sdL) * step(0., sdL);
   }
   float slope = n.y;
-  float wat = max(fb.y, detLake(pos.xz).y) * smoothstep(0.98, 0.995, slope);   // the wall at the edge is no water
+  float wat = max(fb.y, detLake(pos.xz).y) * smoothstep(0.98, 0.995, nGeo.y);   // the wall at the edge is no water
 
   // light
   vec3 pa = vec3(0, RE + pos.y, 0) + vec3(pos.x - eye.x, 0, pos.z - eye.z) * 0.;
