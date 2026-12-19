@@ -1453,6 +1453,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       // the season's snow shows in the mirror as on the shore
       // (its normal is the coarse one, flatter than the faces the eye sees: a little steeper evens it)
       ralb = mix(ralb, vec3(0.79, 0.8, 0.82), snowLying(rp.y, rn.y - 0.06, rn.xz, 0., 0., rp.xz));
+      if (abs(shoreDist(rp.xz)) < 2.) ralb = vec3(.62, .64, .68);   // the snow wall at the water, in shade under its lip
       vec3 Lr = toLight(vec3(0, RE + rp.y, 0), sun) * sunI * ridgeLit(rp.y, sun);
       vec3 rl = ralb / PI * (Lr * max(dot(rn, sun), 0.) * softShadow(rp + rn * 2., sun, 5.) + skyLook(normalize(rn + vec3(0, 1, 0))) * PI * 0.7);
       vec3 T; vec3 ins = scatter(vec3(0, RE + pos.y, 0), rr, tr, 8, T);
