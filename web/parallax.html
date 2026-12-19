@@ -77,6 +77,8 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
 const FRAG = "__FRAG__";
 const SCENES = "__SCENES__";
 const VFOV = 43.3, PAGES = 5;
+// as Places.kt: the cloud plans' rows (deck height per metre ahead, bottom and top) and span across, metres
+const DECK = [.015, .6, 16000];
 const $ = id => document.getElementById(id);
 const cv = $("cv"), scr = $("scr");
 // any failure is written on the phone's screen, so a black screen always says why
@@ -103,13 +105,14 @@ const U = n => gl.getUniformLocation(prog, n);
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const texs = [gl.createTexture(), gl.createTexture()];
-function tex(unit, img, filter){
+const texs = [gl.createTexture(), gl.createTexture(), null, gl.createTexture()];
+function tex(unit, img, filter, wrap){
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[unit]);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap || gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  if (wrap) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); }
 }
 // the images are data: URLs; some hosts forbid fetch() of them, so decode the base64 by hand
 const load = s => {
@@ -138,8 +141,9 @@ $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
 
 async function show(i){
   const s = SCENES[i];
-  const [c, dp] = await Promise.all([load(s.color), load(s.depth)]);
-  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST);
+  const [c, dp, cl] = await Promise.all([load(s.color), load(s.depth), load(s.plan)]);
+  // the cloud deck's plan wraps round across, as its pattern does
+  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
@@ -188,7 +192,7 @@ tick(); setInterval(tick, 10000);
 
 show(+(ask.get("scene") || 0)).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = performance.now();
   function frame(now){
@@ -220,7 +224,9 @@ show(+(ask.get("scene") || 0)).then(() => {
     // as the app's Sky: snow brings its clouds and some fog with it
     const sn = snow && !reduce ? .7 : 0;
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
-    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, .95 * sn), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
+    // and the scene's own few clouds at dawn and dusk
+    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, .95 * sn, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
+    gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
     gl.uniform1i(U("grade"), grade);
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");

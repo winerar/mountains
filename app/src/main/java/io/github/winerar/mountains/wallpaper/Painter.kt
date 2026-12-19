@@ -137,7 +137,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, fade)
+		load(place, color, decode(place.cloudAsset(time)), fade)
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
@@ -163,23 +163,26 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 	}
 
-	private fun load(place: Place, color: Bitmap, fade: Boolean) {
+	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, fade: Boolean) {
 		if (fade) {
-			parallax.next(color)
+			parallax.next(color, clouds)
 			fadeStart = SystemClock.uptimeMillis()
 		} else {
-			val depth = decode(place.depthAsset) ?: return color.recycle()
-			parallax.frame(color, depth)
-			depth.recycle()
-			loaded = place.id
-			fadeStart = -1L
+			val depth = decode(place.depthAsset)
+			if (depth != null) {
+				parallax.frame(color, depth, clouds)
+				depth.recycle()
+				loaded = place.id
+				fadeStart = -1L
+			}
 		}
 		color.recycle()
+		clouds?.recycle()
 	}
 
 	private fun decode(path: String, mutable: Boolean = false): Bitmap? = runCatching {
 		assets.open(path).use {
-			// the depth map's bytes are numbers, not colours: no premultiplying, no conversion
+			// the depth map's and the cloud plans' bytes are numbers, not colours: no premultiplying, no conversion
 			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false; inMutable = mutable })
 		}
 	}.getOrNull()

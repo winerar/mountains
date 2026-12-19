@@ -1,7 +1,10 @@
 package io.github.winerar.mountains.scene
 
-/** The light a frame was baked in: [Twilight] is the blue hour, [Night] dark with stars. */
-enum class Time { Day, Sunrise, Evening, Twilight, Night }
+/**
+ * The light a frame was baked in: [Twilight] is the blue hour, [Night] dark with stars. [clouds]: the
+ * cloud the scene has in any weather, as Sky.clouds: a few clouds to catch the low sun's colours.
+ */
+enum class Time(val clouds: Float) { Day(0f), Sunrise(0.35f), Evening(0.5f), Twilight(0f), Night(0f) }
 
 /**
  * A view baked from the tools in this repository: one frame per [times], all from the same
@@ -31,6 +34,9 @@ data class Place(
 	val lockZoom: Float = 1f,
 	val lockY: Float = 0f,
 	val lockSide: Float = 0f,
+	/** The camera's tilt up, in degrees, and how far its cloud deck's base is over it, in metres: as bake.json has them. */
+	val pitch: Float = 0f,
+	val deckAbove: Float = 3_000f,
 ) {
 	/**
 	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
@@ -48,7 +54,17 @@ data class Place(
 	/** The frame for [time] with fresh snow on the trees. */
 	fun snowyAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}-snowy.jpg"
 	val depthAsset get() = "frames/$id-depth.png"
+
+	/** The cloud deck over the frame for [time], as web/terrain.html's cloudtex draws it. */
+	fun cloudAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}-clouds.jpg"
 }
+
+/** The rows of a cloud asset: the deck's height over the eye per metre ahead, at its bottom and top (bake.json's cloudq). */
+const val DECK_Q0 = 0.015f
+const val DECK_Q1 = 0.6f
+
+/** How far across a cloud asset reaches, in metres: the deck's pattern repeats so (CLOUD_P in web/terrain.html). */
+const val DECK_SPAN = 16_000f
 
 /**
  * A band of valley mist drifting with the wind: it lies [distance] metres off and covers what is
@@ -71,6 +87,7 @@ val PLACES = listOf(
 		// on the lock screen only the mountain and the slopes a few kilometres off show: the camera
 		// stands aside; much further and the summit's edge doubles against the sky
 		lockZoom = 1.8f, lockY = 0.12f, lockSide = -15f,
+		pitch = 4.05f, deckAbove = 5_200f - 1_650f,
 	),
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
@@ -80,6 +97,7 @@ val PLACES = listOf(
 		// the lake and the shore a few metres off stay at the foot of the lock screen: a step aside
 		// would tear them, so the camera only comes closer
 		peakAt = 0.0008f to 0.1956f, lockZoom = 1.5f, lockY = 0.14f, lockSide = 0f,
+		pitch = 3.18f, deckAbove = 5_200f - 2_758f,
 	),
 )
 

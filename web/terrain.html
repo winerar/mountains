@@ -788,7 +788,7 @@ float cloudAt(vec3 c, bool fine) {
     float hi = .625 * cells(w / 250., 64.) + .25 * cells(w / 125. + .3, 128.) + .125 * cells(w / 62.5 + .6, 256.);
     base = remap(base, mix(hi, 1. - hi, clamp(hf * 6., 0., 1.)) * .35, 1.);
   }
-  return clamp(base * 8., 0., 1.);
+  return 1. - exp(-base * 4.);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }   // Henyey-Greenstein, 1 for no preference
 // along a ray from the eye: (light from the sun or moon, light from the sky, opacity, mean distance).
@@ -816,10 +816,10 @@ vec4 cloudMarch(vec3 rd, vec2 pix) {
     // far off a step is hundreds of metres, too coarse for the small billows: they would only flicker into streaks
     float d = cloudAt(c, t < 25000.);
     if (d > 0.) {
-      float s = d * .05;   // extinction per metre: a cumulus is opaque within a hundred metres or so
+      float s = d * .03;   // extinction per metre: a cumulus is opaque within a hundred metres or so
       // toward the light: how much cloud lies before it
       float od = 0., l = 0., st = 40.;
-      for (int k = 0; k < 6; k++) { l += st; od += cloudAt(c + Lc * (l - st * .5), false) * .035 * st; st *= 1.9; }
+      for (int k = 0; k < 6; k++) { l += st; od += cloudAt(c + Lc * (l - st * .5), false) * .015 * st; st *= 1.9; }
       // light scattered many times inside: a fainter, wider lobe that gets through further (Wrenninge)
       float Ls = 0., ka = 1., kb = 1.;
       for (int o = 0; o < 3; o++) { Ls += ka * exp(-od * kb) * mix(hg(mu, .7 * kb), hg(mu, -.2 * kb), .25); ka *= .5; kb *= .5; }
@@ -1758,12 +1758,23 @@ const c = document.getElementById("c"); c.width = W; c.height = H;
 const gl = c.getContext("webgl2", { preserveDrawingBuffer: true, antialias: false, powerPreference: "high-performance" });
 if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("no float targets");
 const common = document.getElementById("common").text;
+// the deck's plan needs none of the ground: only the shader's sections the clouds use, and of main its
+// plan branch. Minutes of compiling less, so the clouds can be tried in a software renderer too
+function deckOnly(fs) {
+  const parts = fs.split(/(?=^\/\/ ---- )/m);
+  const keep = parts.filter((t, i) => i === 0 || /^\/\/ ---- (noise|sky|clouds|tone)\b/.test(t)).join("");
+  const head = keep.slice(0, keep.indexOf("void main() {"));
+  const a = fs.indexOf("if (cloudTex == 1) {"), b = fs.indexOf("    return;\n  }", a);
+  return head + "void main() {\n  {" + fs.slice(a + "if (cloudTex == 1) {".length, b) + "  }\n}\n";
+}
 function program(fsId) {
   const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(fsId + ": " + gl.getShaderInfoLog(s)); return s; };
   const p = gl.createProgram();
   gl.attachShader(p, mk(gl.VERTEX_SHADER, document.getElementById("vs").text.trim()));
-  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float;\n" + common + document.getElementById(fsId).text));
+  let fs = document.getElementById(fsId).text;
+  if (fsId === "fs" && q.get("cloudtex")) fs = deckOnly(fs);
+  gl.attachShader(p, mk(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float;\n" + common + fs));
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   return p;
 }

@@ -3,7 +3,11 @@ package io.github.winerar.mountains.gl
 import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import androidx.core.graphics.createBitmap
 import io.github.winerar.mountains.motion.Shot
+import io.github.winerar.mountains.scene.DECK_Q0
+import io.github.winerar.mountains.scene.DECK_Q1
+import io.github.winerar.mountains.scene.DECK_SPAN
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
 import io.github.winerar.mountains.scene.VFOV_DEGREES
@@ -14,14 +18,14 @@ import kotlin.math.tan
 /**
  * Draws a baked frame from a camera a few metres off the one it was baked from, using the
  * frame's depth map: near things move more than far ones. Also the lens: a glow round the
- * brightest light, a dim screen-off look, a vignette and grain. And some life: ripples on still water, drifting clouds and valley mist, glittering
- * snow, twinkling stars and lights, falling snow. The weather: clouds, the flat light under
- * them, fog. And a colour look over it all. One full-screen triangle pair and one fragment
+ * brightest light, a dim screen-off look, a vignette and grain. And some life: ripples on still water, valley mist, glittering
+ * snow, twinkling stars and lights, falling snow. The weather: a deck of clouds baked as light over
+ * its plan and drifted with the wind, the flat light under an overcast, fog. And a colour look over it all. One full-screen triangle pair and one fragment
  * shader. Use it on the GL thread.
  */
 class Parallax {
 	private var program = 0
-	private val tex = IntArray(3)       // colour, the next colour while fading, depth
+	private val tex = IntArray(5)       // colour, the next colour while fading, depth, clouds, the next clouds
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
@@ -32,34 +36,46 @@ class Parallax {
 
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
-		GLES30.glGenTextures(3, tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
+		GLES30.glGenTextures(5, tex, 0)
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
 
-	/** Shows [color] with [depth]; both are recycled by the caller. */
-	fun frame(color: Bitmap, depth: Bitmap) {
+	/** Shows [color] with [depth] and its cloud deck [clouds] (none: a clear sky); all are recycled by the caller. */
+	fun frame(color: Bitmap, depth: Bitmap, clouds: Bitmap?) {
 		srcW = color.width
 		srcH = color.height
 		upload(tex[0], color, GLES30.GL_LINEAR)
 		upload(tex[2], depth, GLES30.GL_NEAREST)
 		mipmaps(tex[0])
+		deck(tex[3], clouds)
 		hasNext = false
 	}
 
-	/** Loads the frame to fade to, from the same camera; [fade] in [draw] blends to it. */
-	fun next(color: Bitmap) {
+	/** Loads the frame to fade to, from the same camera, and its deck; [fade] in [draw] blends to them. */
+	fun next(color: Bitmap, clouds: Bitmap?) {
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
+		deck(tex[4], clouds)
 		hasNext = true
 	}
 
 	/** The faded-to frame becomes the frame. */
 	fun settle() {
 		if (!hasNext) return
-		val t = tex[0]; tex[0] = tex[1]; tex[1] = t
+		var t = tex[0]; tex[0] = tex[1]; tex[1] = t
+		t = tex[3]; tex[3] = tex[4]; tex[4] = t
 		hasNext = false
+	}
+
+	/** A deck's plan wraps round across, as its pattern does; a missing one is a clear sky. */
+	private fun deck(id: Int, clouds: Bitmap?) {
+		val b = clouds ?: createBitmap(1, 1).apply { eraseColor(0xff000000.toInt()) }
+		upload(id, b, GLES30.GL_LINEAR)
+		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+		mipmaps(id)
+		if (clouds == null) b.recycle()
 	}
 
 	/** [seconds] runs the water, mist and snow; it may turn over now and then. */
@@ -67,6 +83,7 @@ class Parallax {
 		GLES30.glViewport(0, 0, width, height)
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
+		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn")
 		val focal = (srcH / 2f) / tan(Math.toRadians(VFOV_DEGREES / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -89,7 +106,10 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("time"), seconds)
 		GLES30.glUniform1f(u.getValue("life"), shot.life)
 		GLES30.glUniform1f(u.getValue("snow"), shot.snow)
-		GLES30.glUniform3f(u.getValue("weather"), shot.sky.clouds, shot.sky.fog, shot.sky.wind)
+		// the scene's own few clouds at dawn and dusk, more as the weather has them
+		GLES30.glUniform3f(u.getValue("weather"), maxOf(shot.sky.clouds, place.frame(time).clouds), shot.sky.fog, shot.sky.wind)
+		GLES30.glUniform2f(u.getValue("deck"), Math.toRadians(place.pitch.toDouble()).toFloat(), place.deckAbove)
+		GLES30.glUniform3f(u.getValue("deckQ"), DECK_Q0, DECK_Q1, DECK_SPAN)
 		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
@@ -164,6 +184,9 @@ uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, fade, px;
 uniform float time, life, snow, horizon, eye;
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
+uniform sampler2D cld, cldn;   // the cloud deck's plan, and the next frame's
+uniform vec2 deck;     // the camera's tilt up (radians), the deck's base over it (metres)
+uniform vec3 deckQ;    // the plan's rows: deck height per metre ahead at its bottom and top; and its span across, metres
 uniform int grade;
 const vec3 LUM = vec3(.2126, .7152, .0722);
 vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * .5) / src.y); }
@@ -178,10 +201,6 @@ float moveDisp(vec2 q) {
   float s = 0., n = 0.;
   for (int k = -2; k <= 2; k++) { vec2 t = q + vec2(0., float(k) * 5. * px); if (wet(t)) { s += disp(t); n += 1.; } }
   return s / n;
-}
-// sky with no land within a couple of pixels: an edge pixel there is half rock
-bool clear(vec2 q, float r) {
-  return disp(q) == 0. && disp(q + vec2(r, 0)) == 0. && disp(q - vec2(r, 0)) == 0. && disp(q + vec2(0, r)) == 0. && disp(q - vec2(0, r)) == 0.;
 }
 vec3 colAt(vec2 q) {
   vec2 uv = clamp(uvOf(q), vec2(.5) / src, 1. - vec2(.5) / src);
@@ -201,13 +220,6 @@ float fbm(vec2 x) {
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
 }
-// puffs: folded noise, round on top and creased between, as a cloud's cauliflower edge
-float billow(vec2 x) {
-  float s = 0., a = .5;
-  for (int i = 0; i < 5; i++) { s += a * abs(2. * noise(x) - 1.); x = x * 2.07 + vec2(4.1, 2.3); a *= .5; }
-  return s;
-}
-
 // the colour looks: 1 cinema, 2 film, 3 vivid, 4 black and white through a red filter, 5 faded
 vec3 graded(vec3 c) {
   float l = dot(c, LUM);
@@ -339,13 +351,6 @@ void main() {
       float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
       mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
       c += (mm * mix(1., rp.z, .85) - c0) * life;
-    } else if (open) {
-      // clouds drift with the wind: two phases of a flow, each fading in as the other resets
-      vec2 fl = (vec2(1., 0.) + (vec2(noise(p / (150. * px) + 3.1), noise(p / (150. * px) + 7.7)) - .5) * .8) * 26. * px;
-      float ph = fract(time / 30.), ph2 = fract(ph + .5);
-      vec2 a = p - fl * ph, b = p - fl * ph2;
-      vec3 ca = clear(a, 3. * px) ? colAt(a) : c0, cb = clear(b, 3. * px) ? colAt(b) : c0;
-      c += (mix(ca, cb, abs(1. - 2. * ph)) - c0) * life;
     }
     // stars twinkle fast in a dark open sky, lit windows breathe slowly: a point brighter than its
     // neighbours. A gap of daylight between dark branches is no star, nor is a sunlit rock
@@ -388,8 +393,10 @@ void main() {
       }
     }
   }
-  // the weather. Clouds lie on a plane high over the land, so they crowd toward the horizon; the
-  // lake mirrors them. They are lit like the sky around them: grey by day, rose at sunset
+  // the weather. The deck of clouds: where this pixel's ray meets its base, its plan, baked from the
+  // same camera, holds the deck as the frame would show it there, and how much
+  // it hides behind it. The wind drifts it across, whole turns of its pattern an hour, so the hour's
+  // turn of the clock is seamless. The lake mirrors it
   float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM);
   if (cl > 0.) {
     float over = smoothstep(.5, 1., cl);
@@ -407,38 +414,32 @@ void main() {
     }
     if (v == 0.) sk = max(sk, .5);
     if (sk > 0.) {
-      float ys = (water ? 2. * horizon * src.y - p.y : p.y) - horizon * src.y;
-      // a layer some 1.6 km up: a ray from the eye meets it the further off the lower it runs, so the
-      // clouds shrink and crowd toward the horizon as real ones do
-      float e = max(ys, 0.) / f + .012, dist = 1.6 / e;
-      // the depth squeezed less than a flat sheet's: clouds have height, and a billow seen from below is round
-      vec2 w = vec2(p.x / f * dist, dist * .45) * .4 + vec2(1., .15) * time * (.004 + .04 * weather.z);
-      // billows: the shape warped by a broad flow, then eaten at its edges by finer ones
-      w += .45 * vec2(fbm(w * .45 + vec2(time * .002, 0.)), fbm(w * .45 + vec2(5.2, 1.3))) - .2;
-      float base = fbm(w), d = base + .32 * (billow(w * 3.1 + vec2(time * .006, 3.)) - .45);
-      float thr = mix(.7, .3, cl);
-      float a = 1. - exp(-max(d - thr, 0.) * mix(26., 40., cl));
-      // the light comes from the brighter side of the sky over the horizon, low and warm at dawn and
-      // dusk; the side of a billow toward it is lit, the far side and a thick cloud's base in shade
-      float hy = horizon * src.y + .05 * src.y;
-      vec3 hl = colAt(vec2(-.4 * src.x, hy)), hr = colAt(vec2(.4 * src.x, hy));
-      float ll = dot(hl, LUM), lr = dot(hr, LUM);
-      vec3 sunC = lr > ll ? hr : hl;
-      float ls = max(ll, lr);
-      // sunlight: near white by day, the glow's own colour when the sun is low
-      vec3 sunL = mix(vec3(1.), sunC / max(ls, .01), .6) * min(ls * 1.8, 1.15);
-      float side = (lr - ll) / (lr + ll + .01);
-      float lit = clamp(.55 + (base - fbm(w + normalize(vec2(side, .6)) * .22)) * 5., 0., 1.);
-      float thick = smoothstep(thr, thr + .35, d);
-      vec3 c0 = colAt(p);
-      float l0 = dot(c0, LUM);
-      vec3 amb = mix(vec3(l0), c0, .7) * .9 + lsk * .05;
-      vec3 cc = amb * mix(1.05, .55, thick) + sunL * lit * mix(.8, .35, thick) * (1. - .5 * over);
+      // the ray, tilted with the camera: right, up and ahead, level
+      vec3 d = normalize(vec3(p.x, water ? 2. * horizon * src.y - p.y : p.y, f));
+      float cp = cos(deck.x), sp = sin(deck.x);
+      vec3 w = vec3(d.x, d.y * cp + d.z * sp, d.z * cp - d.y * sp);
+      // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
+      float a = (w.x * w.x + w.z * w.z) / 1.272e7;
+      float t = 2. * deck.y / (w.y + sqrt(w.y * w.y + 4. * a * deck.y));
+      float turns = 1. + floor(weather.z * 3. + .5);
+      vec2 uv = vec2(w.x * t / deckQ.z + .5 - fract(time * turns / 3600.), 1. - (deck.y / max(w.z * t, 1.) - deckQ.x) / (deckQ.y - deckQ.x));
+      // far off, a pixel spans many texels across. The plan's top half is the deck's colour times its
+      // opacity (so the two blur alike far off), the bottom half the opacity
+      float lod = log2(max(t / f * float(textureSize(cld, 0).x) / deckQ.z, 1.));
+      float vy = clamp(uv.y, .002, .998) * .5;
+      vec3 cc = mix(textureLod(cld, vec2(uv.x, vy), lod).rgb, textureLod(cldn, vec2(uv.x, vy), lod).rgb, fade);
+      float al = mix(textureLod(cld, vec2(uv.x, vy + .5), lod).r, textureLod(cldn, vec2(uv.x, vy + .5), lod).r, fade);
+      // where the deck is all but clear its colour is the jpeg's noise over next to nothing: the overcast
+      // sheet, which shows there too, would light it up into sparks
+      cc = mix(vec3(lsk), min(cc / max(al, .04), vec3(1.)), smoothstep(.02, .08, al));
+      al *= smoothstep(1., .97, uv.y);
+      // the deck is baked with a few clouds (.5); with fewer the thin ones go and the thick ones shrink
+      float kc = min(cl / .5, 1.), a2 = clamp((al - 1. + kc) / kc, 0., 1.);
       // the overcast sheet: grey of the sky's own brightness, its undulating base darker
-      cc = mix(cc, vec3(mix(lsk, l0, .5)) * vec3(.96, .98, 1.02) * (1.15 - .45 * thick), over * .8);
-      // far off, the air between pales them into the sky
-      cc = mix(c0, cc, .35 + .65 * exp(-dist / 60.));
-      c = mix(c, cc, a * sk * (water ? .85 : .95));
+      vec3 c0 = colAt(p);
+      cc = mix(cc, vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.1 - .4 * al), over * .8);
+      a2 = max(a2, over * (.8 + .2 * al));
+      c = mix(c, cc, a2 * sk * (water ? .85 : .95));
     }
   }
   if (fg > 0.) {
