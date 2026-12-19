@@ -689,7 +689,8 @@ float h(vec2 xz) {
     if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
   }
   // lakes lie flat; their shores keep the land's shape
-  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
+  // a bank half a metre high: seen along the water, a level strip of shore is a pixel, a bank a line
+  return mix(hh, base - 0.5, smoothstep(0.5, 0.62, cb.y) * smoothstep(0.08, 0.03, s));
 }
 float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
 
@@ -1377,7 +1378,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float sdL = hasDet && lod < .5 ? shoreDist(pos.xz) : 99., ice = 0.;
   DBG_SD = sdL;
   if (abs(sdL) < 2.) {
-    float wet = smoothstep(.9, .15, sdL) * step(0., sdL);
+    float wet = max(smoothstep(.9, .15, sdL), smoothstep(.85, .5, n.y) * smoothstep(1.8, .8, sdL)) * step(-.3, sdL);
     alb = mix(alb, vec3(.07, .065, .06) * (.8 + .4 * grain), wet * .85);
     ao *= 1. - .5 * smoothstep(.5, 0., sdL) * step(0., sdL);
     ice = step(sdL, 0.) * smoothstep(-.75, -.45, sdL);
