@@ -77,6 +77,10 @@ jobs:
         run: |
           apk="mountains-${VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
-          gh release create "v${VERSION_NAME}" "$apk" \
+          # the phone reads this note from github.com, which does not limit it as the API does
+          printf '{"code":%s,"name":"%s","url":"%s","size":%s,"sha256":"%s"}\n' "$VERSION_CODE" "$VERSION_NAME" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION_NAME}/${apk}" \
+            "$(stat -c %s "$apk")" "$(sha256sum "$apk" | cut -d' ' -f1)" > update.json
+          gh release create "v${VERSION_NAME}" "$apk" update.json \
             --title "mountains ${VERSION_NAME}" \
             --notes "Built from ${GITHUB_SHA::7}: $(git log -1 --format=%s)"

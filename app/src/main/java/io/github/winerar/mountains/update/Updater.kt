@@ -26,16 +26,32 @@ class Updater(private val context: Context) {
 
 	private val file get() = File(context.cacheDir, "update.apk")
 
-	/** The newest release, if it is newer than this build; null if not, or if GitHub cannot be reached. */
-	fun newer(): Release? = runCatching {
-		val c = open(Release.API)
-		c.setRequestProperty("Accept", "application/vnd.github+json")
-		try {
-			if (c.responseCode != 200) null else Release.parse(c.inputStream.bufferedReader().use { it.readText() })
-		} finally {
-			c.disconnect()
+	/** What a check found: a newer release, none, or no answer, and why. */
+	sealed class Look {
+		class Newer(val release: Release) : Look()
+		data object Newest : Look()
+		/** [why]: the HTTP status, or 0 when GitHub was not reached at all. */
+		class Unknown(val why: Int) : Look()
+	}
+
+	/** Asks CI's note first, then the API: releases from before the note have only the API. */
+	fun look(): Look {
+		var why = 0
+		for ((url, read) in listOf(Release.NOTE to Release::note, Release.API to Release::parse)) {
+			val r = try {
+				val c = open(url)
+				if (url == Release.API) c.setRequestProperty("Accept", "application/vnd.github+json")
+				try {
+					if (c.responseCode != 200) { why = c.responseCode; null }
+					else read(c.inputStream.bufferedReader().use { it.readText() }) ?: run { why = 200; null }
+				} finally {
+					c.disconnect()
+				}
+			} catch (_: Exception) { null }
+			if (r != null) return if (r.code > BuildConfig.VERSION_CODE) Look.Newer(r) else Look.Newest
 		}
-	}.getOrNull()?.takeIf { it.code > BuildConfig.VERSION_CODE }
+		return Look.Unknown(why)
+	}
 
 	/** Downloads [r] and checks it; [progress] hears the share done, 0..100. */
 	fun fetch(r: Release, progress: (Int) -> Unit): File {

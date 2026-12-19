@@ -46,6 +46,25 @@ class ReleaseTest {
 		assertNull(Release.parse("<html>"))
 	}
 
+	private fun note(link: String = "https://github.com/winerar/mountains/releases/download/v0.1.58/mountains-0.1.58.apk") =
+		"{\"code\":58,\"name\":\"0.1.58\",\"url\":\"$link\",\"size\":5487235,\"sha256\":\"$sha\"}\n"
+
+	@Test
+	fun readsCiNote() {
+		val r = Release.note(note())!!
+		assertEquals(58, r.code)
+		assertEquals("0.1.58", r.name)
+		assertEquals(5_487_235L, r.size)
+		assertEquals(sha, r.sha256)
+	}
+
+	@Test
+	fun noteOnlyFromThisRepository() {
+		assertNull(Release.note(note(link = "https://example.com/mountains-0.1.58.apk")))
+		assertNull(Release.note("Not Found"))
+		assertNull(Release.note(note().replace(sha, "1234")))
+	}
+
 	@Test
 	fun hexIsLowercaseAndPadded() {
 		assertEquals("00ff0a", Release.hex(byteArrayOf(0, -1, 10)))

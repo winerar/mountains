@@ -304,10 +304,16 @@ class SettingsActivity : Activity() {
 		if (updating) return
 		if (!quiet) note(R.string.update_checking)
 		thread {
-			val r = updater.newer()
+			val l = updater.look()
 			runOnUiThread {
-				release = r
-				if (!quiet) note(if (r != null) null else R.string.update_none)
+				release = (l as? Updater.Look.Newer)?.release
+				when {
+					quiet -> {}
+					l is Updater.Look.Newer -> note(null)
+					l is Updater.Look.Newest -> note(R.string.update_none)
+					// say why: "newest" when GitHub did not answer hid a phone that never heard of updates
+					else -> note(R.string.update_unknown, (l as Updater.Look.Unknown).why.let { if (it == 0) "-" else it.toString() })
+				}
 				showUpdate()
 			}
 		}

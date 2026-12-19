@@ -9,6 +9,13 @@ data class Release(val code: Int, val name: String, val url: String, val size: L
 	companion object {
 		const val API = "https://api.github.com/repos/winerar/mountains/releases/latest"
 
+		/**
+		 * CI's note on the latest release, beside its APK. Asked first: github.com does not limit
+		 * how often a phone may ask, while the API allows 60 an hour to an address, and a mobile
+		 * network puts many phones behind one.
+		 */
+		const val NOTE = "https://github.com/winerar/mountains/releases/latest/download/update.json"
+
 		/** Where the APK may come from: this repository's own releases, nowhere else. */
 		const val FROM = "https://github.com/winerar/mountains/releases/download/"
 
@@ -34,6 +41,21 @@ data class Release(val code: Int, val name: String, val url: String, val size: L
 				val size = Regex("\"size\"\\s*:\\s*([0-9]+)").findAll(part).lastOrNull()?.groupValues?.get(1)?.toLongOrNull() ?: return null
 				return Release(code, tag.groupValues.subList(1, 4).joinToString("."), link, size, sha)
 			}
+		}
+
+		/**
+		 * The release in CI's note: {"code":58,"name":"0.1.58","url":"…","size":…,"sha256":"…"};
+		 * null if it is not one or its APK comes from anywhere but [FROM].
+		 */
+		fun note(json: String): Release? {
+			fun field(k: String, v: String) = Regex("\"$k\"\\s*:\\s*$v").find(json)?.groupValues?.get(1)
+			val code = field("code", "([0-9]+)")?.toIntOrNull() ?: return null
+			val name = field("name", "\"([0-9]+\\.[0-9]+\\.[0-9]+)\"") ?: return null
+			val url = field("url", "\"([^\"]+)\"") ?: return null
+			val size = field("size", "([0-9]+)")?.toLongOrNull() ?: return null
+			val sha = field("sha256", "\"([0-9a-f]{64})\"") ?: return null
+			if (!url.startsWith(FROM) || !url.endsWith(".apk") || ".." in url) return null
+			return Release(code, name, url, size, sha)
 		}
 
 		fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }

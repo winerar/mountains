@@ -58,6 +58,7 @@
 	<string name="update_checked">checked: the checksum and the signature match. android will ask to install it.</string>
 	<string name="update_allow">allow installs from mountains, then tap update again.</string>
 	<string name="update_network">could not reach github.</string>
+	<string name="update_unknown">github did not answer (%1$s): could not check.</string>
 	<string name="update_checksum">the download does not match its checksum: deleted, nothing installed.</string>
 	<string name="update_not_app">the download is not this app: deleted, nothing installed.</string>
 	<string name="update_not_newer">the download is not newer than this version: deleted.</string>
