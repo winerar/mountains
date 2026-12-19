@@ -102,6 +102,7 @@ uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
 uniform int hstyle;         // houses: 0 the first look, 1 Valais chalets, 2 chalets and, by real height, hotels, 3 the chalets as photographed, 4 four kinds from photographed walls (old logs, honey boards, plaster, stone) with solid eaves and balconies
 uniform int ZERO;          // never set, so 0; the compiler cannot know it, and loops counted with it stay loops instead of a copy of the body per turn
+uniform float flora;       // 0 the Alps' conifers; 1 a plain's bare broadleaves in winter: Lombardy poplars and round willows
 uniform float treeSnow;    // snow on the trees: 1 just after a snowfall, the crowns white; .5 a day or two on, the tiers' rims; 0 shaken off
 uniform float lights;       // windows and street lamps on the map's built-up ground, 0..1
 uniform vec2 ridge;        // a far ridge towards the sun, outside the data: height and distance in metres
@@ -241,12 +242,12 @@ float trees(vec2 xz, float density, out float rel, out float id) {
     if (hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
     vec2 c = o + 0.15 + hash2(cid) * 0.7;
     float kind = treeKind(cid, hLow((ip + c) * 4.2));
-    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
-    float r = (kind == 1. ? .3 : kind == 2. ? .14 : .17 + .05 * hash(cid + 8.1)) * ht / 4.2;
+    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
+    float r = (kind == 1. || kind == 4. ? .3 : kind == 2. ? .14 : kind == 3. ? .12 : .17 + .05 * hash(cid + 8.1)) * ht / 4.2;
     float d = length(fp - c) / r;
     if (d >= 1.) continue;
     // a cone that bulges a little and droops at the skirt; the pine a dome
-    float z = kind == 1. ? ht * sqrt(1. - d * d) : ht * (1. - pow(d, 0.85)) * (0.92 + 0.08 * sin(d * 18. + hash(cid) * 6.));
+    float z = kind == 1. || kind == 4. ? ht * sqrt(1. - d * d) : kind == 3. ? ht * (1. - d * d * d) : ht * (1. - pow(d, 0.85)) * (0.92 + 0.08 * sin(d * 18. + hash(cid) * 6.));
     if (z > best) { best = z; rel = 1. - d; id = hash(cid + 2.2); TREEK = kind; }
   }
   return best;
@@ -255,12 +256,13 @@ float crowns(vec2 xz) { float r, i; return trees(xz, 1., r, i) / 27.; }
 
 // ---- trees as solids, near the camera, three kinds as round Zermatt: spruce, its boughs drooping
 // from the whorls; Arolla pine, a lumpy crown of tufts on a bare trunk, commoner higher up;
-// larch, bare in winter, a thin cone of twigs
+// larch, bare in winter, a thin cone of twigs; and with flora, a plain's bare poplars and willows
 const float TREE_LOD = 1.4;     // metres per pixel up to which trees are drawn as solids
 const float CELL = 4.2;
-vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..1), id, trunk, kind (0 spruce, 1 pine, 2 larch)
+vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..1), id, trunk, kind (0 spruce, 1 pine, 2 larch, 3 poplar, 4 willow)
 float treeKind(vec2 cid, float alt) {
   float k = hash(cid + 9.9);
+  if (flora > .5) return k < .6 ? 3. : 4.;
   return k < .28 ? 2. : k > 1. - .4 * smoothstep(1800., 2200., alt) ? 1. : 0.;
 }
 float treeSDF(vec3 p) {
@@ -277,7 +279,7 @@ float treeSDF(vec3 p) {
     vec2 ctr = (cid + 0.15 + hash2(cid) * 0.7) * CELL;
     float id = hash(cid + 2.2), h1 = hash(cid + 8.1), h2 = hash(cid + 6.6), h3 = hash(cid + 1.1);
     float base = hLow(ctr), kind = treeKind(cid, base);
-    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
+    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
     vec3 q = p - vec3(ctr.x, base, ctr.y);
     q.xz -= (hash2(cid + 4.) - .5) * 0.05 * q.y;               // a slight lean
     float y = q.y, r = length(q.xz), a = atan(q.z, q.x);
@@ -290,6 +292,14 @@ float treeSDF(vec3 p) {
       rmax = (.26 + .08 * h1) * ht; cb = 2. + 3. * h2; w = 1.4 + .6 * h3; nb = 5.; droop = .3;
       tt = clamp((y - cb) / (ht - cb), 0., 1.);
       E = rmax * sqrt(clamp(1. - pow((tt - .4) / .62, 2.), 0., 1.)) * (.85 + .15 * smoothstep(.9, .6, tt));
+    } else if (kind == 3.) {   // the Lombardy poplar: a tall column of twigs swept upwards, widest low down
+      rmax = (.11 + .03 * h1) * ht; cb = 1.2 + 1.5 * h2; w = .6 + .2 * h3; nb = 8.; droop = -.7;
+      tt = clamp((y - cb) / (ht - cb), 0., 1.);
+      E = rmax * pow(sin(PI * clamp(.15 + .85 * tt, 0., 1.)), .5) * (1. - .35 * tt);
+    } else if (kind == 4.) {   // a willow or a fruit tree: a low dome of twigs on a short trunk
+      rmax = (.3 + .08 * h1) * ht; cb = 1.8 + 1.2 * h2; w = .8 + .3 * h3; nb = 6.; droop = -.4;
+      tt = clamp((y - cb) / (ht - cb), 0., 1.);
+      E = rmax * sqrt(clamp(1. - pow((tt - .45) / .6, 2.), 0., 1.));
     } else {                   // the larch's boughs stand out level and turn up a little
       rmax = (.14 + .04 * h1) * ht; cb = 2. + 3. * h2; w = .7 + .3 * h3; nb = 9.; droop = -.25;
       tt = clamp((y - cb) / (ht - cb), 0., 1.);
@@ -313,8 +323,8 @@ float treeSDF(vec3 p) {
     vec2 dir = q.xz / max(r, 1e-3);
     R *= .88 + .24 * noise(dir * 3. + vec2(y * 1.3, id * 37.));
     float dC = max((r - R) * .4, max(cb - .4 - y, y - ht));
-    // the larch: gaps between the twigs the sky shows through
-    if (kind == 2.) dC = max(dC, (noise(vec2(a * 14. + y * 1.7, y * 4.3 + r * 3.7)) - .42) * .6);
+    // bare twigs: gaps the sky shows through
+    if (kind >= 2.) dC = max(dC, (noise(vec2(a * 14. + y * 1.7, y * 4.3 + r * 3.7)) - .42) * .6);
     float dT = max(r - .1 - .012 * ht * (kind > 0. ? 1.6 : 1.), max(-y - 1., y - ht * (kind > 0. ? .85 : .7)));
     float d = min(dC, dT);
     if (d < best) { best = d; TREE = vec4(tt, id, dT < dC ? 1. : 0., kind); }
@@ -854,7 +864,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   vec3 tint = mix(vec3(0.85, 1.05, 0.85), vec3(1.1, 1.0, 0.72), info.y);
   vec3 alb = base * tint * (0.7 + 0.6 * noise(pos.xz * 6. + pos.y * 3.));
   if (info.w == 1.) alb *= vec3(.8, .95, 1.05);                                          // the Arolla pine's needles are bluer and darker
-  if (info.w == 2.) alb = vec3(.13, .105, .085) * (.75 + .5 * noise(pos.xz * 9. + pos.y * 5.));   // bare larch twigs, grey brown
+  if (info.w >= 2.) alb = vec3(.13, .105, .085) * (.75 + .5 * noise(pos.xz * 9. + pos.y * 5.));   // bare larch twigs, grey brown
   float cover = 0.;
   if (treeSnow > 0. && info.z < 0.5) {
     // snow lies on the tiers' upper faces in clumps: fresh, it buries all but the undersides and
@@ -863,7 +873,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
     // the tiers do not read as even white stripes
     float clump = noise(pos.xz * 2.3 + pos.y * 1.7 + info.y * 31.) * .6 + noise(pos.xz * .6 + pos.y * .45 + info.y * 7.) * .4;
     cover = smoothstep(.95 - .65 * treeSnow, 1.15 - .5 * treeSnow, n0.y * .6 + clump * .55 + .15 * info.x) * smoothstep(0., .2, treeSnow);
-    if (info.w == 2.) cover *= .35;   // little stays on bare twigs
+    if (info.w >= 2.) cover *= .35;   // little stays on bare twigs
     alb = mix(alb, vec3(.8, .82, .86) * (.9 + .1 * clump), cover);
   }
   if (info.z > 0.5) alb = vec3(0.07, 0.055, 0.045);
@@ -876,7 +886,7 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
   float wrap = max(dot(n, sun) * 0.6 + 0.4, 0.);
   vec3 direct = Lsun * wrap * wrap * sh;
   // light coming through the needles when the sun is behind
-  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35 * (1. - cover) * (info.w == 2. ? 0. : 1.);
+  vec3 through = Lsun * sh * pow(max(dot(rd, sun), 0.), 6.) * 0.35 * (1. - cover) * (info.w >= 2. ? 0. : 1.);
   vec3 sky = skyLook(normalize(n + vec3(0, 1.5, 0))) * PI * inner;
   return alb / PI * (direct + sky) + alb * through;
 }
@@ -1012,9 +1022,10 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
 
   // --- forest: each tree its own shade, dark at the skirt, black gaps between
   vec3 forest = hasColor ? mix(vec3(dot(sat, vec3(0.3, 0.5, 0.2))), sat, 0.7) * 0.8 : vec3(0.03, 0.05, 0.025);
+  if (flora > .5) forest = vec3(.05, .045, .04);   // bare broadleaves: the satellite saw them in leaf
   if (fa.x > 0.01) {
     float rel, id; float th = trees(pos.xz, 0.35 + 0.6 * smoothstep(0.2, 0.8, fa.x), rel, id);
-    vec3 tint = TREEK == 2. ? vec3(2.6, 1.9, 1.5) : mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 1.0, 0.75), id) * (TREEK == 1. ? vec3(.8, .95, 1.05) : vec3(1));   // the bare larches grey brown amid the dark green
+    vec3 tint = TREEK >= 2. ? vec3(2.6, 1.9, 1.5) : mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 1.0, 0.75), id) * (TREEK == 1. ? vec3(.8, .95, 1.05) : vec3(1));   // the bare larches grey brown amid the dark green
     float needles = 0.7 + 0.6 * noise(pos.xz / 0.35 + id * 9.);
     float inside = th > 0.5 ? (0.35 + 0.75 * pow(rel, 0.6)) * needles : 0.25;
     forest *= mix(0.6 + 0.4 * noise(pos.xz / 6.), inside, mid) * mix(vec3(1), tint, mid);
@@ -1378,7 +1389,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float fres = 0.02 + 0.98 * pow(1. - max(dot(-rd, wn), 0.), 5.);
     vec3 rp; vec3 refl;
     LOD = lod;
-    float tr = march(pos + vec3(0, 0.3, 0), rr, 30000., rp);
+    float tr = march(pos + vec3(0, 0.3, 0), rr, 90000., rp);
     if (tr > 0.) {
       vec3 rn = normalAt(rp.xz);
       vec3 rf, rb; vec3 ralb = vec3(0.1);
@@ -1490,7 +1501,7 @@ void main() {
     float water = wat > 0.5 ? 1. : 0.;
     if (water > 0.) {
       vec3 rr = reflect(rd, vec3(0, 1, 0)); vec3 rp;
-      float tr = march(pos + vec3(0, 0.3, 0), rr, 30000., rp);
+      float tr = march(pos + vec3(0, 0.3, 0), rr, 90000., rp);
       t = tr < 0. ? -1. : t + tr;
     }
     float v = t < 0. ? 0. : 10. / max(t, 10.);
@@ -1578,6 +1589,7 @@ function nearTexture(unit, img) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(raw);
   const hm = new Float32Array(img.width * img.height);
   for (let i = 0; i < hm.length; i++) hm[i] = px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768;
+  { let lo = 1e9, hi = -1e9, sum = 0; for (const v of hm) { lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; } const at = [0, 1, 1000, 7654321, hm.length >> 1].map(i => hm[i].toFixed(3) + '/' + px[4*i] + ',' + px[4*i+1] + ',' + px[4*i+2] + ',' + px[4*i+3]); console.log('NEARDIAG', img.width, img.height, lo, hi, (sum / hm.length).toFixed(3), at.join(' ')); }
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, img.width, img.height, 0, gl.RED, gl.FLOAT, hm);
@@ -1673,7 +1685,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
   gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
-  gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow);
+  gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow); gl.uniform1f(u("flora"), +(q.get("flora") || 0));
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
   gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
