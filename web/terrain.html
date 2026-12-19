@@ -772,7 +772,8 @@ float cloudAt(vec3 c, bool fine) {
   // the weather: cover and kind, over 8 and 16 km
   float kind = vnoise3(vec3(c.x / 16000., 2.7, c.z / 16000.), 1.);
   float prof = smoothstep(0., .08, hf) * (1. - smoothstep(mix(.3, .6, kind), mix(.6, 1., kind), hf));
-  float cov = clamp(cloudAmount + .6 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5), 0., 1.);
+  // (the shape below runs from about .5 to .9: a cover of .3 leaves the upper third of it)
+  float cov = clamp(.1 + .4 * cloudAmount + .5 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5), 0., 1.);
   if (cov * prof <= 0.) return 0.;
   // the wind tears the patches out of round
   c.xz += (vec2(vnoise3(vec3(c.x / 4000., 5.3, c.z / 4000.), 4.), vnoise3(vec3(c.x / 4000., 9.1, c.z / 4000.), 4.)) - .5) * 1600.;
@@ -787,7 +788,7 @@ float cloudAt(vec3 c, bool fine) {
     float hi = .625 * cells(w / 250., 64.) + .25 * cells(w / 125. + .3, 128.) + .125 * cells(w / 62.5 + .6, 256.);
     base = remap(base, mix(hi, 1. - hi, clamp(hf * 6., 0., 1.)) * .35, 1.);
   }
-  return clamp(base * 3., 0., 1.);
+  return clamp(base * 8., 0., 1.);
 }
 float hg(float mu, float g) { float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }   // Henyey-Greenstein, 1 for no preference
 // along a ray from the eye: (light from the sun or moon, light from the sky, opacity, mean distance).
