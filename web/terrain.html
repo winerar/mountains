@@ -971,6 +971,7 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
   if (lights > 0.) c += vec3(1., .5, .2) * lights * alb * (n.y < -.4 ? .025 : .012) * smoothstep(.3, .8, noise(pos.xz / 3.));
   return c;
 }
+vec3 DBG_A, DBG_D, DBG_S, DBG_N;   // temporary
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float lod = LOD;
   if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
@@ -1391,6 +1392,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= clamp(0.35 + treeSDF(pos) / 4., 0.35, 1.);
   }
   vec3 col = alb / PI * (direct + (sky + bounce) * ao);
+  DBG_A = alb; DBG_D = direct; DBG_S = (sky + bounce) * ao; DBG_N = n;
   // light travels a little inside snow: shadows in it stay soft and blue
   col += snow * alb / PI * sky * vec3(0.55, 0.75, 1.0) * 0.25;
   // glitter on snow up close
@@ -1548,6 +1550,7 @@ void main() {
   } else {
     float spec;
     vec3 surf = shade(pos, rd, t, spec);
+    if (dbgMode >= 3) { vec3 o = dbgMode == 3 ? DBG_A : dbgMode == 4 ? DBG_D * .5 : dbgMode == 5 ? DBG_S * 2. : DBG_N * .5 + .5; outColor = vec4(o, 1.); return; }
     vec3 T; vec3 ins = scatter(ro, rd, t, 12, T);
     col = surf * T + ins;
   }

@@ -1,13 +1,25 @@
 {
- "id": "fix-3",
+ "id": "fix-4",
  "frames": [
   {
-   "name": "roofs-normal",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=700&h=400&at=0,1650,1440,2400&dbg=2"
+   "name": "d3",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=320&h=140&at=380,1910,1440,2400&dbg=3"
   },
   {
-   "name": "roofs-near-day",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=6&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=700&h=400&at=0,1650,1440,2400"
+   "name": "d4",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=320&h=140&at=380,1910,1440,2400&dbg=4"
+  },
+  {
+   "name": "d5",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=320&h=140&at=380,1910,1440,2400&dbg=5"
+  },
+  {
+   "name": "d6",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=320&h=140&at=380,1910,1440,2400&dbg=6"
+  },
+  {
+   "name": "c",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=1&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=320&h=140&at=380,1910,1440,2400"
   }
  ]
 }
