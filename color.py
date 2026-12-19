@@ -28,8 +28,16 @@ def ls(prefix):
     x = urllib.request.urlopen(f'{B}?list-type=2&delimiter=/&prefix={prefix}', timeout=30).read().decode()
     return re.findall(r'<Prefix>([^<]*)</Prefix>', x)[1:]
 scenes = []
-for t in sorted(tiles):
+# a square next to a latitude band's edge may be filed under the neighbouring band (38SMK is 38TMK)
+bands = 'CDEFGHJKLMNPQRSTUVWX'
+def filed(t):
     zone, band, sq = t[:2], t[2], t[3:5]
+    i = bands.index(band)
+    for b in band + bands[max(i - 1, 0):i] + bands[i + 1:i + 2]:
+        if ls(f'sentinel-s2-l2a-cogs/{int(zone)}/{b}/{sq}/'): return zone, b, sq
+    return zone, band, sq
+for t in sorted(tiles):
+    zone, band, sq = filed(t)
     for year in (2022, 2023, 2024):
         for mo in months:
             for p in ls(f'sentinel-s2-l2a-cogs/{int(zone)}/{band}/{sq}/{year}/{mo}/'):

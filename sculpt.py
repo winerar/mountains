@@ -7,6 +7,8 @@ PEAKS is a text file, one tower per line:
   half-width, half-length: the tower's plan at its foot, in metres; azimuth turns the long side (degrees)
   tip: how far below the summit the walls start to close into a point (whole tower: top - foot)
   rime: 1 if the summit carries an ice mushroom, as on Cerro Torre
+A line of just name|lat|lon|top lifts a broad summit the data has a little short (Ararat): a smooth
+mound over a few hundred metres, no walls.
   cap (optional, default 1): 1 the faces meet in a point; 1.2-1.5 a broader, blunter top
   taper (optional, default 0.82): the plan at the top of the walls as a share of the foot; lower leans the walls in
 Shape it from photos: the walls between foot and top - tip are almost vertical; above, the faces
@@ -42,6 +44,15 @@ for line in open(peaks):
     line = line.strip()
     if not line or line.startswith('#'): continue
     f = line.split('|'); nm = f[0]
+    if len(f) == 4:
+        la, lo, top = (float(v) for v in f[1:4]); cx, cy = px(la, lo); r = int(400 / mpp)
+        x0, y0 = int(cx) - r, int(cy) - r
+        win = out[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
+        iy, ix = np.unravel_index(np.argmax(win), win.shape); found = win[iy, ix]
+        ys, xs = np.mgrid[0:win.shape[0], 0:win.shape[1]]
+        win += (top - found) * np.exp(-(((xs - ix) ** 2 + (ys - iy) ** 2) * mpp * mpp) / 250. ** 2)
+        print(f'{nm:14} data {found:6.0f} -> {top:.0f}  at {x0 + ix},{y0 + iy}  lifted', flush=True)
+        continue
     la, lo, top, foot, W, L, az, tip = (float(v) for v in f[1:9])
     rime = len(f) > 9 and f[9].strip() == '1'
     cap = float(f[10]) if len(f) > 10 and f[10].strip() else 1.   # 1: the faces meet in a point; more: a rounder shoulder

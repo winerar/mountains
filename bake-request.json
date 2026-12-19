@@ -1,0 +1,25 @@
+{
+ "id": "ararat-1",
+ "frames": [
+  {
+   "name": "ararat-day",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=150&sunel=25&haze=1.0&exp=0.85"
+  },
+  {
+   "name": "ararat-sunrise",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=118&sunel=0.5&haze=1.2&clouds=0.3&cloudalt=6500"
+  },
+  {
+   "name": "ararat-evening",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=238&sunel=1&haze=1.4&clouds=0.4&cloudalt=6500&lights=0.5"
+  },
+  {
+   "name": "ararat-twilight",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=245&sunel=-4.5&haze=0.8&lights=1&exp=1.45"
+  },
+  {
+   "name": "ararat-night",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=245&sunel=-18&haze=0.5&lights=1&moon=0.006"
+  }
+ ]
+}

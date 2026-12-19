@@ -1,0 +1,4 @@
+# Ararat: broad volcanic cones the open models have a few tens of metres short at the top.
+# name|lat|lon|top
+Greater Ararat|39.7019|44.2983|5137
+Lesser Ararat|39.6481|44.4136|3896
