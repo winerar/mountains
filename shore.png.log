@@ -1,0 +1,5 @@
+console Failed to load resource: the server responded with a status of 404 (File not found)
+renderer ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 4070 Laptop GPU (0x00002860)), NVIDIA)
+console Failed to load resource: the server responded with a status of 404 (File not found)
+console [.WebGL-0x45ac00421400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+{"eye":[22585.091309914955,2758.4,13411.127166735218],"skyLum":0.8583464812092501,"autoExp":0.6494854652411518,"aaShare":0.5330295138888889}
