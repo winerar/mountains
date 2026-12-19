@@ -1,25 +1,21 @@
 {
- "id": "ararat-1",
+ "id": "lock-1",
  "frames": [
   {
-   "name": "ararat-day",
-   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=150&sunel=25&haze=1.0&exp=0.85"
+   "name": "zl-sunnegga",
+   "query": "dem=matterhorn&fov=12.08&view=46.0013,7.7714,0&alt=2290&look=45.9763,7.6586,0&lookalt=4071&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   },
   {
-   "name": "ararat-sunrise",
-   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=118&sunel=0.5&haze=1.2&clouds=0.3&cloudalt=6500"
+   "name": "zl-sunnegga-wide",
+   "query": "dem=matterhorn&fov=15.77&view=46.0013,7.7714,0&alt=2290&look=45.9763,7.6586,0&lookalt=3952&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   },
   {
-   "name": "ararat-evening",
-   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=238&sunel=1&haze=1.4&clouds=0.4&cloudalt=6500&lights=0.5"
+   "name": "rl-schwarzsee",
+   "query": "dem=matterhorn&fov=18.27&view=45.9917,7.7072,0&alt=2585&look=45.9763,7.6586,0&lookalt=4171&snow=2650&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   },
   {
-   "name": "ararat-twilight",
-   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=245&sunel=-4.5&haze=0.8&lights=1&exp=1.45"
-  },
-  {
-   "name": "ararat-night",
-   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=960&h=1600&aa=6&sunaz=245&sunel=-18&haze=0.5&lights=1&moon=0.006"
+   "name": "rl-gornergrat",
+   "query": "dem=matterhorn&fov=10.86&view=45.9833,7.7844,0&alt=3100&look=45.9763,7.6586,0&lookalt=4098&snow=2650&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   }
  ]
 }
