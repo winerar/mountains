@@ -8,8 +8,9 @@ Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers 
   --draft    half size, no antialiasing, into data/bake/PLACE-draft and not into the app: a look first
   --only     just these frames (day, day-snowy, depth, ...)
   --workers  browsers at once (default 2, with --gpu 1); SwiftShader takes some 3 GB each, so more than two rarely fit
+  --web, --config, --out  another renderer folder (under this one), bake.json and frames folder
 
-Renders go to data/bake/PLACE/. A frame whose query is the same as when it was rendered is kept, so
+Renders go to data/bake/PLACE/. A frame whose query and renderer are the same as when it was rendered is kept, so
 a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more."""
 import argparse, hashlib, json, os, queue, subprocess, sys, threading, time
 import numpy as np
@@ -32,9 +33,11 @@ def jobs(cfg, size, aa):
     return out
 
 GPU = False
+WEB = 'web'   # the renderer's folder, under this one: watch.py bakes with a copy from the branch
 
 def shoot(port, out, query, page='terrain.html'):
-    env = dict(os.environ, PORT=str(port), PAGE=page)
+    env = dict(os.environ, PORT=str(port), PAGE=page, WEB=WEB.replace(os.sep, '/'))
+    if WEB != 'web': query += '&data=/data/'
     if GPU: env['GPU'] = '1'
     r = subprocess.run(['node', os.path.join(HERE, 'shoot.js'), out, query], env=env, capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
@@ -45,7 +48,7 @@ def black(path):
 
 def renderer():
     # a frame drawn by another version of the renderer is stale even if its query is the same
-    with open(os.path.join(HERE, 'web', 'terrain.html'), 'rb') as f: return hashlib.sha256(f.read()).hexdigest()[:16]
+    with open(os.path.join(HERE, WEB, 'terrain.html'), 'rb') as f: return hashlib.sha256(f.read()).hexdigest()[:16]
 
 def render(port, out, query):
     """Renders unless the same query by the same renderer is already there; a lost context gets one more try. True when done."""
@@ -80,11 +83,13 @@ def main():
     ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
     ap.add_argument('--only', default=''); ap.add_argument('--workers', type=int, default=0)
     ap.add_argument('--gpu', action='store_true')
+    ap.add_argument('--web', default='web'); ap.add_argument('--config', default=os.path.join(HERE, 'bake.json'))
+    ap.add_argument('--out', default=os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames'))
     a = ap.parse_args()
-    global GPU
-    GPU = a.gpu
+    global GPU, WEB
+    GPU, WEB = a.gpu, a.web
     a.workers = a.workers or (1 if a.gpu else 2)
-    cfg = json.load(open(os.path.join(HERE, 'bake.json')))[a.place]
+    cfg = json.load(open(a.config))[a.place]
     size, aa = ((480, 800), 1) if a.draft else ((960, 1600), 6)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
@@ -122,7 +127,7 @@ def main():
         for s in servers: s.terminate()
 
     if a.draft: return
-    frames = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
+    frames = a.out; os.makedirs(frames, exist_ok=True)
     for n, _ in todo:
         if n == 'depth':
             Image.open(os.path.join(out, 'depth.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
@@ -130,7 +135,7 @@ def main():
         im = Image.open(os.path.join(out, 'real', n + '.png')).convert('RGB')
         if n.startswith('day'): im = lift(im)
         im.save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
-    log('into the app:', ', '.join(n for n, _ in todo))
+    log('into', frames + ':', ', '.join(n for n, _ in todo))
 
 if __name__ == '__main__':
     main()

@@ -21,7 +21,7 @@ const args = gpu
   p.on('console', m => console.log('console', m.text()));
   // a crashed graphics process takes the context with it and the page would wait for ever
   await p.addInitScript(() => addEventListener('webglcontextlost', () => { window.error = window.error || 'context lost'; }, true));
-  await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/web/' + (process.env.PAGE || 'terrain.html') + '?' + query);
+  await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/' + (process.env.WEB || 'web') + '/' + (process.env.PAGE || 'terrain.html') + '?' + query);
   if (gpu) {
     // the page's own context: a laptop may give a high-performance one a different card
     const r = await p.evaluate(() => { const g = typeof gl !== 'undefined' ? gl : document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }); const x = g && g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
