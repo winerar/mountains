@@ -689,8 +689,7 @@ float h(vec2 xz) {
     if (bw > 0.) hh = mix(hh, max(hh, houseTop(xz)), bw);
   }
   // lakes lie flat; their shores keep the land's shape
-  // a bank half a metre high: seen along the water, a level strip of shore is a pixel, a bank a line
-  return mix(hh, base - 0.5, smoothstep(0.5, 0.62, cb.y) * smoothstep(0.08, 0.03, s));
+  return mix(hh, base - 0.3, smoothstep(0.5, 0.9, cb.y) * smoothstep(0.08, 0.03, s));
 }
 float curvature(float t){ return t * t / (2. * 6371000.) * 0.87; }
 
@@ -1373,19 +1372,15 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     vec3 dn = vec3(-(mx - m0) / e, 0, -(mz - m0) / e) * k1 * mid * 1.6;
     n = normalize(n + dn);
   }
-  // a lake's shore: the snow stops short of the water above a dark wet undercut, and a ragged rim of
-  // thin ice runs out from it; without them the snow ran straight into its own white reflection
-  float sdL = hasDet && lod < .5 ? shoreDist(pos.xz) : 99., ice = 0.;
-  DBG_SD = sdL;
-  if (abs(sdL) < 2.) {
-    float wet = max(smoothstep(.9, .15, sdL), smoothstep(.85, .5, n.y) * smoothstep(1.8, .8, sdL)) * step(-.3, sdL);
-    alb = mix(alb, vec3(.07, .065, .06) * (.8 + .4 * grain), wet * .85);
-    ao *= 1. - .5 * smoothstep(.5, 0., sdL) * step(0., sdL);
-    ice = step(sdL, 0.) * smoothstep(-.75, -.45, sdL);
-    alb = mix(alb, vec3(.5, .58, .64) * (.85 + .3 * noise(pos.xz / .6)), ice);
+  // a lake's shore: the snow stops short of the water above a dark wet undercut; without it the snow
+  // ran straight into its own white reflection
+  float sdL = hasDet && lod < .5 ? shoreDist(pos.xz) : 99.;
+  if (sdL > 0. && sdL < 1.) {
+    alb = mix(alb, vec3(.07, .065, .06) * (.8 + .4 * grain), smoothstep(.9, .15, sdL) * .85);
+    ao *= 1. - .5 * smoothstep(.5, 0., sdL);
   }
   float slope = n.y;
-  float wat = max(fb.y * smoothstep(0.98, 0.995, slope), detLake(pos.xz).y) * (1. - ice);
+  float wat = max(fb.y * smoothstep(0.98, 0.995, slope), detLake(pos.xz).y);
 
   // light
   vec3 pa = vec3(0, RE + pos.y, 0) + vec3(pos.x - eye.x, 0, pos.z - eye.z) * 0.;
@@ -1472,6 +1467,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     // the sun's path on the water
     // only where the mirrored ray reaches open sky: a far ridge that hides the sun hides its glint too
     vec3 glint = tr > 0. ? vec3(0) : Lsun * shS * pow(max(dot(rr, sun), 0.), 900.) * 60. * fres;
+    // by the bank the water mirrors its shaded undercut: a dark line where the snow meets the water
+    refl *= 1. - .75 * smoothstep(-1.4, -.1, sdL) * step(sdL, 0.);
     col = mix(col, under * (1. - fres) + refl * fres + glint, wat);
   }
   // a village after dark: lit windows on the house walls, and their glow on the snow around;
