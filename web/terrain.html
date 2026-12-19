@@ -91,6 +91,7 @@ uniform float detMpp;
 uniform bool hasNear;                 // the ground round the camera at half a metre (near.py)
 uniform vec2 nearOrigin, nearSize;    // metres, texels
 uniform float nearMpp;
+uniform float nearPad;                // the share of each texture row that holds heights
 uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
@@ -133,7 +134,7 @@ float texHd(ivec2 i) {
 vec2 detLake(vec2 xz);
 float NEARW = 0.;  // how much of the height came from the half metre survey round the camera
 // metres as floats, filtered by the hardware: one fetch where sixteen added a quarter of an hour to the compile
-float nearH(vec2 xz) { return texture(rockNear, (xz - nearOrigin) / (nearMpp * nearSize)).r; }
+float nearH(vec2 xz) { return texture(rockNear, (xz - nearOrigin) / (nearMpp * nearSize) * vec2(nearPad, 1.)).r; }
 // it fades out over the outer tenth of its square, into the 2 m survey
 float nearWeight(vec2 xz) {
   if (!hasNear) return 0.;
@@ -1587,12 +1588,15 @@ function nearTexture(unit, img) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, raw, 0);
   const px = new Uint8Array(img.width * img.height * 4); gl.readPixels(0, 0, img.width, img.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(raw);
-  const hm = new Float32Array(img.width * img.height);
-  for (let i = 0; i < hm.length; i++) hm[i] = px[4 * i] * 256 + px[4 * i + 1] + px[4 * i + 2] / 256 - 32768;
-  { let lo = 1e9, hi = -1e9, sum = 0; for (const v of hm) { lo = Math.min(lo, v); hi = Math.max(hi, v); sum += v; } const at = [0, 1, 1000, 7654321, hm.length >> 1].map(i => hm[i].toFixed(3) + '/' + px[4*i] + ',' + px[4*i+1] + ',' + px[4*i+2] + ',' + px[4*i+3]); console.log('NEARDIAG', img.width, img.height, lo, hi, (sum / hm.length).toFixed(3), at.join(' ')); }
+  // rows padded to 64 texels with the edge repeated: NVIDIA's Vulkan driver scrambles a float texture
+  // 3913 wide, and the ground came out in columns
+  const pw = Math.ceil(img.width / 64) * 64, hm = new Float32Array(pw * img.height);
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < pw; x++) { const i = 4 * (y * img.width + Math.min(x, img.width - 1));
+    hm[y * pw + x] = px[i] * 256 + px[i + 1] + px[i + 2] / 256 - 32768; }
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, img.width, img.height, 0, gl.RED, gl.FLOAT, hm);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, pw, img.height, 0, gl.RED, gl.FLOAT, hm);
+  return pw;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 }
@@ -1660,7 +1664,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(2, colorImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(4, detImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(5, detWImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
-  if (nearImg) nearTexture(6, nearImg); else texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  const nearW = nearImg ? nearTexture(6, nearImg) : 1; if (!nearImg) texture(6, rockImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(7, bldImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(8, bld2Img, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(9, laneImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
@@ -1674,8 +1678,8 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   if (bldMeta) { gl.uniform2f(u("bldOrigin"), bldMeta.x0, bldMeta.z0); gl.uniform2f(u("bldSize"), bldMeta.w, bldMeta.h); gl.uniform1f(u("bldStep"), bldMeta.step); }
   else { gl.uniform2f(u("bldSize"), 1, 1); gl.uniform1f(u("bldStep"), 1); }
   gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockNear"), 6); gl.uniform1i(u("hasRock"), rockImg && !nearImg ? 1 : 0); gl.uniform1i(u("hasNear"), nearImg ? 1 : 0);
-  if (nearMeta) { gl.uniform2f(u("nearOrigin"), nearMeta.x0 * meta.m, nearMeta.y0 * meta.m); gl.uniform2f(u("nearSize"), nearMeta.w, nearMeta.h); gl.uniform1f(u("nearMpp"), meta.m / nearMeta.step); }
-  else { gl.uniform2f(u("nearSize"), 1, 1); gl.uniform1f(u("nearMpp"), 1); } gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
+  if (nearMeta) { gl.uniform2f(u("nearOrigin"), nearMeta.x0 * meta.m, nearMeta.y0 * meta.m); gl.uniform2f(u("nearSize"), nearMeta.w, nearMeta.h); gl.uniform1f(u("nearPad"), nearMeta.w / nearW); gl.uniform1f(u("nearMpp"), meta.m / nearMeta.step); }
+  else { gl.uniform2f(u("nearSize"), 1, 1); gl.uniform1f(u("nearMpp"), 1); gl.uniform1f(u("nearPad"), 1); } gl.uniform1i(u("hasDet"), detImg ? 1 : 0);
   if (detMeta) { gl.uniform2f(u("detOrigin"), detMeta.x0 * meta.m, detMeta.y0 * meta.m); gl.uniform2f(u("detSize"), detMeta.w, detMeta.h); gl.uniform1f(u("detMpp"), meta.m / detMeta.step); }
   else { gl.uniform2f(u("detSize"), 1, 1); gl.uniform1f(u("detMpp"), 1); }
   gl.uniform1i(u("dem"), 0); gl.uniform1i(u("cover"), 1); gl.uniform1i(u("color"), 2); gl.uniform1i(u("skyLut"), 3);
