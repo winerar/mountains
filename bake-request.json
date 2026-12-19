@@ -1,25 +1,4 @@
 {
- "id": "h5",
- "frames": [
-  {
-   "name": "close-day",
-   "query": "dem=matterhorn&view=46.0250,7.7543,2&alt=1650&snow=1300&hs=4&strip=8&w=1440&h=1080&aa=3&look=46.0222,7.7505,0&lookalt=1612&fov=6&sunaz=165&sunel=20&haze=0.6&exp=1.4"
-  },
-  {
-   "name": "close-night",
-   "query": "dem=matterhorn&view=46.0250,7.7543,2&alt=1650&snow=1300&hs=4&strip=8&w=1440&h=1080&aa=3&look=46.0222,7.7505,0&lookalt=1612&fov=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&exp=1.6"
-  },
-  {
-   "name": "wide-day",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=960&h=1600&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  },
-  {
-   "name": "wide-night",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=960&h=1600&aa=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
-  },
-  {
-   "name": "wide-twilight",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=960&h=1600&aa=6&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45"
-  }
- ]
+ "id": "z2",
+ "bake": {"place": "zermatt"}
 }
