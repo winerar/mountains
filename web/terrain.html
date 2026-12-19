@@ -771,13 +771,13 @@ float cloudAt(vec3 c, bool fine) {
   // the wind tears the patches out of round
   c.xz += (vec2(vnoise3(vec3(c.x / 4000., 5.3, c.z / 4000.), 4.), vnoise3(vec3(c.x / 4000., 9.1, c.z / 4000.), 4.)) - .5) * 2200.;
   // what the shape must beat: more cloud, a lower bar; the tops round off
-  float bar = .74 - .44 * cloudAmount + .3 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
+  float bar = .74 - .44 * cloudAmount + .6 * (vnoise3(vec3(c.x / 8000., 0., c.z / 8000.), 2.) - .5);
   bar += .2 * smoothstep(.35, 1., hf);
-  float shape = .4 * (.7 * vnoise3(c * vec3(1., 4., 1.) / 2000., 8.) + .3 * vnoise3(c * vec3(1., 4., 1.) / 1000. + 1.7, 16.));
-  if (shape + .6 <= bar) return 0.;
-  shape += .6 * .6 * cells(c * vec3(1., 1.6, 1.) / 500., 32.);
-  if (shape + .6 * .4 <= bar) return 0.;
-  shape += fine ? .6 * .4 * cells(c * vec3(1., 1.4, 1.) / 250. + .5, 64.) : .6 * .4 * .5;
+  float shape = .5 * (.7 * vnoise3(c * vec3(1., 4., 1.) / 2000., 8.) + .3 * vnoise3(c * vec3(1., 4., 1.) / 1000. + 1.7, 16.));
+  if (shape + .5 <= bar) return 0.;
+  shape += .35 * cells(c * vec3(1., 1.6, 1.) / 500., 32.);
+  if (shape + .15 <= bar) return 0.;
+  shape += fine ? .15 * cells(c * vec3(1., 1.4, 1.) / 250. + .5, 64.) : .075;
   float d = (shape * smoothstep(0., .08, hf) - bar) * 9.;
   if (d <= 0.) return 0.;
   // cauliflower: billows of a hundred metres or so bulge from the edges, finer ones from those
