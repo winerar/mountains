@@ -132,6 +132,7 @@ float texHd(ivec2 i) {
   return c.r * 256. + c.g + c.b / 256. - 32768.;
 }
 vec2 detLake(vec2 xz);
+bool inBld(vec2 xz); float bldSdf(vec2 xz);
 float NEARW = 0.;  // how much of the height came from the half metre survey round the camera
 // metres as floats, filtered by the hardware: one fetch where sixteen added a quarter of an hour to the compile
 // the heights as bytes, filtered here: NVIDIA's Vulkan driver garbled the same heights as a float
@@ -251,6 +252,7 @@ float trees(vec2 xz, float density, out float rel, out float id) {
     vec2 o = vec2(i, j); vec2 cid = ip + o;
     if (hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
     vec2 c = o + 0.15 + hash2(cid) * 0.7;
+    if (inBld((ip + c) * 4.2) && bldSdf((ip + c) * 4.2) < 2.) continue;   // none in the houses, as up close
     float kind = treeKind(cid, hLow((ip + c) * 4.2));
     float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
     float r = (kind == 1. || kind == 4. ? .3 : kind == 2. ? .14 : kind == 3. ? .12 : .17 + .05 * hash(cid + 8.1)) * ht / 4.2;
@@ -287,6 +289,9 @@ float treeSDF(vec3 p) {
     vec2 cid = ic + vec2(i, j);
     if (hash(cid + 11.7) > density) continue;
     vec2 ctr = (cid + 0.15 + hash2(cid) * 0.7) * CELL;
+    // the land cover's woods run over the houses: a tree there stood inside the walls, its crown
+    // showing through the roof in specks
+    if (inBld(ctr) && bldSdf(ctr) < 2.) continue;
     float id = hash(cid + 2.2), h1 = hash(cid + 8.1), h2 = hash(cid + 6.6), h3 = hash(cid + 1.1);
     float base = hLow(ctr), kind = treeKind(cid, base);
     float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
@@ -807,11 +812,15 @@ float skyView(vec3 p, vec3 n) {
 float CAV = 0.;  // > 0 on bumps and crests, < 0 in cracks and hollows
 vec3 normalAt(vec2 xz) {
   float e = max(0.3, LOD * 0.7);
+  // a roof's snow is a smooth cushion: over the roof map's half-metre texels, not along their
+  // blended creases, which drew lines across the roofs; kept short near the edge, where the ground is below
+  float onRoof = inBld(xz) ? smoothstep(-.8, -2., bldSdf(xz)) : 0.;
+  e = mix(e, max(e, 1.), onRoof);
   const vec2 AT[5] = vec2[5](vec2(-1, 0), vec2(1, 0), vec2(0, -1), vec2(0, 1), vec2(0));
   float v[5];
   for (int k = 0; k < 5 + ZERO; k++) v[k] = h(xz + AT[k] * e);   // the centre last: DETW and NEARW are left as there
   float a = v[0], b = v[1], c = v[2], d = v[3], m = v[4];
-  CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.);
+  CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.) * (1. - onRoof);
   return normalize(vec3(a - b, 2. * e, c - d));
 }
 
@@ -947,7 +956,8 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
     float a = float(k) * PI / 3.; vec3 d = normalize(n + .75 * (cos(a) * t1 + sin(a) * t2));
     d.y = max(d.y, .02); sky += skyLook(normalize(d));
   }
-  sky *= PI / 6. * (n.y < -.4 ? 0. : 1.);
+  // the mountains round hide as much sky from the eave as from the roof beside it: without, the lip glowed
+  sky *= PI / 6. * (n.y < -.4 ? 0. : 1.) * skyView(pos, n);
   bool snowy = kind == 2 ? epart > .5 && epart < 1.5 : n.y > .5 && part > .5;
   vec3 bounce = skyLook(vec3(0, 1, 0)) * PI * .35 * .8 * max(-n.y, 0.);
   vec3 c = alb / PI * (direct + sky * under + bounce);
@@ -1496,6 +1506,8 @@ void main() {
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
   float t = march(eye, rd, 90000., pos);
+  if (depthOut == 2) { vec3 pf = pos; float dg = pf.y - h(pos.xz), dl = pf.y - hLow(pos.xz), dt = treeSDF(pf);
+    outColor = vec4(HIT == 1 ? 1. : 0., clamp(dg / 20. + .5, 0., 1.), clamp(dl / 40., 0., 1.), 1.); return; }
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
     // still water is a mirror: what shows in it is as far as the reflected ray goes
@@ -1680,7 +1692,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
   gl.uniform1f(u("coverStep"), coverImg ? meta.w / coverImg.width : 1);
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
-  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
+  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("dbg") ? 2 : q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow); gl.uniform1f(u("flora"), +(q.get("flora") || 0));
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);

@@ -1,9 +1,21 @@
 {
- "id": "diag-7",
+ "id": "fix-1",
  "frames": [
   {
-   "name": "zpiece",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&sunaz=165&sunel=20&haze=0.6&exp=0.85&strip=8&aa=1&w=440&h=350&at=1000,2050,1440,2400"
+   "name": "trees-day",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=6&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=440&h=350&at=1000,2050,1440,2400"
+  },
+  {
+   "name": "roofs-day",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=6&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=500&h=300&at=250,1260,1440,2400"
+  },
+  {
+   "name": "roofs-eve",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=6&exp=0.85&sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8&w=500&h=250&at=180,2064,1440,2400"
+  },
+  {
+   "name": "roofs-near-day",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&aa=6&exp=0.85&sunaz=165&sunel=20&haze=0.6&w=700&h=400&at=0,1650,1440,2400"
   }
  ]
 }
