@@ -1,16 +1,22 @@
 const { chromium } = require('playwright');
+const path = require('path');
 const [,, out, query] = process.argv;
 // GPU=1 draws on the computer's graphics card, a hundred times faster than SwiftShader on the processor;
 // where there are two cards, the faster one
 const gpu = !!process.env.GPU;
 const args = gpu
-  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--force_high_performance_gpu']
+  ? ['--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--force_high_performance_gpu',
+     // ANGLE=gl hands the shader to the card's own driver instead of Direct3D's slower compiler
+     ...(process.env.ANGLE ? ['--use-angle=' + process.env.ANGLE] : [])]
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 (async () => {
-  // the full browser's headless mode keeps the graphics card; the lighter headless shell does not
-  const b = await chromium.launch({ args, ...(gpu ? { channel: 'chromium' } : {}) });
-  const q = new URLSearchParams(query);
-  const p = await b.newPage({ viewport: { width: +q.get('w'), height: +q.get('h') } });
+  const q = new URLSearchParams(query), viewport = { width: +q.get('w'), height: +q.get('h') };
+  // the full browser's headless mode keeps the graphics card; the lighter headless shell does not.
+  // A profile that outlives the browser keeps the compiled shader, so only the first frame compiles it.
+  const b = gpu
+    ? await chromium.launchPersistentContext(path.join(__dirname, 'data', 'chrome-gpu-' + (process.env.PORT || 8765)), { args, channel: 'chromium', viewport })
+    : await chromium.launch({ args });
+  const p = gpu ? (b.pages()[0] || await b.newPage()) : await b.newPage({ viewport });
   p.on('console', m => console.log('console', m.text()));
   await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/web/' + (process.env.PAGE || 'terrain.html') + '?' + query);
   if (gpu) {

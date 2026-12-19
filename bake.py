@@ -55,6 +55,7 @@ def render(port, out, query):
     for attempt in (1, 2):
         code, text = shoot(port, out, query)
         open(out + '.log', 'w').write(text)
+        if GPU: log(*[l for l in text.splitlines() if l.startswith('renderer ')][:1])
         lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or black(out)
         if not lost:
             open(qf, 'w').write(key)

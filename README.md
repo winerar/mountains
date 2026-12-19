@@ -91,7 +91,9 @@ py -3.12 -I -m pip install numpy pillow
 py -3.12 -I bake.py zermatt --gpu
 ```
 
-Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on; if the browser gets no card, shoot.js stops and says so rather than falling back to the processor.
+Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on; if the browser gets no card, shoot.js stops and says so rather than falling back to the processor The bake prints it too. On a laptop with two cards the browser asks for the faster one; if it still names the built-in Intel or AMD, add Playwright's `chrome.exe` (under `%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win64\`) in Windows Settings, System, Display, Graphics, as High performance.
+
+The browser keeps its profile in `data\chrome-gpu-8765`, and with it the compiled shader: only the first frame after a change to the renderer waits for the compiler. Direct3D's compiler is slow on a shader this size; `$env:ANGLE="gl"` before the bake hands it to the card's own OpenGL driver instead, often much faster on NVIDIA.
 
 ## Renderer parameters
 
