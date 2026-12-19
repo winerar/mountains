@@ -95,6 +95,7 @@ uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
 uniform vec2 res, jitter;
+uniform vec2 shift;        // the canvas's centre from the whole frame's, for a piece of a bigger frame (at=)
 uniform int depthOut;      // 1: write the distance instead of the colour, for parallax on the phone
 uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
@@ -1491,7 +1492,7 @@ uniform sampler2D aaMask;
 uniform int aaOn;
 void main() {
   if (aaOn == 1 && texelFetch(aaMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard;
-  vec2 uv = (gl_FragCoord.xy + jitter - res * 0.5) / focal;
+  vec2 uv = (gl_FragCoord.xy + shift + jitter - res * 0.5) / focal;
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
   float t = march(eye, rd, 90000., pos);
@@ -1614,7 +1615,10 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const norm = v => { const l = Math.hypot(...v); return v.map(a => a / l); };
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const f = norm([lx - ex, ly - ey, lz - ez]); const r = norm(cross(f, [0, 1, 0])); const up = cross(r, f);
-  const focal = (W / 2) / Math.tan(fov * rad / 2);
+  // at=x,y,fw,fh: the canvas is the piece at x,y (from the top left) of a frame fw x fh, to look at a
+  // detail of a big frame without drawing all of it; the exposure is still the piece's own
+  const at = q.get("at") ? q.get("at").split(",").map(Number) : [0, 0, W, H];
+  const focal = (at[2] / 2) / Math.tan(fov * rad / 2);
   const sun = dirOf(sunAz, sunEl);
   // the moon: opposite the sun, fairly high
   const moon = norm([-sun[0], 0.8, -sun[2]]);
@@ -1676,7 +1680,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
   gl.uniform1f(u("coverStep"), coverImg ? meta.w / coverImg.width : 1);
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
-  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
+  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow); gl.uniform1f(u("flora"), +(q.get("flora") || 0));
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
