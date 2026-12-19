@@ -4,8 +4,9 @@ import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLUtils
 import io.github.winerar.mountains.motion.Shot
-import io.github.winerar.mountains.scene.Mist
+import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.VFOV_DEGREES
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.tan
@@ -17,32 +18,14 @@ import kotlin.math.tan
  * grain. And some life: ripples on still water, drifting clouds and valley mist, glittering
  * snow, twinkling stars and lights, falling snow. The weather: clouds, the flat light under
  * them, fog. And a colour look over it all. One full-screen triangle pair and one fragment
- * shader. Two layers of frames: the home view and the lock screen's own, drawn one over the
- * other while unlocking cross-fades them. Use it on the GL thread.
+ * shader. Use it on the GL thread.
  */
 class Parallax {
-	private class Layer {
-		val tex = IntArray(3)       // colour, the next colour while fading, depth
-		var w = 1
-		var h = 1
-		var hasNext = false
-	}
-
-	/**
-	 * How a layer is laid on the screen. The frame point [pinX], [pinY] (its summit) shows at the
-	 * screen point [atX], [atY], both as shares of the frame's height from the centre, y up, and
-	 * the frame is magnified [zoom] times about it; [alpha] is how much of it covers what is below.
-	 * [vfov] is the frame's vertical field of view, [focus] the disparity the lens is focused on;
-	 * [horizon], [eye] and [mist] are the view's, as [io.github.winerar.mountains.scene.Place] has them.
-	 */
-	class Framing(
-		val vfov: Float, val focus: Float, val zoom: Float,
-		val pinX: Float, val pinY: Float, val atX: Float, val atY: Float, val alpha: Float,
-		val horizon: Float, val eye: Float, val mist: Mist,
-	)
-
 	private var program = 0
-	private val layers = arrayOf(Layer(), Layer())
+	private val tex = IntArray(3)       // colour, the next colour while fading, depth
+	private var srcW = 1
+	private var srcH = 1
+	private var hasNext = false
 	private val quad: ByteBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
 		asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
 	}
@@ -50,89 +33,72 @@ class Parallax {
 
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
-		for (l in layers) GLES30.glGenTextures(3, l.tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "alpha", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
+		GLES30.glGenTextures(3, tex, 0)
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "aperture", "focus", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
 
-	/** Shows [color] with [depth] in [layer] (0 home, 1 lock); both are recycled by the caller. */
-	fun frame(layer: Int, color: Bitmap, depth: Bitmap) {
-		val l = layers[layer]
-		l.w = color.width
-		l.h = color.height
-		upload(l.tex[0], color, GLES30.GL_LINEAR)
-		upload(l.tex[2], depth, GLES30.GL_NEAREST)
-		mipmaps(l.tex[0])
-		l.hasNext = false
+	/** Shows [color] with [depth]; both are recycled by the caller. */
+	fun frame(color: Bitmap, depth: Bitmap) {
+		srcW = color.width
+		srcH = color.height
+		upload(tex[0], color, GLES30.GL_LINEAR)
+		upload(tex[2], depth, GLES30.GL_NEAREST)
+		mipmaps(tex[0])
+		hasNext = false
 	}
 
 	/** Loads the frame to fade to, from the same camera; [fade] in [draw] blends to it. */
-	fun next(layer: Int, color: Bitmap) {
-		val l = layers[layer]
-		upload(l.tex[1], color, GLES30.GL_LINEAR)
-		mipmaps(l.tex[1])
-		l.hasNext = true
+	fun next(color: Bitmap) {
+		upload(tex[1], color, GLES30.GL_LINEAR)
+		mipmaps(tex[1])
+		hasNext = true
 	}
 
-	/** The faded-to frames become the frames. */
+	/** The faded-to frame becomes the frame. */
 	fun settle() {
-		for (l in layers) {
-			if (!l.hasNext) continue
-			val t = l.tex[0]; l.tex[0] = l.tex[1]; l.tex[1] = t
-			l.hasNext = false
-		}
+		if (!hasNext) return
+		val t = tex[0]; tex[0] = tex[1]; tex[1] = t
+		hasNext = false
 	}
 
-	/** Clears the screen before the layers are drawn over it. */
-	fun clear(width: Int, height: Int) {
-		GLES30.glViewport(0, 0, width, height)
-		GLES30.glDisable(GLES30.GL_BLEND)
-		GLES30.glClearColor(0f, 0f, 0f, 1f)
-		GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-	}
-
-	/** Draws [layer] laid as [framing]; [seconds] runs the water, mist and snow, and may turn over now and then. */
-	fun draw(width: Int, height: Int, layer: Int, framing: Framing, shot: Shot, fade: Float, seed: Float, time: Time, seconds: Float) {
-		val l = layers[layer]
-		val srcH = l.h
+	/** [seconds] runs the water, mist and snow; it may turn over now and then. */
+	fun draw(width: Int, height: Int, shot: Shot, focus: Float, fade: Float, seed: Float, place: Place, time: Time, seconds: Float) {
 		GLES30.glViewport(0, 0, width, height)
 		GLES30.glUseProgram(program)
-		if (framing.alpha < 1f) {
-			GLES30.glEnable(GLES30.GL_BLEND)
-			GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-		} else GLES30.glDisable(GLES30.GL_BLEND)
-		bind(0, l.tex[0], "col"); bind(1, if (l.hasNext) l.tex[1] else l.tex[0], "nxt"); bind(2, l.tex[2], "dep")
-		val focal = (srcH / 2f) / tan(Math.toRadians(framing.vfov / 2.0).toFloat())
-		GLES30.glUniform2f(u.getValue("src"), l.w.toFloat(), srcH.toFloat())
+		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
+		val focal = (srcH / 2f) / tan(Math.toRadians(VFOV_DEGREES / 2.0).toFloat())
+		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
 		GLES30.glUniform2f(u.getValue("view"), srcH * width.toFloat() / height, srcH.toFloat())
 		GLES30.glUniform1f(u.getValue("f"), focal)
 		GLES30.glUniform1f(u.getValue("px"), srcH / 900f)
-		// a little over the full frame: the camera's moves never bring its edge in
-		GLES30.glUniform1f(u.getValue("zoom"), 1.04f * framing.zoom)
-		GLES30.glUniform4f(u.getValue("pin"), framing.pinX * srcH, framing.pinY * srcH, framing.atX * srcH, framing.atY * srcH)
-		GLES30.glUniform1f(u.getValue("alpha"), framing.alpha)
+		// closer on the lock screen, about the summit, which moves from where the lock screen has it to its own place
+		GLES30.glUniform1f(u.getValue("zoom"), shot.zoom)
+		val (sx, sy) = place.peakAt
+		val atY = place.lockY + (sy - place.lockY) * shot.home
+		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, sx * srcH, atY * srcH)
 		GLES30.glUniform3f(u.getValue("T"), shot.tx, shot.ty, shot.tz)
 		GLES30.glUniform1f(u.getValue("yaw"), shot.yaw)
 		GLES30.glUniform1f(u.getValue("aperture"), shot.aperture)
-		GLES30.glUniform1f(u.getValue("focus"), framing.focus)
+		GLES30.glUniform1f(u.getValue("focus"), focus)
 		GLES30.glUniform1f(u.getValue("awake"), shot.awake)
 		GLES30.glUniform1f(u.getValue("bloom"), shot.bloom)
 		GLES30.glUniform1f(u.getValue("vign"), 0.25f)
 		GLES30.glUniform1f(u.getValue("grain"), 0.02f)
 		GLES30.glUniform1f(u.getValue("seed"), seed)
-		GLES30.glUniform1f(u.getValue("fade"), if (l.hasNext) fade else 0f)
+		GLES30.glUniform1f(u.getValue("fade"), if (hasNext) fade else 0f)
 		GLES30.glUniform1f(u.getValue("time"), seconds)
 		GLES30.glUniform1f(u.getValue("life"), shot.life)
 		GLES30.glUniform1f(u.getValue("snow"), shot.snow)
 		GLES30.glUniform3f(u.getValue("weather"), shot.sky.clouds, shot.sky.fog, shot.sky.wind)
 		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
-		GLES30.glUniform1f(u.getValue("horizon"), framing.horizon)
-		GLES30.glUniform1f(u.getValue("eye"), framing.eye)
+		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
+		GLES30.glUniform1f(u.getValue("eye"), place.eye)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
 		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
-		val m = framing.mist
+		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
 		GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 		GLES30.glEnableVertexAttribArray(0)
@@ -196,8 +162,7 @@ precision highp float;
 in vec2 sp; out vec4 o;
 uniform sampler2D col, nxt, dep;
 uniform vec2 src, view;
-uniform vec4 pin;    // the frame point that shows at a screen point, both in frame pixels
-uniform float alpha;
+uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
 uniform float f, yaw, zoom, aperture, focus, vign, grain, seed, awake, bloom, fade, px;
 uniform float time, life, snow, horizon, eye;
 uniform vec4 mist;
@@ -344,7 +309,8 @@ vec4 ripple(vec2 p) {
 
 void main() {
   // this screen pixel, in frame pixels from the centre, y up
-  vec2 q = pin.xy + (sp * view * .5 - pin.zw) / zoom - vec2(yaw * f * .01745, 0.);
+  // a little over the full frame, so the camera's moves never bring its edge in
+  vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.04 - vec2(yaw * f * .01745, 0.);
   // the frame pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), a few steps to solve
   vec2 p = q; float v = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
@@ -582,9 +548,7 @@ void main() {
   c += grade == 2
     ? (noise(gl_FragCoord.xy / 1.3 + seed * 37.) - .5) * grain * 1.8
     : (hash(gl_FragCoord.xy + seed) - .5) * grain;
-  // a layer laid over another: its frame's edge, shrunk into the screen while unlocking, fades out
-  vec2 room = src * .5 - abs(p);
-  o = vec4(c, alpha * smoothstep(0., 120. * px, min(room.x, room.y)));
+  o = vec4(c, 1.);
 }
 """
 	}

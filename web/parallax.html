@@ -216,11 +216,15 @@ show(+(ask.get("scene") || 0)).then(() => {
     const eL = Math.min(1, unlocked), e = Math.max(0, unlocked - 1);
     const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);
     const ts = now / 1000, br = reduce ? 0 : knob("kBr") * eL;
-    gl.uniform3f(U("T"), o * scene.side * e + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
+    // the lock screen: the same frame closer about the summit, the camera aside and turned back onto it
+    const aside = (scene.lockSide || 0) * (1 - e), back = aside * scene.peak / 10 / .017453292;
+    gl.uniform3f(U("T"), o * scene.side * e + aside + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
       scene.step * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
-    gl.uniform1f(U("yaw"), o * knob("kYaw") * e + Math.sin(ts * .29) * .08 * br);
+    gl.uniform1f(U("yaw"), o * knob("kYaw") * e + back + Math.sin(ts * .29) * .08 * br);
     gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
-    gl.uniform1f(U("zoom"), 1.04); gl.uniform1f(U("alpha"), 1);   // the home view alone, laid on the frame centre (pin 0)
+    const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1];
+    gl.uniform1f(U("zoom"), Math.pow(scene.lockZoom || 1, 1 - e));
+    gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, pk[0] * srcH, (ly + (pk[1] - ly) * e) * srcH);
     gl.uniform1f(U("aperture"), knob("kAp") * (1 - e)); gl.uniform1f(U("focus"), focusNow);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
     gl.uniform1f(U("fade"), 0);

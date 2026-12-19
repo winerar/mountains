@@ -90,7 +90,8 @@ def main():
     GPU, WEB = a.gpu, a.web
     a.workers = a.workers or (1 if a.gpu else 2)
     cfg = json.load(open(a.config))[a.place]
-    size, aa = ((480, 800), 1) if a.draft else ((960, 1600), 6)
+    # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
+    size, aa = ((720, 1200), 1) if a.draft else ((1440, 2400), 6)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
     todo = [j for j in jobs(cfg, size, aa) if not a.only or j[0] in a.only.split(',')]

@@ -103,7 +103,7 @@ class Prefs(context: Context) {
 	/** The light to show now. */
 	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
 
-	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, sky(), grade) }
+	fun look(): Look = place.let { Look(it.step, it.side, depthOfField, breathing, pages, life, sky(), grade, it.lockZoom, it.lockSide, it.peak) }
 
 	/**
 	 * Calls [onChange] after every change until the returned function is called. The

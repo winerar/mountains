@@ -18,7 +18,7 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
  * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
  * the weather; [grade] the colour look, 0 natural; [home] how far the unlock has come, 0 on the
- * lock screen to 1 at home, eased.
+ * lock screen to 1 at home, eased; [zoom] how much the frame is magnified about the summit.
  */
 data class Shot(
 	val tx: Float,
@@ -33,6 +33,7 @@ data class Shot(
 	val sky: Sky = Sky(),
 	val grade: Int = 0,
 	val home: Float = 0f,
+	val zoom: Float = 1f,
 )
 
 /** The settings that shape the motion. */
@@ -45,6 +46,11 @@ data class Look(
 	val life: Boolean = false,
 	val sky: Sky = Sky(),
 	val grade: Int = 0,
+	/** The lock screen's view of the same frame: magnified, from a camera this far aside, see Place. */
+	val lockZoom: Float = 1f,
+	val lockSide: Float = 0f,
+	/** The summit's disparity: the side step turns the camera back onto it by this much. */
+	val peak: Float = 0f,
 )
 
 /** How long a move from one stage to the next takes, in ms. */
@@ -113,11 +119,15 @@ class Motion(var look: Look) {
 		val home = max(0f, s - 1f)
 		val t = now / 1000f
 		val br = if (look.breathing) awake else 0f
+		// the lock screen's camera, aside and turned back so the summit stays where it is: a move of
+		// T moves a point of disparity v by f T v / 10 pixels, a turn by f · degrees · π / 180
+		val aside = look.lockSide * (1f - home)
+		val back = aside * look.peak / 10f / 0.017453292f
 		return Shot(
-			tx = page * look.side * home + sin(t * 0.7f) * 0.8f * br,
+			tx = page * look.side * home + aside + sin(t * 0.7f) * 0.8f * br,
 			ty = -DIP * home + sin(t * 0.5f) * 0.4f * br,
 			tz = look.step * home - OFF_BACK * (1f - awake) + sin(t * 0.37f) * 1.5f * br,
-			yaw = page * YAW * home + sin(t * 0.29f) * 0.08f * br,
+			yaw = page * YAW * home + back + sin(t * 0.29f) * 0.08f * br,
 			// the lock screen is shot wide open on the peak; unlocking stops down to all sharp
 			aperture = if (look.depthOfField) APERTURE * (1f - home) else 0f,
 			awake = awake,
@@ -127,25 +137,10 @@ class Motion(var look: Look) {
 			sky = look.sky,
 			grade = look.grade,
 			home = home,
+			zoom = look.lockZoom.pow(1f - home),
 		)
 	}
 }
 
 /** A smooth start and a smooth stop. */
 fun ease(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
-
-/**
- * The pull back on unlocking from the lock screen's longer lens into the home view, at [home]
- * (0 lock, 1 home), where the lock view shows the summit [scale] times larger: each view's zoom,
- * how far the summit has moved from where the lock view has it to where the home view does (0 to
- * 1), and how much of the lock view still shows. The home view starts magnified to match the lock
- * view and the lock view shrinks with it, so the summits stay laid over each other; the lock
- * view fades early, before its shrinking frame shows its edges.
- */
-data class Pull(val homeZoom: Float, val lockZoom: Float, val travel: Float, val lock: Float)
-
-fun pull(home: Float, scale: Float): Pull {
-	val h = home.coerceIn(0f, 1f)
-	val x = (h / 0.35f).coerceIn(0f, 1f)
-	return Pull(scale.pow(1f - h), scale.pow(-h), h, 1f - x * x * (3f - 2f * x))
-}

@@ -86,18 +86,17 @@ class MotionTest {
 	}
 
 	@Test
-	fun unlockPullsBackFromTheLockLens() {
-		val a = pull(0f, 2.5f)
-		assertEquals(2.5f, a.homeZoom, 1e-4f)
-		assertEquals(1f, a.lockZoom, 1e-4f)
-		assertEquals(1f, a.lock, 1e-4f)
-		val m = pull(0.3f, 2.5f)
-		// the summits stay together: the lock view is always scale times the home view
-		assertEquals(m.homeZoom / 2.5f, m.lockZoom, 1e-4f)
-		assertTrue(m.lock > 0f && m.lock < 1f)
-		val b = pull(1f, 2.5f)
-		assertEquals(1f, b.homeZoom, 1e-4f)
-		assertEquals(0f, b.lock, 1e-4f)
-		assertEquals(1f, b.travel, 1e-4f)
+	fun theLockScreenIsCloserAndAsideTheHomeScreenNot() {
+		val m = Motion(still.copy(lockZoom = 1.8f, lockSide = -40f, peak = 10f / 11_500f))
+		m.go(Stage.Lock, 0L, jump = true)
+		val lock = m.at(0L)
+		assertEquals(1.8f, lock.zoom, 1e-4f)
+		assertEquals(-40f, lock.tx, 1e-4f)
+		// turned back onto the summit: the turn's shift cancels the side step's at the summit's depth
+		assertEquals(lock.tx * (10f / 11_500f) / 10f, lock.yaw * 0.017453292f, 1e-6f)
+		m.go(Stage.Home, 0L, jump = true)
+		val home = m.at(0L)
+		assertEquals(1f, home.zoom, 1e-4f)
+		assertEquals(0f, home.yaw, 1e-4f)
 	}
 }

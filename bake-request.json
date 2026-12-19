@@ -1,0 +1,73 @@
+{
+ "id": "big-1",
+ "frames": [
+  {
+   "name": "zermatt-depth",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&sunaz=165&sunel=20&depth=1&aa=0"
+  },
+  {
+   "name": "zermatt-day",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85"
+  },
+  {
+   "name": "zermatt-day-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85&tsnow=1"
+  },
+  {
+   "name": "zermatt-sunrise",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5"
+  },
+  {
+   "name": "zermatt-sunrise-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5&tsnow=1"
+  },
+  {
+   "name": "zermatt-evening",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8"
+  },
+  {
+   "name": "zermatt-evening-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8&tsnow=1"
+  },
+  {
+   "name": "zermatt-twilight",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45"
+  },
+  {
+   "name": "zermatt-twilight-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45&tsnow=1"
+  },
+  {
+   "name": "zermatt-night",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
+  },
+  {
+   "name": "zermatt-night-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&tsnow=1"
+  },
+  {
+   "name": "riffelsee-depth",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&sunaz=100&sunel=38&depth=1&aa=0"
+  },
+  {
+   "name": "riffelsee-day",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=6&sunaz=100&sunel=38&haze=0.5&exp=0.85"
+  },
+  {
+   "name": "riffelsee-sunrise",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=6&sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000"
+  },
+  {
+   "name": "riffelsee-evening",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=6&sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85"
+  },
+  {
+   "name": "riffelsee-twilight",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6"
+  },
+  {
+   "name": "riffelsee-night",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&moon=0.006"
+  }
+ ]
+}
