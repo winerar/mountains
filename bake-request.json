@@ -1,6 +1,1 @@
-{
- "id": "lock-bake-z",
- "bake": {
-  "place": "zermatt-lock"
- }
-}
+{"id":"lock-bake-r","bake":{"place":"riffelsee-lock"}}
