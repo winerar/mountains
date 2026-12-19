@@ -95,8 +95,7 @@ uniform vec2 demSize, coverSize;
 uniform float mpp, coverStep;
 uniform bool hasCover, hasColor;
 uniform vec2 res, jitter;
-uniform vec2 shift;
-uniform int dbgMode;   // temporary        // the canvas's centre from the whole frame's, for a piece of a bigger frame (at=)
+uniform vec2 shift;        // the canvas's centre from the whole frame's, for a piece of a bigger frame (at=)
 uniform int depthOut;      // 1: write the distance instead of the colour, for parallax on the phone
 uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
@@ -988,7 +987,6 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
   if (lights > 0.) c += vec3(1., .5, .2) * lights * alb * (n.y < -.4 ? .025 : .012) * smoothstep(.3, .8, noise(pos.xz / 3.));
   return c;
 }
-vec3 DBG_A, DBG_D, DBG_S, DBG_N; float DBG_SD;   // temporary
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float lod = LOD;
   if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
@@ -1421,7 +1419,6 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= clamp(0.35 + treeSDF(pos) / 4., 0.35, 1.);
   }
   vec3 col = alb / PI * (direct + (sky + bounce) * ao);
-  DBG_A = alb; DBG_D = direct; DBG_S = (sky + bounce) * ao; DBG_N = n;
   // light travels a little inside snow: shadows in it stay soft and blue
   col += snow * alb / PI * sky * vec3(0.55, 0.75, 1.0) * 0.25;
   // glitter on snow up close
@@ -1544,9 +1541,6 @@ void main() {
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
   float t = march(eye, rd, 90000., pos);
-  if (depthOut == 2) { vec3 pf = pos; float dg = pf.y - h(pos.xz), dl = pf.y - hLow(pos.xz), dt = treeSDF(pf);
-    if (dbgMode == 2) { LOD = t / focal; vec3 nn = normalAt(pos.xz); outColor = vec4(nn * .5 + .5, 1.); return; }
-    outColor = vec4(HIT == 1 ? 1. : 0., clamp(dg / 20. + .5, 0., 1.), clamp(dl / 40., 0., 1.), 1.); return; }
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
     // still water is a mirror: what shows in it is as far as the reflected ray goes
@@ -1582,7 +1576,6 @@ void main() {
   } else {
     float spec;
     vec3 surf = shade(pos, rd, t, spec);
-    if (dbgMode >= 3) { vec3 o = dbgMode == 3 ? DBG_A : dbgMode == 4 ? DBG_D * .5 : dbgMode == 5 ? DBG_S * 2. : dbgMode == 7 ? vec3(clamp(DBG_SD / 4. + .5, 0., 1.), DBG_SD > 50. ? 1. : 0., DBG_SD < -50. ? 1. : 0.) : DBG_N * .5 + .5; outColor = vec4(o, 1.); return; }
     vec3 T; vec3 ins = scatter(ro, rd, t, 12, T);
     col = surf * T + ins;
   }
@@ -1732,7 +1725,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform2f(u("coverSize"), coverImg ? coverImg.width : 1, coverImg ? coverImg.height : 1);
   gl.uniform1f(u("coverStep"), coverImg ? meta.w / coverImg.width : 1);
   gl.uniform1i(u("hasCover"), coverImg ? 1 : 0); gl.uniform1i(u("hasColor"), colorImg ? 1 : 0);
-  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), +(q.get("dbg") || 0) == 1 || +(q.get("dbg") || 0) == 2 ? 2 : q.get("depth") ? 1 : 0); gl.uniform1i(u("dbgMode"), +(q.get("dbg") || 0));
+  gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow); gl.uniform1f(u("flora"), +(q.get("flora") || 0));
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
