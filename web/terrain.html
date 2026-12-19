@@ -375,7 +375,9 @@ float bldH(sampler2D tx, vec2 xz) {
   return mix(mix(bldDec(texelFetch(tx, i, 0)), bldDec(texelFetch(tx, i + ivec2(1, 0), 0)), f.x),
              mix(bldDec(texelFetch(tx, i + ivec2(0, 1), 0)), bldDec(texelFetch(tx, i + ivec2(1, 1), 0)), f.x), f.y);
 }
-float realTop(vec2 xz) { return bldSdf(xz) > 0. ? -1e5 : bldH(bld, xz); }
+// the winter's snow on the roofs, 40 to 60 cm, drifted a little; the survey's roofs are bare
+float roofSnow(vec2 xz) { return hstyle >= 4 ? .4 + .2 * noise(xz / 7.) : 0.; }
+float realTop(vec2 xz) { return bldSdf(xz) > 0. ? -1e5 : bldH(bld, xz) + roofSnow(xz); }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
 vec2 BLD_T = vec2(1, 0);   // along the wall last found by houseWall
 // houses on the map's built-up ground: one plot per 20 m cell, some empty. Each house stands on a
@@ -448,7 +450,13 @@ vec3 facTex(sampler2D tx, vec2 uv) { return pow(texture(tx, uv).rgb, vec3(2.2));
 // Zermatt from above is mostly the old chocolate brown: dark, sun burnt larch, the big ones on a
 // whitewashed ground floor; honey larch only on the newer chalets
 int bldKind(float hy) { float k = fract(hy * 29.); return k < .25 ? 0 : k < .7 ? 1 : k < .85 ? 2 : 3; }
+// the hotels of the 1970s: most of the survey's tall buildings, five to seven floors of cream
+// render with a balcony along every floor; a few tall ones stay big chalets
+bool isHotel(float hy, float H) { return hstyle >= 4 && H >= 14. && fract(hy * 5.7) > .2; }
+// their windows and balcony bays: a steady grid
+float baySpacing(float hy, float H) { return isHotel(hy, H) ? 3. + .4 * fract(hy * 5.3) : 3.2 + 2.2 * fract(hy * 5.3); }
 float bldWoodFrom(float hy, float H) {
+  if (isHotel(hy, H)) return H + 1.;
   int kd = bldKind(hy);
   if (kd == 3) return H + 1.;
   if (kd == 1) return H > 10. ? 3. + 2.7 * step(.5, fract(hy * 17.)) + .3 * fract(hy * 11.) : 1.2 + .6 * fract(hy * 11.);
@@ -464,7 +472,9 @@ void wallFrame(vec2 xz, float sd, out vec2 n, out vec2 in_) {
   vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
   n = normalize(g + vec2(1e-6, 0)); in_ = xz - n * (.5 + max(sd, 0.));
 }
-// the eave: a slab of rafters under a lid of snow, carrying the roof's slope on past the wall
+// the eave: a slab of rafters under the roof's cushion of snow, which runs on past the rafters in
+// a rounded lip, thinner where the roof is steep; icicles hang from the lip along some walls
+float EAVE_PART = 0.;   // 0 the rafters, 1 the snow, 2 ice
 float eaveD(vec3 q) {
   if (hstyle < 4 || LOD > 1.2 || !inBld(q.xz)) return 1e5;
   float sd = bldSdf(q.xz);
@@ -474,16 +484,37 @@ float eaveD(vec3 q) {
   if (q.y > t0 + 3. || q.y < t0 - 4.) return max(abs(q.y - t0) - 2., .5);
   float t1 = bldH(bld, in_ - n);
   float s = clamp(t1 - t0, 0., 1.);
-  float top = t0 - s * (max(sd, 0.) + .5) + .18;          // the snow's top, a little over the roof's
+  float cush = roofSnow(in_) * mix(1., .4, smoothstep(.5, .9, s));
+  float wood = t0 - s * (max(sd, 0.) + .5);                // the rafters' top, the roof's slope carried on
   float dh = max(-sd - .6, sd - OV);
-  float dv = max(q.y - top, top - .62 - q.y);
-  return length(max(vec2(dh, dv), 0.)) + min(max(dh, dv), 0.);
+  float dw = box3(vec3(dh, abs(q.y - wood + .22) - .22, 0.));
+  // the snow: from the rafters up by the cushion, out 15 cm past them, its outer top edge rounded
+  float r = min(cush, .22);
+  vec2 ds = vec2(max(-sd - .6 + r, sd - OV - .15 + r), max(wood - .04 - q.y + r, q.y - wood - cush + r));
+  float dn = length(max(ds, 0.)) + min(max(ds.x, ds.y), 0.) - r;
+  // icicles: on one wall in three, a few to the metre, up to 40 cm, hanging from the lip
+  float di = 1e5;
+  if (abs(sd - OV - .05) < .3 && q.y < wood && q.y > wood - .6) {
+    float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
+    vec2 t1 = vec2(cos(way), sin(way)), t2 = vec2(-t1.y, t1.x);
+    vec2 T = abs(dot(t1, n)) < abs(dot(t2, n)) ? t1 : t2;
+    float u = dot(q.xz - bldOrigin, T), c = floor(u / .22);
+    if (hash(vec2(floor(u / 5.), floor(wood))) > .66 && hash(vec2(c, 9.)) > .35) {
+      float L = .08 + .32 * pow(hash(vec2(c, 3.)), 2.), y = (wood - .04 - q.y) / L;
+      float rad = .035 * (1. - clamp(y, 0., 1.));
+      di = max(length(vec2(u - (c + .5) * .22, sd - OV - .05)) - rad, max(-y, y - 1.) * L) * .7;
+    }
+  }
+  float d = min(dw, min(dn, di));
+  EAVE_PART = d == dw ? 0. : d == dn ? 1. : 2.;
+  return d;
 }
 // a balcony: a floor and a solid rail of boards, 1.2 m out from a wooden storey, in front of a
 // run of window bays (the same runs the walls' shading uses)
 float BAL_PART = 0.;   // 0 its floor, 1 its rail
 float BAL_HY = 0.;     // its building's number
 float BAL_FLOOR = 0.;  // the height of its floor
+float BAL_HOTEL = 0.;  // 1 on a hotel
 float balcD(vec3 q) {
   if (hstyle < 4 || LOD > 1. || !inBld(q.xz)) return 1e5;
   float sd = bldSdf(q.xz);
@@ -496,18 +527,21 @@ float balcD(vec3 q) {
   vec2 T = abs(dot(t1, n)) < abs(dot(t2, n)) ? t1 : t2;
   float hy = fract(way * 41.3 + foot * .37);
   int kd = bldKind(hy);
-  if (fract(hy * 13.) < .1) return .4;   // nearly every Valais chalet has them, the new ones on each storey
-  BAL_HY = hy;
+  bool hot = isHotel(hy, H);
+  if (!hot && fract(hy * 13.) < .1) return .4;   // nearly every Valais chalet has them, the new ones on each storey
+  BAL_HY = hy; BAL_HOTEL = hot ? 1. : 0.;
   float woodFrom = bldWoodFrom(hy, H);
   float st = (q.y - foot - .4) / 2.7, fl = floor(st + .15);
   float floorY = foot + .4 + fl * 2.7; BAL_FLOOR = floorY;
-  if (floorY < foot + woodFrom - .2 || floorY + 1.2 > top - 1.) return .4;
+  if (floorY + 1.2 > top - 1. || (hot ? fl < 1. : floorY < foot + woodFrom - .2)) return .4;
   float u = dot(q.xz - bldOrigin, T);
-  // the old houses have a balcony or two of one bay, the new ones run them along the whole storey
-  float sp = 3.2 + 2.2 * fract(hy * 5.3), len = kd == 1 ? 1. : 2. + floor(4. * fract(hy * 7.7));
+  // the old houses have a balcony or two of one bay, the new ones run them along the whole storey;
+  // a hotel's run on, bay by bay, along every flat stretch of every floor
+  float sp = baySpacing(hy, H), len = hot || kd == 1 ? 1. : 2. + floor(4. * fract(hy * 7.7));
   float run = floor(floor(u / sp) / len);
-  if (hash(vec2(run, fl) + hy * 53.) < (kd == 1 ? .4 : .12)) return .4;
-  float r0 = run * len * sp + .4, r1 = (run + 1.) * len * sp - .4;
+  if (!hot && hash(vec2(run, fl) + hy * 53.) < (kd == 1 ? .4 : .12)) return .4;
+  float gap = hot ? 0. : .4;
+  float r0 = run * len * sp + gap, r1 = (run + 1.) * len * sp - gap;
   // the run stands on one flat wall, or not at all
   vec2 w0 = q.xz - n * sd;
   if (abs(bldSdf(w0 + T * (r0 - u))) > .6 || abs(bldSdf(w0 + T * (r1 - u))) > .6) return .4;
@@ -848,36 +882,28 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
   if (kind == 2) n = normalize(vec3(eaveD(pos + vec3(e, 0, 0)) - eaveD(pos - vec3(e, 0, 0)), eaveD(pos + vec3(0, e, 0)) - eaveD(pos - vec3(0, e, 0)), eaveD(pos + vec3(0, 0, e)) - eaveD(pos - vec3(0, 0, e))));
   else n = normalize(vec3(balcD(pos + vec3(e, 0, 0)) - balcD(pos - vec3(e, 0, 0)), balcD(pos + vec3(0, e, 0)) - balcD(pos - vec3(0, e, 0)), balcD(pos + vec3(0, 0, e)) - balcD(pos - vec3(0, 0, e))));
   balcD(pos); float part = BAL_PART;
+  eaveD(pos); float epart = EAVE_PART;
   float grain = noise(pos.xz * 3. + pos.y * 2.);
   vec3 wood = (hstyle == 4 ? vec3(.12, .055, .024) : vec3(.04, .025, .016)) * (.85 + .3 * grain);
   vec3 snowW = vec3(.82, .84, .88) * (.94 + .06 * noise(pos.xz * 4.));
   vec3 alb = wood;
   float under = 1.;
   if (kind == 2) {
-    // the lid of snow: its top, and its edge down to 0.3 m under it; then the rafters' dark ends
-    float top = pos.y - (pos.y - 0.);
-    float lid = smoothstep(.2, .6, n.y) + (1. - smoothstep(-.2, .2, abs(n.y) - .5)) * 0.;
-    alb = n.y > .4 ? snowW : wood;
-    if (abs(n.y) < .4) { float fy = fract((pos.y) * 1.); alb = wood; }
-    // underneath: the rafters' ends every 0.9 m, dark between
-    if (n.y < -.4) { float ut = pos.x * .7 + pos.z * .7; alb = wood * mix(.35, 1., step(.7, fract(ut / .9))); under = .35; }
+    // the snow's lip, the ice under it, the rafters' dark ends every 0.9 m underneath
+    alb = epart > 1.5 ? vec3(.55, .65, .75) : epart > .5 ? snowW : wood;
+    if (epart < .5 && n.y < -.4) { float ut = pos.x * .7 + pos.z * .7; alb = wood * mix(.35, 1., step(.7, fract(ut / .9))); under = .35; }
   } else {
     // balusters: sawn larch boards a hand wide with gaps the shade behind shows through; a top rail
     int kd = bldKind(BAL_HY);
-    vec3 bw = kd == 1 ? vec3(.06, .036, .02) : mix(vec3(.17, .075, .03), vec3(.26, .12, .045), fract(BAL_HY * 7.31));
+    vec3 bw = kd == 1 || BAL_HOTEL > .5 ? vec3(.06, .036, .02) : mix(vec3(.17, .075, .03), vec3(.26, .12, .045), fract(BAL_HY * 7.31));
     float ut = dot(pos.xz, vec2(-n.z, n.x));
     float gap = step(.55, fract(ut / .15)) * step(abs(n.y), .5) * part * smoothstep(.1, .04, lod);
     alb = n.y > .5 ? (part > .5 ? snowW : bw) : mix(bw * (.9 + .2 * noise(pos.xz * 8.)), vec3(.006, .005, .005), gap);
     if (hasFac && part > .5 && abs(n.y) < .5) {
       vec3 rt = facTex(railTex, vec2(ut / 1.5, 1. - clamp((pos.y - BAL_FLOOR) / 1., 0., 1.)));
-      alb = kd == 1 ? rt * .45 : rt;
+      alb = kd == 1 || BAL_HOTEL > .5 ? rt * .4 : rt;   // the hotels' parapets dark stained boards
     }
     if (n.y < -.5) under = .4;
-  }
-  // the snow's side on the eave's edge: the upper 0.3 m of its face is snow
-  if (kind == 2 && abs(n.y) < .4) {
-    float d0 = eaveD(pos + vec3(0, .3, 0));
-    alb = d0 > .02 ? snowW * .92 : wood;
   }
   vec3 pa = vec3(0, RE + pos.y, 0);
   vec3 Ls = toLight(pa, sun) * sunI, Lm = toLight(pa, moon) * moonI;
@@ -887,7 +913,10 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
   // what lies under the eave and the balcony sees the snow below and little sky
   vec3 sky = skyLook(normalize(n + vec3(0, 1.2, 0))) * PI * (n.y < -.4 ? 0. : .7 + .3 * n.y);
   vec3 bounce = skyLook(vec3(0, 1, 0)) * PI * .35 * .8 * max(-n.y, 0.);
-  return alb / PI * (direct + sky * under + bounce);
+  vec3 c = alb / PI * (direct + sky * under + bounce);
+  // the rooms behind light the balconies and, more, the eaves' undersides, unevenly
+  if (lights > 0.) c += vec3(1., .5, .2) * lights * alb * (n.y < -.4 ? .05 : .02) * (.3 + .7 * noise(pos.xz / 2.5));
+  return c;
 }
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float lod = LOD;
@@ -1046,6 +1075,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // house walls: old dark larch
   float hwall = smoothstep(0.7, 0.45, n.y) * smoothstep(0.35, 0.65, fb.z) * (real ? 1. - smoothstep(.5, 1.2, abs(bsd)) : 1.);
   float hwin = 0.; vec2 winCell = vec2(0);
+  float shut = 0., lobby = 0., curtain = 0.;   // for the night: shutters closed, a hotel's lit lobby, a curtain drawn
   if (hwall > 0.) {
     // a chalet: a stone ground floor (and basement, downhill), weathered larch above, sun-burnt
     // near black on some, silvered grey on others, streaked down the boards; windows in white
@@ -1131,6 +1161,12 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
           float panel = step(.68, fract(u / 13. + hw.y * 3.));
           base = mix(gneiss, honey * (.8 + .2 * step(.5, fract(u / .16))), panel);
         }
+        // the hotels: white or cream render, greyed a little under each balcony's drip
+        if (real && isHotel(hw.y, H)) {
+          base = mix(vec3(.80, .79, .76), vec3(.82, .76, .63), step(.5, fract(hw.y * 17.3))) * (.93 + .07 * noise(vec2(u / 3., above / 5.)));
+          if (hasFac) base *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
+          base *= 1. - .1 * smoothstep(.55, .2, fract((above - .4) / 2.7)) * step(3., above);
+        }
       }
     }
     vec3 wallC = mix(base, wood, smoothstep(woodFrom - 0.1, woodFrom + 0.1, above));
@@ -1140,8 +1176,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     // within 0.8 m of a corner
     float ww = 0.12 + 0.06 * fract(hw.y * 9.7);                 // half a window's width, in spacings
     if (hstyle == 4) { int kd = bldKind(hw.y); ww = kd == 1 ? .1 : kd == 3 ? .3 : .17 + .05 * fract(hw.y * 9.7); }
+    bool hot = real && isHotel(hw.y, H);
     float shop = hstyle == 2 && real && above < 3.1 ? step(.6, laneAt(pos.xz + normalize(n.xz + 1e-5) * 2.5)) : 0.;
     if (shop > .5) ww = .4;
+    // a hotel: large windows and balcony doors on the grid, a glass lobby on the ground floor
+    if (hot) { lobby = step(above, 3.1); ww = lobby > .5 ? .45 : .34; }
     float sp, wc, whole = 1.; vec2 wf;
     if (wlen > 0.) {
       float span = max(2. * wlen - 1.6, 0.5);
@@ -1151,25 +1190,25 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     } else {
       // a real wall, its length unknown here: windows at a steady spacing, and only those whose
       // whole width and 0.7 m either side lie on the same flat wall
-      sp = 3.2 + 2.2 * fract(hw.y * 5.3); wc = u / sp; wf = vec2(fract(wc), sf);
+      sp = baySpacing(hw.y, H); wc = u / sp; wf = vec2(fract(wc), sf);
       vec2 pc = pos.xz + BLD_T * ((floor(wc) + .5) * sp - u);
       float reach = ww * sp + .7;
       whole = step(abs(bldSdf(pc + BLD_T * reach)), .3) * step(abs(bldSdf(pc - BLD_T * reach)), .3);
     }
     winCell = vec2(floor(wc) + hw.y * 97., floor(st));
     vec2 aw = clamp(vec2(lod / sp, lod / 2.7), 0.01, 1.);
-    vec2 gy = shop > .5 ? vec2(.08, .88) : vec2(.32, .78);
+    vec2 gy = shop > .5 || lobby > .5 ? vec2(.08, .88) : hot ? vec2(.06, .82) : vec2(.32, .78);
     float glass = smoothstep(0.5 - ww - aw.x, 0.5 - ww + aw.x, wf.x) * smoothstep(0.5 + ww + aw.x, 0.5 + ww - aw.x, wf.x)
                 * smoothstep(gy.x - aw.y, gy.x + aw.y, wf.y) * smoothstep(gy.y + aw.y, gy.y - aw.y, wf.y);
     // a casement's cross: a post and a transom, where they are wider than a pixel
     float bars = 0.;
-    if (hstyle > 0 && shop < .5) {
+    if (hstyle > 0 && shop < .5 && lobby < .5) {
       float bw = .045 / sp, bh = .045 / 2.7;
       bars = max(smoothstep(bw + aw.x, bw, abs(wf.x - .5)), smoothstep(bh + aw.y, bh, abs(wf.y - .6))) * smoothstep(.06, .02, lod);
     }
     float fw = 0.035;                                            // the frame round it
     float frame = smoothstep(0.5 - ww - fw - aw.x, 0.5 - ww - fw + aw.x, wf.x) * smoothstep(0.5 + ww + fw + aw.x, 0.5 + ww + fw - aw.x, wf.x)
-                * smoothstep(0.28 - aw.y, 0.28 + aw.y, wf.y) * smoothstep(0.82 + aw.y, 0.82 - aw.y, wf.y) - glass;
+                * smoothstep(gy.x - .04 - aw.y, gy.x - .04 + aw.y, wf.y) * smoothstep(gy.y + .04 + aw.y, gy.y + .04 - aw.y, wf.y) - glass;
     float inWall = step(0.3, above) * step(above, H - 0.4) * whole;
     hwin = mix(glass, 0.14, smoothstep(0.25, 0.6, max(aw.x, aw.y))) * inWall;
     frame = max(frame, 0.) * inWall * (1. - smoothstep(0.25, 0.6, max(aw.x, aw.y)));
@@ -1203,15 +1242,31 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     // dark glass in white frames, a curtain drawn in some
     if ((hstyle == 3 || hstyle == 4)) glassC = mix(vec3(.012, .014, .018) + skyLook(reflect(rd, vec3(normalize(n.xz + 1e-5), 0.).xzy)) * .05,
                                   vec3(.32, .28, .22), step(.75, hash(winCell + 3.)) * step(abs(wf.x - .5), ww * .55));
+    curtain = step(.75, hash(winCell + 3.));
     vec3 frameC = (hstyle == 3 || hstyle == 4) ? vec3(.62, .61, .58) : vec3(0.32, 0.3, 0.27);
-    if (hstyle == 4) { int kd = bldKind(hw.y); frameC = kd == 1 ? vec3(.62, .61, .58) : kd == 3 ? vec3(.03) : vec3(.3, .14, .055); }
+    if (hstyle == 4) { int kd = bldKind(hw.y); frameC = hot ? vec3(.07, .045, .03) : kd == 1 ? vec3(.62, .61, .58) : kd == 3 ? vec3(.03) : vec3(.3, .14, .055); }
     wallC = mix(wallC, frameC, frame);
-    if (hstyle == 4 && hasFac && bldKind(hw.y) != 1 && shop < .5) {
+    if (hstyle == 4 && hasFac && bldKind(hw.y) != 1 && shop < .5 && !hot) {
       // the photographed window: panes, curtains and frames together, over the whole opening
       float x0 = .5 - ww - fw, wv = (wf.x - x0) / (2. * (ww + fw)), wh = (wf.y - .28) / .54;
       float inside = step(0., wv) * step(wv, 1.) * step(0., wh) * step(wh, 1.) * inWall * (1. - smoothstep(.25, .6, max(aw.x, aw.y)));
       vec3 wc = facTex(winTex, vec2(wv * .5 + .5 * step(.5, fract(winCell.x * .37)), 1. - wh)) * .8;
       wallC = mix(wallC, wc, inside); hwin *= 1. - .6 * inside; frame *= 1. - inside;
+    }
+    if (hstyle == 4 && !hot && bldKind(hw.y) != 3 && shop < .5) {
+      // louvred shutters either side, each as wide as half the opening: dark on the old houses,
+      // honey on the new; one window in eight shut, a flat let to nobody this week
+      float fx = ww + fw, sw = min(fx, .48 - fx), dx = abs(wf.x - .5);
+      shut = step(hash(winCell + 11.), .13);
+      float leaf = shut > .5 ? step(dx, fx) : step(fx, dx) * step(dx, fx + sw);
+      float sv = smoothstep(gy.x - .04 - aw.y, gy.x - .04 + aw.y, wf.y) * smoothstep(gy.y + .04 + aw.y, gy.y + .04 - aw.y, wf.y);
+      float on = leaf * sv * inWall * (1. - smoothstep(.25, .6, max(aw.x, aw.y)));
+      vec3 shC = bldKind(hw.y) == 1 ? vec3(.05, .03, .018) : vec3(.28, .15, .065) * (.9 + .2 * fract(hw.y * 3.1));
+      // slats of 6 cm, a lit top and a shaded lip each, and a stile round each leaf
+      float lv = fract(above / .06), stile = step(fract((dx - fx) / max(sw, 1e-3) + 1e-3), .12) * (1. - shut);
+      shC *= mix(1., mix(.65 + .5 * smoothstep(.2, .8, lv), 1.1, stile), smoothstep(.03, .01, lod));
+      wallC = mix(wallC, shC, on); hwin *= 1. - on; frame *= 1. - on;
+      shut *= inWall;
     }
     wallC = mix(wallC, glassC, hwin);
     // under the eaves: the roof stands out over the wall and shades its top
@@ -1339,10 +1394,18 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   if (lights > 0. && fb.z > 0.) {
     // each window lit or not as a whole; far off, where windows blur, a cell of the wall
     vec2 wi = hwall > 0.5 && lod < 1. ? winCell : floor(vec2(pos.x + pos.z, pos.y) / vec2(4., 3.));
-    // some rooms lit, some dim behind curtains, most dark
+    // about half the rooms lit, some bright, some dim; a shut window dark; a hotel's lobby lit
     float hl = hash(wi + 17.);
-    float on = mix(step(0.62, hl) * (0.35 + 0.65 * fract(hl * 37.)), 0.3, smoothstep(0.25, 0.6, lod / 3.));
+    float on = mix(step(.5, hl) * (.45 + .55 * fract(hl * 37.)), .45, smoothstep(0.25, 0.6, lod / 3.)) * (1. - shut);
+    on = max(on, 1.4 * lobby * hwall);
     vec3 warm = mix(vec3(1., 0.42, 0.12), vec3(1., 0.6, 0.3), hash(wi + 5.));
+    // the rooms' own light: mostly warm, some pinker, the blue of a television in one in eight;
+    // behind a curtain, a soft orange glow
+    float tint = hash(wi + 29.);
+    vec3 room = tint < .12 ? vec3(.3, .45, 1.) * .6 : tint < .3 ? vec3(1., .45, .32) : warm;
+    room = mix(room, vec3(1., .45, .16) * .6, curtain * (1. - lobby));
+    // the windows' light on the snow under them, close to the walls
+    float spill = real && hwall < .5 ? exp(-max(bsd, 0.) / 1.6) * (.4 + .6 * noise(pos.xz / 2.5)) : 0.;
     float bwm = smoothstep(0.35, 0.65, fb.z);
     // street lamps: pools of warm light on the snow between the houses
     // street lamps every 25 m along the streets, 18 along the lanes: a pool of light round each
@@ -1362,7 +1425,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
     // the lamps stand in the streets: their light reaches the ground, not the roofs
     vec2 gl2; float onGround = 1. - smoothstep(1.5, 3., pos.y - hData(pos.xz, gl2));
-    col += warm * lights * bwm * (hwall * hwin * on * 0.1 + (1. - hwall) * alb * (0.003 + 0.005 * onGround + 0.14 * lamp * onGround));
+    col += lights * bwm * (room * hwall * hwin * on * .25 + warm * (1. - hwall) * alb * (0.003 + 0.005 * onGround + (0.14 * lamp + .04 * spill) * onGround));
   }
   return col;
 }
