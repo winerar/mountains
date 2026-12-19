@@ -1,21 +1,13 @@
 {
- "id": "lock-3",
+ "id": "lock-4",
  "frames": [
   {
-   "name": "zl-sunnegga-20",
-   "query": "dem=matterhorn&fov=12.08&view=46.0013,7.7714,35&look=45.9763,7.6586,0&lookalt=4072&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
+   "name": "zl-findeln-20",
+   "query": "dem=matterhorn&fov=12.08&view=46.0035,7.7605,20&look=45.9763,7.6586,0&lookalt=4101&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   },
   {
-   "name": "zl-sunnegga-26",
-   "query": "dem=matterhorn&fov=15.77&view=46.0013,7.7714,35&look=45.9763,7.6586,0&lookalt=3953&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  },
-  {
-   "name": "rl-gornergrat-18",
-   "query": "dem=matterhorn&fov=10.86&view=45.9833,7.7844,8&look=45.9763,7.6586,0&lookalt=4099&snow=2650&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
-  },
-  {
-   "name": "rl-gornergrat-24",
-   "query": "dem=matterhorn&fov=14.54&view=45.9833,7.7844,8&look=45.9763,7.6586,0&lookalt=3975&snow=2650&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
+   "name": "zl-findeln-26",
+   "query": "dem=matterhorn&fov=15.77&view=46.0035,7.7605,20&look=45.9763,7.6586,0&lookalt=4071&snow=1300&hs=4&strip=8&w=480&h=800&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
   }
  ]
 }
