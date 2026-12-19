@@ -606,6 +606,15 @@ float balcD(vec3 q) {
 float moraine(float base, float s, float wet) {
   return smoothstep(0.45, 0.12, s) * smoothstep(2550., 2650., base) * (1. - smoothstep(2950., 3050., base)) * (1. - smoothstep(0.3, 0.6, wet));
 }
+// how steep for the moraine: over a dozen metres, not half a metre. The fine survey has little ledges all
+// over a cliff, and each would grow a knoll six metres high, a slope of pillars
+float morSlope(vec2 xz, float s) {
+  float wn = nearWeight(xz);
+  if (wn <= 0. || s >= .45) return s;
+  const float E = 8.;
+  float sc = length(vec2(hLow(xz + vec2(E, 0)) - hLow(xz - vec2(E, 0)), hLow(xz + vec2(0, E)) - hLow(xz - vec2(0, E)))) / (2. * E);
+  return mix(s, max(s, sc), wn);
+}
 // boulders, low and rounded, a metre or so: two sizes on jittered cells, some cells empty
 float boulders(vec2 xz) {
   float hb = 0.;
@@ -671,7 +680,7 @@ float h(vec2 xz) {
   if (snowy > 0.) hh += snowy * (noise(xz / 35.) - .5) * 2. * smoothstep(1.5 * LOD, 4. * LOD, 35.);
   // a moraine round the high lakes: knolls of old till and boulders strewn on the gentle ground;
   // snow settles on their tops and slides off their sides, so the rock shows through
-  float mor = moraine(base, s, cb.y);
+  float mor = moraine(base, morSlope(xz, s), cb.y);
   if (mor > 0.) {
     hh += smoothstep(.42, .75, fbm(xz / 55.)) * 6. * mor * smoothstep(1.5 * LOD, 4. * LOD, 55.);
     // none at the camera's feet, where one would fill the frame
@@ -868,7 +877,9 @@ vec4 clouds(vec3 rd, vec2 pix) {
   if (cloudAmount <= 0. && cirrus <= 0.) return vec4(0);
   vec3 pa = vec3(0, RE + cloudAlt + cloudThick * .5, 0);
   vec3 lit = sun.y > -0.1 ? toLight(pa, sun) * sunI : toLight(pa, moon) * moonI;
-  vec3 skyA = skyLook(vec3(0, 1, 0)) * .6 + skyLook(normalize(vec3(rd.x, .1, rd.z))) * .4;
+  // the sky's light on the deck: from overhead, and from low all round, not only the low sky behind it,
+  // which toward the afterglow would dye the whole underside brown
+  vec3 skyA = skyLook(vec3(0, 1, 0)) * .6 + (skyLook(normalize(vec3(1, .1, 0))) + skyLook(normalize(vec3(-1, .1, 0))) + skyLook(normalize(vec3(0, .1, 1))) + skyLook(normalize(vec3(0, .1, -1)))) * .1;
   vec4 hi = cirrusAt(rd, toLight(vec3(0, RE + CIRRUS_ALT, 0), sun.y > -0.1 ? sun : moon) * (sun.y > -0.1 ? sunI : moonI), skyA);
   vec4 m = cloudAmount > 0. ? cloudMarch(rd, pix) : vec4(0);
   vec4 lo = vec4(0);
@@ -1218,7 +1229,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 built = hasColor ? sat * (0.7 + 0.6 * grain) : vec3(0.15);
   vec3 alb = forest * fa.x + grass * fa.y + bare * fa.z + snowC * fb.x + water * fb.y + built * fb.z;
   // the moraine's boulders and knolls are grey gneiss, whatever the land cover says round them
-  float morS = moraine(alt, length(g), fb.y);
+  float morS = moraine(alt, morSlope(pos.xz, length(g)), fb.y);
   if (morS > 0.) alb = mix(alb, vec3(0.2, 0.195, 0.185) * (0.75 + 0.5 * grain), morS * 0.85);
   float snow = snowLying(alt, n.y, n.xz, cav, fb.x, pos.xz);
   // on steep faces snow lies in runnels down the fall line and on ledges; the ribs between stay rock
