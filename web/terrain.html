@@ -669,8 +669,10 @@ float h(vec2 xz) {
   float rk = smoothstep(0.55, 1.2, s) * (1. - snowy) * (0.45 + 0.55 * invent) * (1. - NEARW);
   float rkBeds = rk * beds;
   if (rk > 0.) {
+    // a bed only where it spans several pixels: a few apart, a far face's beds, level rings round the
+    // peak, aliased into a fingerprint (Riffelsee's Matterhorn, 9 km off)
     float bed = 9. + 8. * noise(xz / 400.);
-    float wL = smoothstep(1.5 * LOD, 4. * LOD, bed);
+    float wL = smoothstep(4. * LOD, 10. * LOD, bed);
     if (wL > 0.) {
       float dip = dot(xz, vec2(0.09, 0.05)) + (fbm(xz / 350.) - .5) * 40.;
       float f = fract((hh + dip) / bed);
