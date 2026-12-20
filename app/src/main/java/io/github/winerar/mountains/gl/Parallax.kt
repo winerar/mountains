@@ -564,8 +564,8 @@ void main() {
     }
   }
   // falling snow, in sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the near
-  // ones fall faster across the screen, smear a little along their path in a frame's time and are
-  // blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few lumps
+  // ones are bigger, smear along their path in a frame's time and are blurred by the lens as the
+  // ground is. Flakes differ: small grains, and loose clumps of a few lumps
   // that tumble as they fall. The wind carries them aslant, harder in gusts that sweep through the
   // sheets one after another, and the fall comes in curtains, thicker and thinner. Nearer than the
   // lens can focus, a metre or two off, a few pass as large soft discs
@@ -589,7 +589,10 @@ void main() {
       // metres a second: a flake falls about 1 m/s, the wind carries it across, in gusts; on screen
       // that is f v / 10. A gust reaches the far sheets a little later. The sideways path is the
       // gusts' integral, so a flake never jumps as the wind changes
-      float sp = f * vl / 10., tg = time - float(i) * .8;
+      // seen at the phone's 30 frames a second, a sheet a few metres off falling at its true pace jumps
+      // tens of pixels a frame: the eye loses the flakes, they seem to blink and fly every way. The
+      // near sheets fall no faster on screen than one 12 m off; the out-of-focus discs drift slowly
+      float sp = f * (bokeh ? .05 : min(vl, .8)) / 10., tg = time - float(i) * .8;
       float drift = .15 + 1.4 * wind, gust = .45 * drift;
       float across = drift * tg + gust * (-cos(.31 * tg) / .31 - .5 * cos(.83 * tg + 1.) / .83);
       float side = drift + gust * (sin(.31 * tg) + .5 * sin(.83 * tg + 1.));
@@ -605,8 +608,8 @@ void main() {
       vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04);
       vec2 vel = vec2(side + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
       vec2 l = (fr - ctr) * cs;
-      // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
-      float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
+      // the smear: the frame's whole 1/30 s of the path, so each frame's streak meets the next one's
+      float len = bokeh ? 0. : length(vel) / 30.; vec2 dir = normalize(vel);
       l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float r = (.5 + 1.1 * vl) * px * (.6 + .8 * h2);
       float a;
