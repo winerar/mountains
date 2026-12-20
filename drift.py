@@ -59,8 +59,14 @@ for d in np.arange(2., 61., 2.):
     sh = ndimage.shift(Gs, (-uy * d / cell, -ux * d / cell), order=1, mode='nearest')
     sx = np.maximum(sx, np.arctan((sh - Gs) / d))
 lee = np.clip(sx / np.radians(20.), -1., 1.)
+# and close by, round each boulder and bank: scooped bare to windward, a tail of snow in its lee
+sx = np.full_like(G, -np.pi / 2)
+for d in np.arange(1., 13., 1.):
+    sh = ndimage.shift(G, (-uy * d / cell, -ux * d / cell), order=1, mode='nearest')
+    sx = np.maximum(sx, np.arctan((sh - G) / d))
+lee2 = np.clip(sx / np.radians(25.), -1., 1.)
 
-D = a.depth * np.clip(1. + 1.4 * lee, .2, 3.)
+D = a.depth * np.clip(1. + 1.2 * lee + .8 * lee2, .15, 3.)
 D *= 1. - .9 * np.clip((slope - 35.) / 15., 0., 1.)          # it slides off what is steeper
 D[~land] = 0.
 keep = D * .3                                                  # what even a crest keeps
@@ -69,10 +75,13 @@ keep = D * .3                                                  # what even a cre
 # water is no support, so the bank keeps its edge
 S = np.where(land, G + D, G)
 lw = land.astype(np.float32)
-for _ in range(10):
-    num = ndimage.gaussian_filter(S * lw, 1.2 / cell); den = ndimage.gaussian_filter(lw, 1.2 / cell)
+for _ in range(5):
+    num = ndimage.gaussian_filter(S * lw, 1. / cell); den = ndimage.gaussian_filter(lw, 1. / cell)
     S = np.where(land, np.maximum(num / np.maximum(den, 1e-3), G + keep), G)
     S = np.minimum(S, G + np.maximum(D * 2.5, keep))         # a hollow fills, a crevasse does not
+# at the water the bank rounds over, a cushion a metre and a half deep in from the edge, not a step
+edge = np.sqrt(np.clip(ndimage.distance_transform_edt(land) * cell / 1.5, 0., 1.))
+S = G + (S - G) * edge
 top = np.where(land, S, G)
 
 os.makedirs(os.path.join(HERE, 'web', 'snow'), exist_ok=True)
