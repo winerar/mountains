@@ -1,13 +1,13 @@
 {
- "id": "ararat-4",
+ "id": "ararat-5",
  "frames": [
   {
    "name": "ararat-day",
-   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=1800&flora=1&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=150&sunel=25&haze=1.0&exp=0.85"
+   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=4200&flora=2&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=135&sunel=40&haze=1.3&exp=0.85"
   },
   {
    "name": "ararat-evening",
-   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=1800&flora=1&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=238&sunel=1&haze=1.4&lights=0.5"
+   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=4200&flora=2&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=295&sunel=1&haze=1.5&lights=0.5"
   }
  ]
 }
