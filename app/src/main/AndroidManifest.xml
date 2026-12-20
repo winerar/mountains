@@ -28,14 +28,6 @@
 			</intent-filter>
 		</activity>
 
-		<!-- Where Android's installer answers an update; not exported, so nothing else can. -->
-		<activity
-			android:name=".update.InstallActivity"
-			android:excludeFromRecents="true"
-			android:exported="false"
-			android:noHistory="true"
-			android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
 		<!-- The mountains: a live wallpaper that draws only while seen and moving. -->
 		<service
 			android:name=".wallpaper.MountainWallpaper"

@@ -3,6 +3,9 @@ package io.github.winerar.mountains.settings
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.app.WallpaperManager
@@ -28,6 +31,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import io.github.winerar.mountains.BuildConfig
 import io.github.winerar.mountains.Prefs
@@ -89,6 +93,38 @@ class SettingsActivity : Activity() {
 	private var updateLink: TextView? = null
 	private var updateNote: TextView? = null
 	private var updateText = ""
+	/** The installer's confirmation, to show when this screen is in front again. */
+	private var confirm: Intent? = null
+
+	/**
+	 * The installer's answers. Its confirmation is opened from here, a screen in front: opened by a
+	 * screen of its own, HyperOS held it back as started from the background until the app was
+	 * reopened. Registered for this screen's life, so an answer while it is behind others waits.
+	 */
+	private val installed = object : BroadcastReceiver() {
+		override fun onReceive(context: Context, intent: Intent) {
+			when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+				PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+					confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+					if (!paused) askConfirm()
+				}
+				PackageInstaller.STATUS_SUCCESS -> { updating = false; note(R.string.update_done) }
+				else -> { updating = false; updater.clean(); note(R.string.update_failed); showUpdate() }
+			}
+		}
+	}
+
+	private fun askConfirm() {
+		val c = confirm ?: return
+		confirm = null
+		try {
+			startActivity(c)
+		} catch (_: ActivityNotFoundException) {
+			updating = false
+			note(R.string.update_failed)
+		}
+	}
+
 	/** True while the second city is being picked. */
 	private var picking = false
 
@@ -96,6 +132,7 @@ class SettingsActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		window.decorView.setBackgroundColor(PAGE)
 		updater.clean()
+		ContextCompat.registerReceiver(this, installed, IntentFilter(Updater.INSTALLED), ContextCompat.RECEIVER_NOT_EXPORTED)
 		unlisten = prefs.listen(::showScene)
 		painter.act { it.go(Stage.Home, SystemClock.uptimeMillis(), jump = true) }
 		showScene()
@@ -103,15 +140,6 @@ class SettingsActivity : Activity() {
 		render()
 		sync.refresh()
 		look(quiet = true)
-	}
-
-	override fun onNewIntent(intent: Intent) {
-		super.onNewIntent(intent)
-		if (intent.action != Updater.INSTALLED) return
-		// from InstallActivity: only how it went
-		updating = false
-		if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE) == PackageInstaller.STATUS_SUCCESS) note(R.string.update_done)
-		else { updater.clean(); note(R.string.update_failed) }
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -125,6 +153,7 @@ class SettingsActivity : Activity() {
 		super.onResume()
 		paused = false
 		painter.show(true)
+		askConfirm()
 		if (settingLive) {
 			settingLive = false
 			// some systems, Xiaomi's Chinese HyperOS among them, drop a live wallpaper whose app may not start on its own
@@ -139,6 +168,7 @@ class SettingsActivity : Activity() {
 	}
 
 	override fun onDestroy() {
+		unregisterReceiver(installed)
 		unlisten()
 		sync.release()
 		painter.release()

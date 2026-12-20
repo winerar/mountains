@@ -116,8 +116,8 @@ class Updater(private val context: Context) {
 	fun allowed(): Boolean = context.packageManager.canRequestPackageInstalls()
 
 	/**
-	 * Hands the checked APK to Android's installer. Android asks the user to confirm, through
-	 * [InstallActivity], which tells the settings screen how it went.
+	 * Hands the checked APK to Android's installer. Its answers, the confirmation it needs and
+	 * then how it went, come to the settings screen as an [INSTALLED] broadcast.
 	 */
 	fun install(f: File) {
 		try {
@@ -132,9 +132,9 @@ class Updater(private val context: Context) {
 					f.inputStream().use { it.copyTo(out) }
 					s.fsync(out)
 				}
-				val back = Intent(context, InstallActivity::class.java)
-				// mutable: the installer writes its answer into it
-				val pending = PendingIntent.getActivity(context, id, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+				// to this app alone; mutable: the installer writes its answer into it
+				val back = Intent(INSTALLED).setPackage(context.packageName)
+				val pending = PendingIntent.getBroadcast(context, id, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
 				s.commit(pending.intentSender)
 			}
 		} catch (_: Exception) {
@@ -152,7 +152,7 @@ class Updater(private val context: Context) {
 	}
 
 	companion object {
-		/** The settings screen's intent from [InstallActivity], with the installer's status. */
+		/** The installer's answer to the settings screen, with its status. */
 		const val INSTALLED = "io.github.winerar.mountains.INSTALLED"
 	}
 }
