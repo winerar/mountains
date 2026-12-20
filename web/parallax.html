@@ -60,7 +60,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <button id="gradeBtn">Стиль: естественный</button>
     </div>
     <div class="knobs">
-      <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="5" step="0.1" value="3.2"><output id="oYaw"></output></label>
+      <label for="kYaw">Поворот<input id="kYaw" type="range" min="0" max="5" step="0.1" value="4.2"><output id="oYaw"></output></label>
       <label for="kDur">Длительность<input id="kDur" type="range" min="0.4" max="3" step="0.1" value="1.4"><output id="oDur"></output></label>
       <label for="kVig">Виньетка<input id="kVig" type="range" min="0" max="0.6" step="0.05" value="0.25"><output id="oVig"></output></label>
       <label for="kBl">Ореол<input id="kBl" type="range" min="0" max="1" step="0.05" value="0.35"><output id="oBl"></output></label>
@@ -122,7 +122,7 @@ const load = s => {
   return createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
 };
 
-// for checking the shader without a hand on it (preview.py --shots): ?scene=3&stage=2&clouds=0.7&fog=0.3&snow=1&t=100
+// for checking the shader without a hand on it (preview.py --shots): ?scene=3&stage=2&page=0&clouds=0.7&fog=0.3&snow=1&t=100
 const ask = new URLSearchParams(location.search);
 const cloudAmount = +(ask.get("clouds") || .55), fogAmount = +(ask.get("fog") || .35), fixedTime = ask.has("t") ? +ask.get("t") : null;
 // stage: 0 screen off, 1 lock screen, 2 home screen
@@ -183,8 +183,25 @@ scr.addEventListener("pointerup", () => {
   drag = null;
 });
 
+// the clock's face, as the app's Dial draws it: white digits on clear, their feet near the bottom
+const dial = document.createElement("canvas"); dial.width = 1024; dial.height = 512;
+const dialTex = gl.createTexture(); let dialText = "";
+function face(text){
+  if (text === dialText) return; dialText = text;
+  const x = dial.getContext("2d"); x.clearRect(0, 0, 1024, 512); x.fillStyle = "#fff"; x.textAlign = "center";
+  x.font = '200 400px "Inter Tight", sans-serif';
+  const w = x.measureText(text).width; if (w > 976) x.font = `200 ${400 * 976 / w}px "Inter Tight", sans-serif`;
+  x.fillText(text, 512, 470);
+  gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, dialTex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, dial);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
+}
 function tick(){
   const d = new Date();
+  face(d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"));
   $("clock").textContent = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
   $("date").textContent = d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
 }
@@ -192,7 +209,9 @@ tick(); setInterval(tick, 10000);
 
 show(+(ask.get("scene") || 0)).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3);
+  if (ask.has("page")) page = pageTo = +ask.get("page");
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5);
+  document.fonts.ready.then(() => { dialText = ""; tick(); });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = performance.now();
   function frame(now){
@@ -228,6 +247,8 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, .95 * sn, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
     gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
     gl.uniform1i(U("grade"), grade);
+    // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall
+    gl.uniform4f(U("clkBox"), pk[0] * srcH, (pk[1] + .042) * srcH, .18 * srcH, .09 * srcH); gl.uniform1f(U("clkOn"), e);
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

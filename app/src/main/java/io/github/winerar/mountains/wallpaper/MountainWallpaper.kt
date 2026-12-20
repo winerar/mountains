@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.text.format.DateFormat
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import io.github.winerar.mountains.Prefs
@@ -59,6 +60,7 @@ class MountainWallpaper : WallpaperService() {
 				val look = prefs.look()
 				painter.act { it.look = look }
 				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+				clock()
 				notifyColorsChanged()
 				sync.refresh()
 			}
@@ -71,7 +73,11 @@ class MountainWallpaper : WallpaperService() {
 			val now = SystemClock.uptimeMillis()
 			painter.act { it.go(stage, now, jump = true) }
 			painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+			clock()
 		}
+
+		/** The clock as set, in the phone's language and its 12 or 24 hours, which may change while hidden. */
+		private fun clock() = painter.clock(prefs.clock, DateFormat.is24HourFormat(this@MountainWallpaper), prefs.second, resources.configuration.locales[0])
 
 		override fun onDestroy() {
 			unlisten()
@@ -102,6 +108,7 @@ class MountainWallpaper : WallpaperService() {
 				sync.refresh()
 				painter.act { it.look = prefs.look() }
 				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+				clock()
 				if (!isPreview && !keyguard.isKeyguardLocked) {
 					val now = SystemClock.uptimeMillis()
 					painter.act { if (it.target != Stage.Home) it.go(Stage.Home, now) }

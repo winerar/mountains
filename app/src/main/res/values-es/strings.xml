@@ -28,6 +28,10 @@
 	<string name="grade_vivid">vivo</string>
 	<string name="grade_mono">b/n</string>
 	<string name="grade_faded">desvaído</string>
+	<string name="clock_title">reloj</string>
+	<string name="city_title">segunda ciudad</string>
+	<string name="city_none">ninguna</string>
+	<string name="city_hint">escribe una ciudad</string>
 	<string name="clouds_title">nubes</string>
 	<string name="fog_title">niebla</string>
 	<string name="sync_title">tiempo real</string>

@@ -59,8 +59,8 @@ private const val OFF_BACK = 25f
 /** How far the camera dips on unlocking, in metres. */
 private const val DIP = 1.2f
 
-/** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows. */
-private const val YAW = 3.2f
+/** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows (Parallax's 1.1). */
+private const val YAW = 4.2f
 
 /** The glow's strength. */
 private const val BLOOM = 0.35f

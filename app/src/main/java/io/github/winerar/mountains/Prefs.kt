@@ -63,6 +63,16 @@ class Prefs(context: Context) {
 		get() = sp.getInt(GRADE, 0).coerceIn(0, GRADES - 1)
 		set(v) = sp.edit { putInt(GRADE, v) }
 
+	/** A clock in the sky of the home screens, off until turned on. */
+	var clock: Boolean
+		get() = sp.getBoolean(CLOCK, false)
+		set(v) = sp.edit { putBoolean(CLOCK, v) }
+
+	/** A second city's time zone over the clock, or null for none. */
+	var second: String?
+		get() = sp.getString(SECOND, null)
+		set(v) = sp.edit { putString(SECOND, v) }
+
 	/** The light follows the sun and the sky the weather, where the phone is or else in Zermatt. */
 	var sync: Boolean
 		get() = sp.getBoolean(SYNC, false)
@@ -130,6 +140,8 @@ class Prefs(context: Context) {
 		private const val FOG = "fog"
 		private const val GRADE = "grade"
 		private const val SYNC = "sync"
+		private const val CLOCK = "clock"
+		private const val SECOND = "second"
 		private const val LAT = "lat"
 		private const val LON = "lon"
 		private const val WEATHER_AT = "weather_at"

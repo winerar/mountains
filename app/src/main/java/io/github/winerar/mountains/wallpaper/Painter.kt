@@ -13,6 +13,7 @@ import io.github.winerar.mountains.gl.Parallax
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
@@ -57,6 +58,15 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	/** The place, frame and snow last put in the textures: a scene set while there was no surface differs. */
 	private var drawn: String? = null
 
+	/** The clock on the home screen: whether it shows, 24 hours or 12, a second city's time zone. */
+	private var clockOn = false
+	private var h24 = true
+	private var second: String? = null
+	private var dial: Dial? = null
+	/** What the face in the texture says. */
+	private var face: String? = null
+	private val tick = Runnable { minute() }
+
 	private fun key(place: Place, time: Time, tenths: Int) = "${place.id}/${place.frame(time)}/$tenths"
 
 	fun attach(surface: Surface) = onGl {
@@ -67,6 +77,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 		val p = place
 		if (p != null && drawn != key(p, time ?: Time.Day, trees)) load(p, time ?: Time.Day, trees, fade = false)
+		// a new context has an empty clock texture
+		face = null
+		minute()
 		// the loop stopped with the last surface
 		frame()
 	}
@@ -90,7 +103,13 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	fun show(visible: Boolean) = onGl {
 		shown = visible
-		if (visible) frame() else stopLoop()
+		if (visible) {
+			minute()
+			frame()
+		} else {
+			stopLoop()
+			gl.removeCallbacks(tick)
+		}
 	}
 
 	/**
@@ -109,6 +128,33 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		frame()
 	}
 
+	/** The clock: shown or not, 24 hours or 12, and a second city's time zone or none. */
+	fun clock(on: Boolean, h24: Boolean, second: String?, locale: Locale) = onGl {
+		clockOn = on
+		this.h24 = h24
+		this.second = second
+		dial = Dial(locale)
+		face = null
+		minute()
+	}
+
+	/** The face again if its text turned, then again at the next minute, while seen. */
+	private fun minute() {
+		gl.removeCallbacks(tick)
+		if (!clockOn || !shown || !egl.ready) return
+		val now = System.currentTimeMillis()
+		val d = dial ?: return
+		val text = d.text(now, h24, second)
+		if (text != face) {
+			val b = d.draw(text)
+			parallax.clock(b)
+			b.recycle()
+			face = text
+			frame()
+		}
+		gl.postDelayed(tick, 60_000L - now % 60_000L + 50L)
+	}
+
 	/** Changes the camera's motion on the GL thread, where frames read it, and draws. */
 	fun act(change: (Motion) -> Unit) = onGl {
 		change(motion)
@@ -118,6 +164,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	fun release() {
 		gl.post {
 			stopLoop()
+			gl.removeCallbacks(tick)
 			egl.stop()
 		}
 		thread.quitSafely()
@@ -203,7 +250,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
 		// the clock the water and snow run on turns over each hour, out of sight among the waves
-		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f)
+		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f, if (clockOn && face != null) 1f else 0f)
 		egl.swap()
 	}
 

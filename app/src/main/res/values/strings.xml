@@ -31,6 +31,10 @@
 	<string name="grade_vivid">vivid</string>
 	<string name="grade_mono">b&amp;w</string>
 	<string name="grade_faded">faded</string>
+	<string name="clock_title">clock</string>
+	<string name="city_title">second city</string>
+	<string name="city_none">none</string>
+	<string name="city_hint">type a city</string>
 	<string name="clouds_title">clouds</string>
 	<string name="fog_title">fog</string>
 	<string name="sync_title">real weather</string>

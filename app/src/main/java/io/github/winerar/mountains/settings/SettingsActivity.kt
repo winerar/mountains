@@ -10,6 +10,9 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -20,6 +23,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -34,6 +38,7 @@ import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
 import io.github.winerar.mountains.update.Release
 import io.github.winerar.mountains.update.Updater
+import io.github.winerar.mountains.wallpaper.Dial
 import io.github.winerar.mountains.wallpaper.Painter
 import io.github.winerar.mountains.wallpaper.Wallpapers
 import io.github.winerar.mountains.weather.Sync
@@ -50,6 +55,9 @@ private const val PREVIEW_SHARE = 0.45f
 
 /** Another screen that opens does so within this, in ms. */
 private const val NOTHING_MS = 1500L
+
+/** At most this many cities are offered for what was typed. */
+private const val CITIES = 8
 
 /** Tap targets are at least this tall, in dp. */
 private const val TARGET = 48
@@ -81,6 +89,8 @@ class SettingsActivity : Activity() {
 	private var updateLink: TextView? = null
 	private var updateNote: TextView? = null
 	private var updateText = ""
+	/** True while the second city is being picked. */
+	private var picking = false
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -139,7 +149,10 @@ class SettingsActivity : Activity() {
 		val look = prefs.look()
 		painter.act { it.look = look }
 		painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+		painter.clock(prefs.clock, DateFormat.is24HourFormat(this), prefs.second, locale())
 	}
+
+	private fun locale() = resources.configuration.locales[0]
 
 	/**
 	 * The preview: one surface kept across redraws of the screen, in the phone's own shape. A tap
@@ -235,6 +248,9 @@ class SettingsActivity : Activity() {
 			addView(options(grades.map(::getString), prefs.grade) { prefs.grade = it })
 		})
 
+		root.addView(toggle(R.string.clock_title, prefs.clock) { prefs.clock = it })
+		if (prefs.clock) city(root)
+
 		root.addView(toggle(R.string.sync_title, prefs.sync) { on ->
 			prefs.sync = on
 			if (on && !Sync.allowed(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1)
@@ -272,6 +288,44 @@ class SettingsActivity : Activity() {
 		updateLink = link(R.string.update_check) {}.also { root.addView(it) }
 		updateNote = text(updateText, 13f, MUTE).also { root.addView(it) }
 		showUpdate()
+	}
+
+	/**
+	 * The second city: its name, a tap to pick another. Picking, a field to type the city in and the
+	 * cities whose names start with it, or none.
+	 */
+	private fun city(root: LinearLayout) {
+		val chosen = prefs.second?.let { Dial.cityName(it, locale()) } ?: getString(R.string.city_none)
+		root.addView(choice(R.string.city_title, listOf(chosen), 0) { picking = !picking })
+		if (!picking) return
+		val all = Dial.cities(locale())
+		val found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+		fun show(typed: String) {
+			found.removeAllViews()
+			val t = typed.trim().lowercase(locale())
+			found.addView(link(R.string.city_none) { prefs.second = null; picking = false; render() })
+			if (t.isEmpty()) return
+			all.filter { it.second.startsWith(t) }.take(CITIES).forEach { (id, name) ->
+				found.addView(text(name, 16f, INK).apply {
+					minHeight = dp(TARGET)
+					gravity = Gravity.CENTER_VERTICAL
+					setOnClickListener { prefs.second = id; picking = false; render() }
+				})
+			}
+		}
+		root.addView(EditText(this).apply {
+			hint = getString(R.string.city_hint)
+			setTextColor(INK)
+			setHintTextColor(MUTE)
+			isSingleLine = true
+			addTextChangedListener(object : TextWatcher {
+				override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+				override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+				override fun afterTextChanged(s: Editable?) = show(s?.toString().orEmpty())
+			})
+		})
+		root.addView(found)
+		show("")
 	}
 
 	/** Tries [ways] in turn until one opens; when none does, says how to set it by hand. */

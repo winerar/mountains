@@ -39,6 +39,13 @@ data class Place(
 	val deckAbove: Float = 3_000f,
 ) {
 	/**
+	 * The middle of the clock's face, as [peakAt]: over the summit, low enough that the digits'
+	 * feet, a third of their height, stand behind it (the face's layout is Dial's).
+	 */
+	val clockAt: Pair<Float, Float> get() = peakAt.first to peakAt.second + 0.042f
+
+
+	/**
 	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
 	 * evening frame its sunrise.
 	 */
@@ -73,6 +80,9 @@ const val DECK_SPAN = 16_000f
  */
 data class Mist(val distance: Float, val y: Float, val height: Float, val amount: Float)
 
+/** The clock's face is this wide, as a share of the frame's height, and half as tall. */
+const val CLOCK_W = 0.36f
+
 /** Every frame is baked with this vertical field of view, whatever its size. */
 const val VFOV_DEGREES = 43.3f
 
@@ -80,7 +90,7 @@ val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
 	// mist hangs over the forest a couple of kilometres up the valley, in front of the mountain's foot
 	Place(
-		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 11f,
+		"zermatt", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 15.5f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
 		// the Vispa runs about 45 m below the camera and 600 m off: its ripples are small and far
 		horizon = -0.089f, eye = 45f, snowyTrees = true, peakAt = -0.0009f to 0.2925f,
@@ -92,7 +102,7 @@ val PLACES = listOf(
 	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 2f, side = 2.1f,
+		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 2f, side = 3f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
 		// the lake and the shore a few metres off stay at the foot of the lock screen: a step aside
 		// would tear them, so the camera only comes closer
