@@ -1931,6 +1931,9 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
   gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
+  // a pixel read back after each strip: the browser's finish() does not wait, so without it the strips
+  // reach the graphics card as one long piece of work, and on the sunlit frames the system resets the card
+  const one = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
   // several passes, each shifted inside the pixel, averaged as they come
   const ss = +(q.get("ss") || 1), passes = ss * ss, strip = q.get("cloudtex") ? 1 : +(q.get("strip") || 32);   // thinner strips: no single draw long enough to look hung
   // (a cloud plan's texel marches up to 30 km of cloud: a row at a time)
@@ -1938,7 +1941,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   for (let k = 0; k < passes; k++) {
     gl.uniform2f(u("jitter"), ((k % ss) + 0.5) / ss - 0.5, (Math.floor(k / ss) + 0.5) / ss - 0.5);
     gl.blendColor(0, 0, 0, 1 / (k + 1));
-    for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish(); }
+    for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); wait(); }
   }
   // antialiasing where it shows: pixels whose brightness jumps against a neighbour (roof edges,
   // window frames, twigs against the sky) get aa samples in all, at Halton points in the pixel
@@ -1962,7 +1965,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
     for (let k = 1; k < aa; k++) {
       gl.uniform2f(u("jitter"), halton(k, 2) - 0.5, halton(k, 3) - 0.5);
       gl.blendColor(0, 0, 0, 1 / (k + 1));
-      for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish(); }
+      for (let y = 0; y < H; y += strip) { gl.scissor(0, y, W, strip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); wait(); }
     }
     gl.uniform1i(u("aaOn"), 0);
   }

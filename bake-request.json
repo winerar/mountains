@@ -1,5 +1,5 @@
 {
- "id": "roof-6",
+ "id": "sync-1",
  "frames": [
   {
    "name": "zermatt--day",
@@ -8,10 +8,6 @@
   {
    "name": "zermatt--day-snowy",
    "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&w=1440&h=2400&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85&tsnow=1"
-  },
-  {
-   "name": "zermatt--sunrise",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&w=1440&h=2400&aa=6&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5"
   },
   {
    "name": "zermatt--sunrise-snowy",
