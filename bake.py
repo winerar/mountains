@@ -91,6 +91,19 @@ def lift(im):
     k = 1 + .1 * t * t * (3 - 2 * t)
     return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
 
+def seamless(im, k=160):
+    """A deck's plan as one that wraps round: the phone draws it drifting across, round and round, but
+    the render's two sides are two ends of the sky, and where they met a straight edge went by. Its
+    last k columns fade into its first, and it is stretched back to its width, round the circle."""
+    a = np.asarray(im.convert('RGB'), dtype=np.float32)
+    h, w, _ = a.shape
+    s = np.linspace(0., 1., k, endpoint=False) + .5 / k
+    s = (s * s * (3 - 2 * s))[None, :, None]
+    ring = np.concatenate([a[:, w - k:] * (1 - s) + a[:, :k] * s, a[:, k:w - k]], 1)
+    n = ring.shape[1]
+    three = Image.fromarray(np.clip(np.concatenate([ring] * 3, 1) + .5, 0, 255).astype(np.uint8))
+    return three.resize((3 * w, h), Image.LANCZOS).crop((w, 0, 2 * w, h))
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
@@ -147,7 +160,7 @@ def main():
     for n, _ in todo:
         if plan(n):
             # numbers, not a picture: no grading, and every channel at full resolution
-            Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=92, subsampling=0, optimize=True)
+            seamless(Image.open(os.path.join(out, n + '.png'))).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=92, subsampling=0, optimize=True)
     # the colour frames and the depth go together, all of them, whatever was baked now: the skyline's
     # edge pixels are taken apart from all the frames at once (matte.py)
     looks = {}
