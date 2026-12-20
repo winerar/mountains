@@ -15,7 +15,7 @@
     }
   },
   "riffelsee": {
-    "view": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8",
+    "view": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1",
     "depth": "sunaz=100&sunel=38",
     "dusk": 0.575,
     "deck": "cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5",

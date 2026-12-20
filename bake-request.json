@@ -1,9 +1,29 @@
 {
- "id": "snow-8",
+ "id": "snow-final",
  "frames": [
   {
-   "name": "riffelsee-test",
-   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=2&sunaz=100&sunel=38&haze=0.5&exp=0.85&snowcover=1&snowv=8"
+   "name": "riffelsee-depth",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&sunaz=100&sunel=38&depth=1&aa=0"
+  },
+  {
+   "name": "riffelsee-day",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&aa=6&sunaz=100&sunel=38&haze=0.5&exp=0.85"
+  },
+  {
+   "name": "riffelsee-sunrise",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&aa=6&sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3"
+  },
+  {
+   "name": "riffelsee-evening",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&aa=6&sunaz=262&sunel=0.8&haze=1.8&exp=0.85"
+  },
+  {
+   "name": "riffelsee-twilight",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6"
+  },
+  {
+   "name": "riffelsee-night",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&moon=0.006"
   }
  ]
 }
