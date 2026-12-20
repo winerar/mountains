@@ -186,8 +186,8 @@ float shoreDist(vec2 xz) {
 }
 // 4x4 texels around a point: height and gradient, both without seams
 // Catmull-Rom over 4x4 texels, and its own gradient. Bilinear heights crease along every texel
-// edge; on a wall the creases run down it, and the light drew each texel column as a strip, the
-// walls hung in curtains
+// edge; on a wall the creases run down it, and the light drew each 2 m texel column as a strip,
+// the walls hung in curtains
 vec4 crW(float t) { float t2 = t * t, t3 = t2 * t; return vec4(-t3 + 2. * t2 - t, 3. * t3 - 5. * t2 + 2., -3. * t3 + 4. * t2 + t, t3 - t2) * .5; }
 vec4 crD(float t) { float t2 = t * t; return vec4(-3. * t2 + 4. * t - 1., 9. * t2 - 10. * t, -9. * t2 + 8. * t + 1., 3. * t2 - 2. * t) * .5; }
 float catmull(float v[16], vec2 f, float px, out vec2 grad) {
@@ -215,12 +215,12 @@ float hData(vec2 xz, out vec2 grad) {
     base = mix(base, hd, DETW); grad = mix(grad, gd, DETW);
   }
   NEARW = nearWeight(xz);
+  // the half metre survey stays bilinear: its steps at boulders and the shore, which Catmull-Rom
+  // overshoots into shards and a ragged bank, are finer than its creases are seen
   if (NEARW > 0.) {
-    vec2 t = (xz - nearOrigin) / nearMpp - .5; ivec2 i = ivec2(floor(t));
-    float v[16];
-    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) v[y * 4 + x] = nearAt(i + ivec2(x - 1, y - 1));
-    vec2 gn; float hn = catmull(v, fract(t), nearMpp, gn);
-    base = mix(base, hn, NEARW); grad = mix(grad, gn, NEARW);
+    vec2 e = vec2(nearMpp, 0.);
+    vec2 gn = vec2(nearH(xz + e.xy) - nearH(xz - e.xy), nearH(xz + e.yx) - nearH(xz - e.yx)) * .5 / nearMpp;
+    base = mix(base, nearH(xz), NEARW); grad = mix(grad, gn, NEARW);
   }
   return base;
 }
