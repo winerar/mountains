@@ -9,7 +9,8 @@ in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }
 <script id="fs" type="x-shader/x-fragment">#version 300 es
 precision highp float;
 // looks laid over a finished frame: 0 realistic, 1 cinematic, 2 film
-uniform sampler2D img;
+uniform sampler2D img, dep;
+uniform int hasDep;   // the frame's depth map: the sky (0) and the land kept apart
 uniform vec2 res;
 uniform int look;
 uniform float seed, amount;
@@ -23,17 +24,24 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 vec3 tap(vec2 uv) { return texture(img, uv).rgb; }
 
-// soft blur on a golden spiral: the average around, and the bright light spilling from around
+bool land(vec2 uv) { return hasDep == 1 && dot(texture(dep, uv).rg, vec2(1)) > 0.; }
+// soft blur on a golden spiral: the average around, and the bright light spilling from around. Only
+// from the pixel's own layer, the sky or the land: across the skyline the clarity drew a dark or bright
+// band along every ridge, and the snow's glow spilled into the sky, and on the phone, where the ridge
+// moves over the sky, both stayed behind in it as an outline
 void around(vec2 uv, float radius, out vec3 blur, out vec3 glow) {
   blur = vec3(0); glow = vec3(0);
+  bool mine = land(uv); float n = 0.;
   for (int i = 0; i < 40; i++) {
     float r = sqrt((float(i) + 0.5) / 40.) * radius;
     float a = float(i) * 2.39996 + seed;
-    vec3 s = tap(uv + vec2(cos(a), sin(a)) * r / res);
-    blur += s;
+    vec2 t = uv + vec2(cos(a), sin(a)) * r / res;
+    if (land(t) != mine) continue;
+    vec3 s = tap(t);
+    blur += s; n += 1.;
     vec3 l = lin(s); glow += max(l - 0.55, 0.) * (1. - r / radius);
   }
-  blur /= 40.; glow /= 20.;
+  blur = n > 0. ? blur / n : tap(uv); glow /= 20.;
 }
 vec3 sat(vec3 c, float k) { float l = luma(c); return l + (c - l) * k; }
 // a contrast curve around middle grey, in display space
@@ -122,6 +130,14 @@ const looks = { realistic: 0, cinematic: 1, film: 2 };
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const u = n => gl.getUniformLocation(p, n);
+  if (q.get("dep")) {
+    const d = new Image(); d.src = (q.get("data") || "../data/") + q.get("dep"); await d.decode();
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(u("dep"), 1); gl.uniform1i(u("hasDep"), 1); gl.activeTexture(gl.TEXTURE0);
+  }
   gl.uniform2f(u("res"), W, H); gl.uniform1i(u("look"), looks[q.get("look")] ?? 0);
   gl.uniform1f(u("seed"), +(q.get("seed") || 0.5)); gl.uniform1f(u("amount"), +(q.get("amount") || 1));
   gl.viewport(0, 0, W, H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.finish();

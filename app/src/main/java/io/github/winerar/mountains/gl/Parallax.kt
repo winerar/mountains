@@ -235,17 +235,9 @@ float fbm(vec2 x) {
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
 }
-// where the camera's move has carried a ridge off its edge in the frame, 0 to 1; see main
-float gone = 0.;
-// how much of the pixel at p is sky: a ridge's edge pixel is part sky, unless the ridge has moved off it
-float skyShare(vec2 p, float v) {
-  float sk = 0.;
-  for (int k = 0; k < 4; k++) {
-    float ak = float(k) * 1.5708;
-    sk += disp(p + vec2(cos(ak), sin(ak)) * 1.5 * px) == 0. ? .25 : 0.;
-  }
-  return max(v == 0. ? max(sk, .5) : sk, gone);
-}
+// how much of the pixel at q the mountain covers: the depth map's blue is 255 on water, 0 in the sky
+// and the coverage, out of 127, elsewhere
+float cover(vec2 q) { float b = depAt(q).b; return b > .5 ? 1. : min(b * 255. / 127., 1.); }
 float clkAt(vec2 k, float lod) {
   vec2 uv = vec2((k.x - clkBox.x) / clkBox.z, (clkBox.y - k.y) / clkBox.w) * .5 + .5;
   return lod > 0. ? textureLod(clk, uv, lod).a : texture(clk, uv).a;
@@ -347,24 +339,54 @@ void main() {
   vec2 p = q; float v = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
   for (int i = 0; i < 5; i++) { v = moveDisp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
+  // sky the move has opened behind a ridge: no frame pixel lands here. The solve swings between the
+  // ridge and the sky and stops on either: on the sky, away from where that sky is (the clouds and the
+  // clock, drawn from p, tore along the ridge); on the ridge, its edge drawn again over the sky. The sky
+  // stays where it is, and where the frame has the ridge there, comes from the nearest sky round it
+  bool wp = wet(p);
+  if (!wp && disp(p) == 0.) v = 0.;
+  bool hole = v == 0.
+    ? disp(q) > 0. && !wet(q)
+    : !wp && length((p - f * T.xy * min(v, .06) / 10.) / (1. - T.z * min(v, .06) / 10.) - q) > .15 * px;
+  vec2 landed = p;
+  if (v == 0.) p = q;
   vec3 c = colAt(p);
-  // the frame's sky beside a ridge holds the ridge's soft edge. Once the camera's move has carried
-  // the ridge off it, that edge would hang in the sky as a thin outline, and clouds would cover it
-  // only in part: there the sky comes from a little further out, and is all sky
+  float cov = cover(p);
+  if (hole) {
+    bool found = false;
+    for (int r = 1; r <= 4; r++)
+      for (int k = 0; k < 8; k++) {
+        vec2 t = q + vec2(cos(float(k) * .7854), sin(float(k) * .7854)) * 2. * float(r) * px;
+        if (!found && disp(t) == 0.) { c = colAt(t); found = true; }
+      }
+    if (found) { v = 0.; p = q; cov = 0.; }
+    else if (v == 0.) { p = landed; c = colAt(p); cov = cover(p); }
+  }
+  // the frame's sky right at the mountain is the jpeg's ringing round the hard edge matte.py left
+  // there, the mountain's colours bled a pixel or two into it: the sky a little further out is clean,
+  // and the edge's softness is drawn here, from the mountain's coverage
   if (v == 0.) {
-    float vn = 0.; vec2 away = vec2(0);
+    vec2 away = vec2(0);
     for (int k = 0; k < 8; k++) {
       vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854));
-      float dn = disp(p + d * 2. * px);
-      if (dn > 0.) { vn = max(vn, dn); away -= d; }
+      if (disp(p + d * px) > 0.) away -= d;
     }
-    if (vn > 0. && dot(away, away) > 0.) {
-      float vc = min(vn, .06);
-      vec2 moved = (p - f * T.xy * vc / 10.) / (1. - T.z * vc / 10.) - p;
-      vec2 o = p + normalize(away) * 3.5 * px;
-      gone = disp(o) == 0. ? smoothstep(.3 * px, 1. * px, length(moved)) : 0.;
-      c = mix(c, colAt(o), gone);
+    if (dot(away, away) > 0.) {
+      vec2 o = p + normalize(away) * 1.5 * px;
+      if (disp(o) == 0.) c = colAt(o);
     }
+  }
+  // the mountain's edge pixels hold its own colour and how much of the pixel it covers (matte.py): the
+  // rest is the sky that is behind it now, the frame's sky at this screen point, which the moves leave
+  // where it is; where the mountain stands over it in the frame too, the sky round it
+  if (cov > 0. && cov < 1.) {
+    vec3 bs = vec3(0); float nb = 0.;
+    if (disp(q) == 0.) { bs = colAt(q); nb = 1.; }
+    else for (int k = 0; k < 8; k++) {
+      vec2 t = q + vec2(cos(float(k) * .7854), sin(float(k) * .7854)) * 2. * px;
+      if (disp(t) == 0.) { bs += colAt(t); nb += 1.; }
+    }
+    if (nb > 0.) c = mix(bs / nb, c, cov);
   }
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
@@ -451,7 +473,7 @@ void main() {
     vec2 drift = vec2(yaw * f * .008727, 0.);
     float ls = dot(sky, LUM);
     vec3 ink = ls < .5 ? sky * .25 + .75 : sky * .35 + .62;
-    float sk = skyShare(p, v);
+    float sk = 1. - cov;
     if (sk > 0.) {
       float a = clkAt(p + drift, 0.), g = clkAt(p + drift, 4.) * (1. - smoothstep(.1, .4, ls));
       c = mix(c, ink, a * (ls < .5 ? .92 : .85) * sk * clkOn) + ink * g * .25 * sk * clkOn;
@@ -475,7 +497,7 @@ void main() {
       c = mix(c, dull, over * .75 * (lsk > .1 ? 1. : .3));
     }
     // an edge pixel, part sky, is clouded in part
-    float sk = skyShare(p, v);
+    float sk = 1. - cov;
     if (sk > 0.) {
       // the ray, tilted with the camera: right, up and ahead, level
       vec3 d = normalize(vec3(p.x, water ? 2. * horizon * src.y - p.y : p.y, f));

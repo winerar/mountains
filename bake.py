@@ -17,6 +17,8 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)   # -I leaves the script's folder out
+import matte
 TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
@@ -129,7 +131,7 @@ def main():
                                 os.path.join(out, 'depth.png'), os.path.join(out, n + '.dusk.png'), str(cfg['dusk'])], check=True)
                 src = n + '.dusk.png'
             code, text = shoot(ports[0], os.path.join(out, 'real', n + '.png'),
-                               f"img=bake/{name}/{src}&w={size[0]}&h={size[1]}&look=realistic", page='grade.html')
+                               f"img=bake/{name}/{src}&dep=bake/{name}/depth.png&w={size[0]}&h={size[1]}&look=realistic", page='grade.html')
             if code: sys.exit(f'grading {n}: {text}')
             log('graded', n)
     finally:
@@ -138,17 +140,23 @@ def main():
     if a.draft: return
     frames = a.out; os.makedirs(frames, exist_ok=True)
     for n, _ in todo:
-        if n == 'depth':
-            Image.open(os.path.join(out, 'depth.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
-            continue
         if plan(n):
             # numbers, not a picture: no grading, and every channel at full resolution
             Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=92, subsampling=0, optimize=True)
-            continue
-        im = Image.open(os.path.join(out, 'real', n + '.png')).convert('RGB')
+    # the colour frames and the depth go together, all of them, whatever was baked now: the skyline's
+    # edge pixels are taken apart from all the frames at once (matte.py)
+    looks = {}
+    for n, _ in jobs(cfg, size, aa, deck):
+        f = os.path.join(out, 'real', n + '.png')
+        if n == 'depth' or plan(n) or not os.path.exists(f): continue
+        im = Image.open(f).convert('RGB')
         if n.startswith('day'): im = lift(im)
-        im.save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
-    log('into', frames + ':', ', '.join(n for n, _ in todo))
+        looks[n] = np.asarray(im, dtype=np.float32) / 255.
+    depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks)
+    Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
+    for n, c in looks.items():
+        Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
+    log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n, _ in todo if plan(n)))
     # the artifacts that crept into bakes before, looked for before anyone has to find them by eye
     subprocess.run([sys.executable, '-I', os.path.join(HERE, 'qa.py'), a.place, '--frames', frames])
 
