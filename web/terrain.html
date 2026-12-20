@@ -159,8 +159,10 @@ float nearH(vec2 xz) {
 float nearWeight(vec2 xz) {
   if (!hasNear) return 0.;
   vec2 uv = (xz - nearOrigin) / (nearMpp * nearSize);
-  // on a lake it gives way to the 2 m survey: its water is a mesh of flat triangles that breaks through the surface
-  return smoothstep(0., .1, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y))) * (1. - detLake(xz).y);
+  // on a lake it gives way to the 2 m survey: its water is a mesh of flat triangles that breaks through
+  // the surface. Only past the water's edge: over the whole ramp of the 2 m water weight, a few metres
+  // of the bank were the 2 m survey's, with no snow on it and no detail, a grey smear along the shore
+  return smoothstep(0., .1, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y))) * (1. - smoothstep(.5, .85, detLake(xz).y));
 }
 float detWeight(vec2 xz) {
   if (!hasDet) return 0.;
