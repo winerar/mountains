@@ -235,14 +235,16 @@ float fbm(vec2 x) {
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
 }
-// how much of the pixel at p is sky: a ridge's edge pixel is part sky
+// where the camera's move has carried a ridge off its edge in the frame, 0 to 1; see main
+float gone = 0.;
+// how much of the pixel at p is sky: a ridge's edge pixel is part sky, unless the ridge has moved off it
 float skyShare(vec2 p, float v) {
   float sk = 0.;
   for (int k = 0; k < 4; k++) {
     float ak = float(k) * 1.5708;
     sk += disp(p + vec2(cos(ak), sin(ak)) * 1.5 * px) == 0. ? .25 : 0.;
   }
-  return v == 0. ? max(sk, .5) : sk;
+  return max(v == 0. ? max(sk, .5) : sk, gone);
 }
 float clkAt(vec2 k, float lod) {
   vec2 uv = vec2((k.x - clkBox.x) / clkBox.z, (clkBox.y - k.y) / clkBox.w) * .5 + .5;
@@ -346,6 +348,24 @@ void main() {
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
   for (int i = 0; i < 5; i++) { v = moveDisp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
   vec3 c = colAt(p);
+  // the frame's sky beside a ridge holds the ridge's soft edge. Once the camera's move has carried
+  // the ridge off it, that edge would hang in the sky as a thin outline, and clouds would cover it
+  // only in part: there the sky comes from a little further out, and is all sky
+  if (v == 0.) {
+    float vn = 0.; vec2 away = vec2(0);
+    for (int k = 0; k < 8; k++) {
+      vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854));
+      float dn = disp(p + d * 2. * px);
+      if (dn > 0.) { vn = max(vn, dn); away -= d; }
+    }
+    if (vn > 0. && dot(away, away) > 0.) {
+      float vc = min(vn, .06);
+      vec2 moved = (p - f * T.xy * vc / 10.) / (1. - T.z * vc / 10.) - p;
+      vec2 o = p + normalize(away) * 3.5 * px;
+      gone = disp(o) == 0. ? smoothstep(.3 * px, 1. * px, length(moved)) : 0.;
+      c = mix(c, colAt(o), gone);
+    }
+  }
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
