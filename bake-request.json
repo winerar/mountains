@@ -1,13 +1,69 @@
 {
- "id": "zsnow-2",
+ "id": "zsnow-final",
  "frames": [
   {
-   "name": "zermatt-before",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&w=1440&h=2400&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85"
+   "name": "zermatt-depth",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&sunaz=165&sunel=20&depth=1&aa=0"
   },
   {
-   "name": "zermatt-snow",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&w=1440&h=2400&aa=2&sunaz=165&sunel=20&haze=0.6&exp=0.85&snowcover=1&snowv=2"
+   "name": "zermatt-day",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85"
+  },
+  {
+   "name": "zermatt-day-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=165&sunel=20&haze=0.6&exp=0.85&tsnow=1"
+  },
+  {
+   "name": "zermatt-day-clouds",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=2048&h=1024&aa=0&sunaz=165&sunel=20&haze=0.6&exp=0.85&cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5&cloudtex=1&ss=2"
+  },
+  {
+   "name": "zermatt-sunrise",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5"
+  },
+  {
+   "name": "zermatt-sunrise-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&tsnow=1"
+  },
+  {
+   "name": "zermatt-sunrise-clouds",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=2048&h=1024&aa=0&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5&cloudtex=1&ss=2"
+  },
+  {
+   "name": "zermatt-evening",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=228&sunel=-1&haze=0.8&lights=0.8"
+  },
+  {
+   "name": "zermatt-evening-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=228&sunel=-1&haze=0.8&lights=0.8&tsnow=1"
+  },
+  {
+   "name": "zermatt-evening-clouds",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=2048&h=1024&aa=0&sunaz=228&sunel=-1&haze=0.8&lights=0.8&cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5&cloudtex=1&ss=2"
+  },
+  {
+   "name": "zermatt-twilight",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45"
+  },
+  {
+   "name": "zermatt-twilight-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45&tsnow=1"
+  },
+  {
+   "name": "zermatt-twilight-clouds",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=2048&h=1024&aa=0&sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45&cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5&cloudtex=1&ss=2"
+  },
+  {
+   "name": "zermatt-night",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
+  },
+  {
+   "name": "zermatt-night-snowy",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=1440&h=2400&aa=6&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&tsnow=1"
+  },
+  {
+   "name": "zermatt-night-clouds",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&w=2048&h=1024&aa=0&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5&cloudtex=1&ss=2"
   }
  ]
 }

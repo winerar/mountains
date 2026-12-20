@@ -1,6 +1,6 @@
 {
   "zermatt": {
-    "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4",
+    "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1",
     "depth": "sunaz=165&sunel=20",
     "dusk": 0.59,
     "deck": "cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5",
