@@ -55,6 +55,9 @@ data class Look(
 /** How long a move from one stage to the next takes, in ms. */
 const val STAGE_MS = 1400f
 
+/** How long the view takes to come up out of the dark as the screen comes on, in ms. */
+const val WAKE_MS = 350f
+
 /** How far back the camera stands while the screen is off, in metres. */
 private const val OFF_BACK = 25f
 
@@ -104,15 +107,28 @@ class Motion(var look: Look) {
 		first = if (step <= 0f || step >= 1f) 1f else 1f - ease((o / step).coerceIn(0f, 1f))
 	}
 
-	/** Where between the stages the camera is: 0 off, 1 lock, 2 home. */
+	/**
+	 * Where between the stages the camera is: 0 off, 1 lock, 2 home. Waking, the way up from off is
+	 * quick, then the step in goes at its own pace: as one move, a fingerprint's unlock from a dark
+	 * screen took near three seconds to show the view.
+	 */
 	fun stageAt(now: Long): Float {
-		val span = STAGE_MS * abs(to - from)
-		val x = if (span <= 0f) 1f else ((now - start) / span).coerceIn(0f, 1f)
-		return from + (to - from) * ease(x)
+		val e = (now - start).toFloat()
+		val wake = waking()
+		if (e < wake) return from + (awoken() - from) * ease(e / wake)
+		val a = awoken()
+		val span = STAGE_MS * abs(to - a)
+		return a + (to - a) * if (span <= 0f) 1f else ease(((e - wake) / span).coerceIn(0f, 1f))
 	}
 
+	/** Where the quick part of a move up from off ends; for any other move, where it starts. */
+	private fun awoken(): Float = if (to > from && from < 1f) min(to, 1f) else from
+
+	/** The quick part's length, in ms: none for a move that does not start below the lock screen. */
+	private fun waking(): Float = WAKE_MS * (awoken() - from)
+
 	/** True while a stage move is under way: frames must come at the full rate. */
-	fun moving(now: Long): Boolean = now - start < STAGE_MS * abs(to - from)
+	fun moving(now: Long): Boolean = now - start < waking() + STAGE_MS * abs(to - awoken())
 
 	/** True while the camera breathes: slow frames are enough. */
 	fun breathing(now: Long): Boolean = look.breathing && stageAt(now) > 0f

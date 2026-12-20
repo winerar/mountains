@@ -33,6 +33,22 @@ class MotionTest {
 	}
 
 	@Test
+	fun wakingComesUpQuicklyThenStepsIn() {
+		val m = Motion(still)
+		m.go(Stage.Off, 0, jump = true)
+		m.go(Stage.Home, 1000)
+		assertEquals(1f, m.at(1000 + WAKE_MS.toLong()).awake, 1e-5f)
+		assertTrue(m.moving(1000 + WAKE_MS.toLong() + STAGE_MS.toLong() / 2))
+		assertFalse(m.moving(1000 + (WAKE_MS + STAGE_MS).toLong()))
+		assertEquals(2f, m.stageAt(1000 + (WAKE_MS + STAGE_MS).toLong()), 1e-5f)
+		// and the screen coming on to the lock screen alone is the quick part only
+		m.go(Stage.Off, 5000, jump = true)
+		m.go(Stage.Lock, 5000)
+		assertFalse(m.moving(5000 + WAKE_MS.toLong()))
+		assertEquals(1f, m.stageAt(5000 + WAKE_MS.toLong()), 1e-5f)
+	}
+
+	@Test
 	fun screenOffIsDimAndFurtherBack() {
 		val m = Motion(still)
 		m.go(Stage.Off, 0, jump = true)
