@@ -1949,13 +1949,20 @@ async function underSnow(img, snowImg) {
   };
   const [cv, g] = await px(img), [, s] = await px(snowImg);
   const W = g.width, H = g.height, sw = s.width, sh = s.height, gd = g.data, sd = s.data;
-  const top = (i, j) => { const k = (Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4; return (sd[k] * 256 + sd[k + 1]) / 50 + 2000; };
+  // the snow's texel holds its depth over the mean of the four ground texels under it
+  const ground = new Float32Array(W * H);
+  for (let k = 0; k < W * H; k++) ground[k] = gd[k * 4] * 256 + gd[k * 4 + 1] + gd[k * 4 + 2] / 256 - 32768;
+  const at = (x, y) => ground[Math.min(y, H - 1) * W + Math.min(x, W - 1)];
+  const top = (i, j) => {
+    i = Math.min(i, sw - 1); j = Math.min(j, sh - 1); const k = (j * sw + i) * 4;
+    return (at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1)) / 4 + (sd[k] * 256 + sd[k + 1]) / 1000;
+  };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     // this texel's centre on the snow's grid, whose texel is two of these
     const u = Math.max((x + .5) / 2 - .5, 0), v = Math.max((y + .5) / 2 - .5, 0), i = Math.floor(u), j = Math.floor(v), fx = u - i, fy = v - j;
     const t = (top(i, j) * (1 - fx) + top(i + 1, j) * fx) * (1 - fy) + (top(i, j + 1) * (1 - fx) + top(i + 1, j + 1) * fx) * fy;
     const k = (y * W + x) * 4, keep = sd[(Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4 + 2] / 100;
-    const h = Math.max(gd[k] * 256 + gd[k + 1] + gd[k + 2] / 256 - 32768 + keep, t) + 32768;
+    const h = Math.max(ground[y * W + x] + keep, t) + 32768;
     const r = Math.floor(h / 256), gg = Math.floor(h - r * 256);
     gd[k] = r; gd[k + 1] = gg; gd[k + 2] = Math.floor((h - r * 256 - gg) * 256);
   }

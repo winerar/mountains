@@ -7,8 +7,8 @@ In a village (NAME-bld.json from buildings.py) the houses stand in the wind as t
 drift in their lee and a heap where their roofs shed under the eaves; the streets are cleared to a
 packed crust, the snow thrown up in banks along them.
 Usage: python3 -I drift.py DATA NAME TAG [--depth M] [--wind AZIMUTH] [--shade]
-Writes web/snow/NAME-near-TAG.png at twice the survey's spacing: the snow's top (red and green, 16
-bits, metres above 2000 in fiftieths) and the cover it keeps everywhere, even on a crest (blue, cm).
+Writes web/snow/NAME-near-TAG.png at twice the survey's spacing: the snow's depth over the mean of
+the four survey texels under each (red and green, 16 bits, millimetres: any place's height fits) and the cover it keeps everywhere, even on a crest (blue, cm).
 The page takes it with snowcover=1: each survey texel becomes the higher of its ground with the
 thin cover and the top. --shade also writes a hillshade of the ground and the snow beside it."""
 import argparse, json, os
@@ -126,7 +126,7 @@ S = np.where(street > .5, np.minimum(S, G + .08), S)
 top = np.where(open_, S, G)
 
 os.makedirs(os.path.join(HERE, 'web', 'snow'), exist_ok=True)
-v = np.clip(np.round((top - 2000.) * 50.), 0, 65535).astype(np.uint32)
+v = np.clip(np.round((top - G) * 1000.), 0, 65535).astype(np.uint32)
 img = np.stack([v >> 8, v & 255, np.clip(np.round(keep * 100.), 0, 255).astype(np.uint32)], -1).astype(np.uint8)
 out = os.path.join(HERE, 'web', 'snow', f'{a.name}-near-{a.tag}.png')
 Image.fromarray(img, 'RGB').save(out, optimize=True)
