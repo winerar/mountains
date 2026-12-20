@@ -1021,6 +1021,7 @@ float skyView(vec3 p, vec3 n) {
   }
   return open / 8. * (0.5 + 0.5 * n.y);
 }
+vec3 NLIT;       // the wall's normal taken over a few cells: for the light only
 float CAV = 0.;  // > 0 on bumps and crests, < 0 in cracks and hollows
 vec3 normalAt(vec2 xz) {
   float e = max(0.3, LOD * 0.7);
@@ -1034,6 +1035,7 @@ vec3 normalAt(vec2 xz) {
   float a = v[0], b = v[1], c = v[2], d = v[3], m = v[4];
   CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.) * (1. - onRoof);
   vec3 n = normalize(vec3(a - b, 2. * e, c - d));
+  NLIT = n;
   // a wall the 2 m survey holds in a cell or two across: each column of cells its own facet, the
   // light drew it as strips hanging down. There the light is taken over a few cells
   float wall = smoothstep(.55, .3, n.y) * (1. - onRoof);
@@ -1041,7 +1043,7 @@ vec3 normalAt(vec2 xz) {
     float E = 5.;
     vec3 nw = normalize(vec3(h(xz + vec2(-E, 0)) - h(xz + vec2(E, 0)), 2. * E, h(xz + vec2(0, -E)) - h(xz + vec2(0, E))));
     h(xz);   // DETW and NEARW back as here
-    n = normalize(mix(n, nw, wall * .75));
+    NLIT = normalize(mix(n, nw, wall * .75));
   }
   return n;
 }
@@ -1596,6 +1598,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     ao *= 1. - 0.3 * occ / 4. * smoothstep(0.35, 0.65, fb.z);
   }
 
+  // snow and rock keep to the shape as it is; on a wall, where that ran down in strips, the light
+  // takes the normal over a few cells. With the wide one the snow lay down walls in white streaks
+  n = NLIT;
   vec3 nGeo = n;   // the shape's own normal, before the relief drawn only for the light
   // --- small relief for the light only: rock grain, snow crust, grass clumps
   if (mid > 0.) {
