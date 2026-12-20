@@ -82,7 +82,13 @@ for _ in range(5):
 # by the water the shore's stones stay under a cushion half a metre deep at least, which rounds over
 # into the water within its last half metre: with less, the stones came through as a grey smear
 dw = ndimage.distance_transform_edt(land) * cell
-S = np.maximum(S, np.where(land & (dw < 4.) & (slope < 40.), G + .5, -1e9))
+S = np.maximum(S, np.where(land & (dw < 4.), G + .5, -1e9))
+# snow drifts against a bank or a step until it lies at its own angle, 35 degrees, up to 2.5 m deep:
+# a ramp at the foot of each, where the bank alone was too steep to hold snow and showed its rock
+# smeared down it. A real cliff, higher, stays rock above its ramp
+rise = np.tan(np.radians(35.)) * cell * 1.2
+for _ in range(8):
+    S = np.where(land, np.maximum(S, np.minimum(G + 2.5, ndimage.grey_dilation(S, size=3) - rise)), G)
 S = G + (S - G) * np.sqrt(np.clip(dw / .6, 0., 1.))
 top = np.where(land, S, G)
 
