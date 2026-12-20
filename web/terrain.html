@@ -630,12 +630,33 @@ float boulders(vec2 xz) {
     vec2 fr = fract(xz / cs) - .5 - (vec2(hash(c + 3.), hash(c + 4.)) - .5) * .4;
     float r = .12 + .16 * hash(c + 5.);
     float an = hash(c + 7.) * 6.28; fr = mat2(cos(an), -sin(an), sin(an), cos(an)) * fr;
-    float d = length(fr * vec2(1., 1.4));
+    // a block: part box, part round, its outline chipped; steep sides, a broad tilted top for the
+    // snow, sunk in the ground to a different depth each (a dome read as an egg)
+    vec2 a = abs(fr);
+    float d = mix(length(fr * vec2(1., 1.3)), max(a.x, a.y * 1.3), .55) + (noise(xz * 1.7 + c) - .5) * .07;
     float keep = step(k == 0 ? .55 : .72, hash(c + 6.) + .3 * (fbm(xz / 40.) - .5));
-    // a squashed dome: flat enough on top for snow
-    hb = max(hb, keep * sqrt(max(r * r - d * d, 0.)) * cs * .8);
+    float e = clamp((r - d) / (r * .4), 0., 1.);
+    float top = r * cs * (.35 + .4 * hash(c + 8.));
+    float tilt = dot(fr, vec2(hash(c + 9.), hash(c + 10.)) - .5) * cs * .5;
+    hb = max(hb, keep * max(top * e * e * (3. - 2. * e) + tilt * e, 0.));
   }
   return hb;
+}
+// noise on the ground and on walls. Noise of the map's xz is stretched down a wall by its steepness
+// into columns; on walls it is drawn on two upright planes instead, across x and across z with the
+// height up, weighted by which way the wall faces, as a triplanar texture is. h() sets the weights
+float W0 = 1., WX = 0., WZ = 0., WY = 0.;
+float wnoise(vec2 xz, float k) {
+  float v = W0 * noise(xz / k);
+  if (WX > 0.) v += WX * noise(vec2(xz.x, WY) / k);
+  if (WZ > 0.) v += WZ * noise(vec2(xz.y + 517., WY) / k);
+  return v;
+}
+float wfbm(vec2 xz, float k) {
+  float v = W0 * fbm(xz / k);
+  if (WX > 0.) v += WX * fbm(vec2(xz.x, WY) / k);
+  if (WZ > 0.) v += WZ * fbm(vec2(xz.y + 517., WY) / k);
+  return v;
 }
 float h(vec2 xz) {
   vec2 g; float base = hData(xz, g); float hh = base;
@@ -654,6 +675,12 @@ float h(vec2 xz) {
   float snowy = snowLying(base, inversesqrt(1. + s * s), -g / max(s, 1e-4) * min(s * 3., 1.), 0., cb.x, xz) * smoothstep(1.1, 0.6, s);
   // erosion, fading out on flat ground, under snow, and where it would be smaller than a pixel
   float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy) * invent;
+  // on a wall the gullies, drawn on the map, hang down it as long curtains: a wall gets fewer
+  strength *= mix(1., .35, smoothstep(.9, 1.6, s));
+  // a wall's noise lies on it (see wnoise): a wall facing x is drawn on the plane across z
+  float st = smoothstep(.7, 1.3, s);
+  vec2 gn = g / max(s, 1e-4);
+  W0 = 1. - st; WZ = st * gn.x * gn.x; WX = st - WZ; WY = base;
   float amp = 7., wl = 70.;
   for (int o = 0; o < 4; o++) {
     float w = smoothstep(1.5 * LOD, 4. * LOD, wl);
@@ -676,11 +703,12 @@ float h(vec2 xz) {
     if (wL > 0.) {
       float dip = dot(xz, vec2(0.09, 0.05)) + (fbm(xz / 350.) - .5) * 40.;
       float f = fract((hh + dip) / bed);
-      hh += (smoothstep(0.3, 0.7, f) - f) * bed * 0.85 * rkBeds * wL * (0.4 + 0.8 * noise(xz / 80.));
+      // ledges of uneven height, here and there none: even ones stepped the slopes into stairs
+      hh += (smoothstep(0.3, 0.7, f) - f) * bed * 0.45 * rkBeds * wL * smoothstep(.2, .8, wnoise(xz, 60.)) * (0.4 + 0.8 * wnoise(xz + 115., 23.));
     }
     float wl2 = 18.; float w2 = smoothstep(1.5 * LOD, 4. * LOD, wl2);
     if (w2 > 0.) {
-      float r = 1. - abs(noise(xz / wl2) * 2. - 1.); r += 0.5 * (1. - abs(noise(xz / (wl2 * .45) + 3.) * 2. - 1.));
+      float r = 1. - abs(wnoise(xz, wl2) * 2. - 1.); r += 0.5 * (1. - abs(wnoise(xz + 3. * wl2 * .45, wl2 * .45) * 2. - 1.));
       hh += (r * r - .6) * 5. * rk * w2;
     }
   }
@@ -699,7 +727,7 @@ float h(vec2 xz) {
   if (f > 0.) {
     if (LOD >= TREE_LOD || !hasCover) hh += f * (10. + 6. * noise(xz / 9.) + 4. * noise(xz / 37.));
   }
-  hh += (fbm(xz / 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7) * (1. - NEARW);
+  hh += (wfbm(xz, 7.) - .5) * 1.6 * smoothstep(1.5 * LOD, 4. * LOD, 7.) * (1. - snowy * 0.7) * (1. - NEARW);
   // a village: houses where the map is built-up, only near enough to be more than a pixel
   if (inBld(xz)) {
     float lg = 1. - smoothstep(4., 8., LOD);
