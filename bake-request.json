@@ -1,9 +1,9 @@
 {
- "id": "snow-7",
+ "id": "snow-8",
  "frames": [
   {
    "name": "riffelsee-test",
-   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=2&sunaz=100&sunel=38&haze=0.5&exp=0.85&snowcover=1&snowv=7"
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&w=1440&h=2400&aa=2&sunaz=100&sunel=38&haze=0.5&exp=0.85&snowcover=1&snowv=8"
   }
  ]
 }

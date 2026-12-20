@@ -159,10 +159,8 @@ float nearH(vec2 xz) {
 float nearWeight(vec2 xz) {
   if (!hasNear) return 0.;
   vec2 uv = (xz - nearOrigin) / (nearMpp * nearSize);
-  // on a lake it gives way to the 2 m survey: its water is a mesh of tilted triangles that breaks
-  // through the surface. Only at the water's edge, the 2 m water weight's half, where drift.py's snow
-  // ends: over the weight's whole ramp a few metres of bank were the 2 m survey's, bare and smeared
-  return smoothstep(0., .1, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y))) * (1. - smoothstep(.4, .5, detLake(xz).y));
+  // on a lake it gives way to the 2 m survey: its water is a mesh of flat triangles that breaks through the surface
+  return smoothstep(0., .1, min(min(uv.x, uv.y), min(1. - uv.x, 1. - uv.y))) * (1. - detLake(xz).y);
 }
 float detWeight(vec2 xz) {
   if (!hasDet) return 0.;
@@ -1392,6 +1390,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     }
   }
   snow = max(snow, roofS);
+  // the bank under the 2 m survey's water weight, where the half metre survey and drift.py's snow give
+  // way to the 2 m one, bare, its rock the satellite's smear: in winter a bank of snow all the same
+  if (hasNear) snow = max(snow, smoothstep(.02, .15, detLake(pos.xz).y));
   alb = mix(alb, snowC, snow);
   // streets through the village
   if (fb.z > 0.2 && n.y > 0.8) {
