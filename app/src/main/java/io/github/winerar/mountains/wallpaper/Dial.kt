@@ -15,7 +15,7 @@ import java.util.TimeZone
  * The clock's face for the shader: white digits on clear, the time large, a second city's above it
  * small. Its layout matches Place.clockAt: the digits' feet are near its bottom edge.
  */
-class Dial(private val locale: Locale) {
+class Dial(val locale: Locale) {
 	private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 		color = -1
 		typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)

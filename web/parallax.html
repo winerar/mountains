@@ -106,13 +106,13 @@ const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 const texs = [gl.createTexture(), gl.createTexture(), null, gl.createTexture()];
-function tex(unit, img, filter, wrap){
+function tex(unit, img, filter, wrap, mip){
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[unit]);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap || gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  if (wrap) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); }
+  if (wrap || mip) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); }
 }
 // the images are data: URLs; some hosts forbid fetch() of them, so decode the base64 by hand
 const load = s => {
@@ -126,7 +126,7 @@ const load = s => {
 const ask = new URLSearchParams(location.search);
 const cloudAmount = +(ask.get("clouds") || .55), fogAmount = +(ask.get("fog") || .35), fixedTime = ask.has("t") ? +ask.get("t") : null;
 // stage: 0 screen off, 1 lock screen, 2 home screen
-let unlocked = 1, unlockTo = 1, page = 2, pageTo = 2, drag = null, life = true, snow = ask.has("snow"), clouds = ask.has("clouds"), fog = ask.has("fog"), grade = 0;
+let unlocked = 1, unlockTo = 1, page = 0, pageTo = 0, drag = null, life = true, snow = ask.has("snow"), clouds = ask.has("clouds"), fog = ask.has("fog"), grade = 0;
 const GRADES = ["естественный", "кино", "плёнка", "насыщенный", "чёрно-белый", "выцветший"];
 let tw = { from: 1, to: 1, t0: 0 };
 const ease = x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
@@ -143,7 +143,8 @@ async function show(i){
   const s = SCENES[i];
   const [c, dp, cl] = await Promise.all([load(s.color), load(s.depth), load(s.plan)]);
   // the cloud deck's plan wraps round across, as its pattern does
-  tex(0, c, gl.LINEAR); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
+  // mipmapped as in the app: the snowflakes are lit by the frame blurred
+  tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
@@ -158,7 +159,7 @@ function setStage(n){
   $("powerBtn").textContent = n === 0 ? "Включить экран" : "Выключить экран";
   $("lock").hidden = n === 2; $("home").hidden = n !== 2;
   $("lock").classList.toggle("off", n === 0);
-  if (n < 2) pageTo = 2;
+  if (n < 2) pageTo = 0;
 }
 $("lockBtn").onclick = () => setStage(unlockTo === 2 ? 1 : 2);
 $("powerBtn").onclick = () => setStage(unlockTo === 0 ? 1 : 0);
@@ -248,7 +249,9 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
     gl.uniform1i(U("grade"), grade);
     // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall
-    gl.uniform4f(U("clkBox"), pk[0] * srcH, (pk[1] + .042) * srcH, .18 * srcH, .09 * srcH); gl.uniform1f(U("clkOn"), e);
+    gl.uniform4f(U("clkBox"), pk[0] * srcH, (pk[1] + .042) * srcH, .18 * srcH, .09 * srcH); // only on the first home screen, as Motion.first: gone by the second
+    const fp = Math.min(Math.max(page, 0), 1), ez = fp < .5 ? 4 * fp ** 3 : 1 - (2 - 2 * fp) ** 3 / 2;
+    gl.uniform1f(U("clkOn"), e * (1 - ez));
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

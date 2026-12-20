@@ -3,9 +3,6 @@ package io.github.winerar.mountains.settings
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.app.WallpaperManager
@@ -31,7 +28,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import io.github.winerar.mountains.BuildConfig
 import io.github.winerar.mountains.Prefs
@@ -93,34 +89,27 @@ class SettingsActivity : Activity() {
 	private var updateLink: TextView? = null
 	private var updateNote: TextView? = null
 	private var updateText = ""
-	/** The installer's confirmation, to show when this screen is in front again. */
-	private var confirm: Intent? = null
-
 	/**
 	 * The installer's answers. Its confirmation is opened from here, a screen in front: opened by a
 	 * screen of its own, HyperOS held it back as started from the background until the app was
-	 * reopened. Registered for this screen's life, so an answer while it is behind others waits.
+	 * reopened. One that comes while this screen is behind others, or gone, waits in [Updater].
 	 */
-	private val installed = object : BroadcastReceiver() {
-		override fun onReceive(context: Context, intent: Intent) {
-			when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-				PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-					confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-					if (!paused) askConfirm()
-				}
-				PackageInstaller.STATUS_SUCCESS -> { updating = false; note(R.string.update_done) }
-				else -> { updating = false; updater.clean(); note(R.string.update_failed); showUpdate() }
-			}
+	private val installed: (Int) -> Unit = { status ->
+		when (status) {
+			PackageInstaller.STATUS_PENDING_USER_ACTION -> if (!paused) askConfirm()
+			PackageInstaller.STATUS_SUCCESS -> { updating = false; note(R.string.update_done) }
+			else -> { updating = false; updater.clean(); note(R.string.update_failed); showUpdate() }
 		}
 	}
 
 	private fun askConfirm() {
-		val c = confirm ?: return
-		confirm = null
+		val c = Updater.confirm ?: return
+		Updater.confirm = null
 		try {
 			startActivity(c)
 		} catch (_: ActivityNotFoundException) {
 			updating = false
+			Updater.busy = false
 			note(R.string.update_failed)
 		}
 	}
@@ -132,7 +121,9 @@ class SettingsActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		window.decorView.setBackgroundColor(PAGE)
 		updater.clean()
-		ContextCompat.registerReceiver(this, installed, IntentFilter(Updater.INSTALLED), ContextCompat.RECEIVER_NOT_EXPORTED)
+		// a download or an install from a screen before this one, rotated or left, goes on
+		updating = Updater.busy
+		Updater.answer = installed
 		unlisten = prefs.listen(::showScene)
 		painter.act { it.go(Stage.Home, SystemClock.uptimeMillis(), jump = true) }
 		showScene()
@@ -140,6 +131,20 @@ class SettingsActivity : Activity() {
 		render()
 		sync.refresh()
 		look(quiet = true)
+	}
+
+	/**
+	 * Asks for the coarse location. Denied twice, Android shows no dialog any more and the link would
+	 * do nothing: then it opens the app's page in settings, where the user can allow it.
+	 */
+	private fun askLocation() {
+		val p = Manifest.permission.ACCESS_COARSE_LOCATION
+		if (prefs.askedLocation && !shouldShowRequestPermissionRationale(p))
+			startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+		else {
+			prefs.askedLocation = true
+			requestPermissions(arrayOf(p), 1)
+		}
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -168,7 +173,7 @@ class SettingsActivity : Activity() {
 	}
 
 	override fun onDestroy() {
-		unregisterReceiver(installed)
+		if (Updater.answer === installed) Updater.answer = null
 		unlisten()
 		sync.release()
 		painter.release()
@@ -283,15 +288,13 @@ class SettingsActivity : Activity() {
 
 		root.addView(toggle(R.string.sync_title, prefs.sync) { on ->
 			prefs.sync = on
-			if (on && !Sync.allowed(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+			if (on && !Sync.allowed(this)) askLocation()
 			else sync.refresh(force = true)
 		})
 		if (prefs.sync) {
 			val here = Sync.allowed(this)
 			root.addView(text(getString(if (here) R.string.sync_here else R.string.sync_zermatt), 13f, MUTE))
-			if (!here) root.addView(link(R.string.sync_ask) {
-				requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 1)
-			})
+			if (!here) root.addView(link(R.string.sync_ask) { askLocation() })
 		} else {
 			// by hand: the weather from the switches; snow brings its own clouds
 			root.addView(toggle(R.string.clouds_title, prefs.clouds) { prefs.clouds = it })
@@ -424,6 +427,7 @@ class SettingsActivity : Activity() {
 			return
 		}
 		updating = true
+		Updater.busy = true
 		note(R.string.update_progress, 0)
 		thread {
 			try {
@@ -431,6 +435,7 @@ class SettingsActivity : Activity() {
 				runOnUiThread { note(R.string.update_checked) }
 				updater.install(f)
 			} catch (e: Updater.Failed) {
+				Updater.busy = false
 				runOnUiThread {
 					updating = false
 					note(when (e.why) {

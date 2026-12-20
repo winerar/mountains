@@ -12,6 +12,8 @@
 
 	<application
 		android:icon="@mipmap/ic_launcher"
+		android:allowBackup="false"
+		android:dataExtractionRules="@xml/backup"
 		android:label="@string/app_name"
 		android:localeConfig="@xml/locales_config"
 		android:supportsRtl="false"
@@ -27,6 +29,11 @@
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity>
+
+		<!-- The installer's answers to an update, kept until a settings screen shows them. -->
+		<receiver
+			android:name=".update.Installed"
+			android:exported="false" />
 
 		<!-- The mountains: a live wallpaper that draws only while seen and moving. -->
 		<service

@@ -17,7 +17,8 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * look (0) to full colour (1); [bloom] is the glow's strength; [life] is how much the water,
  * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
  * the weather; [grade] the colour look, 0 natural; [home] how far the unlock has come, 0 on the
- * lock screen to 1 at home, eased; [zoom] how much the frame is magnified about the summit.
+ * lock screen to 1 at home, eased; [zoom] how much the frame is magnified about the summit;
+ * [first] 1 on the first home screen, fading to 0 on the way to the second.
  */
 data class Shot(
 	val tx: Float,
@@ -32,6 +33,7 @@ data class Shot(
 	val grade: Int = 0,
 	val home: Float = 0f,
 	val zoom: Float = 1f,
+	val first: Float = 1f,
 )
 
 /** The settings that shape the motion. */
@@ -78,6 +80,9 @@ class Motion(var look: Look) {
 	/** -1 at the first home screen, 1 at the last. */
 	private var page = 0f
 
+	/** 1 on the first home screen, 0 from the second on. */
+	private var first = 1f
+
 	/** The stage being moved to. */
 	val target: Stage get() = Stage.entries.first { it.value == to }
 
@@ -88,9 +93,15 @@ class Motion(var look: Look) {
 		start = now
 	}
 
-	/** The launcher's scroll across the home screens, 0 at the first and 1 at the last. */
-	fun scroll(offset: Float) {
-		page = if (look.pages) (offset.coerceIn(0f, 1f) * 2f - 1f) else 0f
+	/**
+	 * The launcher's scroll across the home screens, 0 at the first and 1 at the last, [step] apart.
+	 * A launcher that does not say how far apart (0), or has one screen, may hold any offset, often the
+	 * middle: there every screen is the first.
+	 */
+	fun scroll(offset: Float, step: Float = 0f) {
+		val o = offset.coerceIn(0f, 1f)
+		page = if (look.pages) o * 2f - 1f else 0f
+		first = if (step <= 0f || step >= 1f) 1f else 1f - ease((o / step).coerceIn(0f, 1f))
 	}
 
 	/** Where between the stages the camera is: 0 off, 1 lock, 2 home. */
@@ -113,17 +124,18 @@ class Motion(var look: Look) {
 		val s = stageAt(now)
 		val awake = min(1f, s)
 		val home = max(0f, s - 1f)
-		val t = now / 1000f
+		// in doubles: after weeks without a restart a float of seconds steps the breathing visibly
+		val t = now / 1000.0
 		val br = if (look.breathing) awake else 0f
 		// the lock screen's camera, aside and turned back so the summit stays where it is: a move of
 		// T moves a point of disparity v by f T v / 10 pixels, a turn by f · degrees · π / 180
 		val aside = look.lockSide * (1f - home)
 		val back = aside * look.peak / 10f / 0.017453292f
 		return Shot(
-			tx = page * look.side * home + aside + sin(t * 0.7f) * 0.8f * br,
-			ty = -DIP * home + sin(t * 0.5f) * 0.4f * br,
-			tz = look.step * home - OFF_BACK * (1f - awake) + sin(t * 0.37f) * 1.5f * br,
-			yaw = page * YAW * home + back + sin(t * 0.29f) * 0.08f * br,
+			tx = page * look.side * home + aside + sin(t * 0.7).toFloat() * 0.8f * br,
+			ty = -DIP * home + sin(t * 0.5).toFloat() * 0.4f * br,
+			tz = look.step * home - OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br,
+			yaw = page * YAW * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
 			awake = awake,
 			bloom = BLOOM * awake,
 			life = if (look.life) awake else 0f,
@@ -132,6 +144,7 @@ class Motion(var look: Look) {
 			grade = look.grade,
 			home = home,
 			zoom = look.lockZoom.pow(1f - home),
+			first = first,
 		)
 	}
 }

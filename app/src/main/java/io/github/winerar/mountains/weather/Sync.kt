@@ -20,22 +20,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 class Sync(context: Context, private val prefs: Prefs) {
 	private val app = context.applicationContext
 	private val worker = Executors.newSingleThreadExecutor { Thread(it, "mountains-weather").apply { isDaemon = true } }
-	private val busy = AtomicBoolean(false)
 
 	/** The worker, until released; after that, work is dropped. */
 	private val safe = Executor { r -> if (!worker.isShutdown) runCatching { worker.execute(r) } }
 
-	/** Brings the place and the weather up to date if they are stale; [force] fetches anyway. */
+	/**
+	 * Brings the place and the weather up to date if they are stale; [force] fetches anyway. The
+	 * place is looked for only with the weather: it is there for nothing else. After a failed fetch
+	 * (no network, the service down) unlocks do not ask again until a while has passed.
+	 */
 	fun refresh(force: Boolean = false) {
-		if (!prefs.sync || worker.isShutdown || !busy.compareAndSet(false, true)) return
+		if (!prefs.sync || worker.isShutdown) return
+		val now = System.currentTimeMillis()
+		if (!force && (now - prefs.weatherAt <= Weather.FRESH_MS || now - failedAt < RETRY_MS)) return
+		if (!busy.compareAndSet(false, true)) return
 		safe.execute {
 			try {
 				locate()
-				val now = System.currentTimeMillis()
-				if (force || now - prefs.weatherAt > Weather.FRESH_MS) {
-					val (lat, lon) = prefs.here()
-					Weather.fetch(lat, lon)?.let { prefs.weather(it, now) }
-				}
+				val (lat, lon) = prefs.here()
+				val sky = Weather.fetch(lat, lon)
+				if (sky != null) prefs.weather(sky, System.currentTimeMillis()) else failedAt = System.currentTimeMillis()
 			} finally {
 				busy.set(false)
 			}
@@ -55,9 +59,9 @@ class Sync(context: Context, private val prefs: Prefs) {
 			return
 		}
 		val lm = app.getSystemService(LocationManager::class.java) ?: return
-		val best = runCatching {
-			lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
-		}.getOrNull()
+		// each on its own: one that throws (gps with coarse permission, on some systems) hides no other
+		val best = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+			.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
 		if (best != null && System.currentTimeMillis() - best.time < LOCATION_FRESH_MS) {
 			keep(best)
 			return
@@ -83,6 +87,13 @@ class Sync(context: Context, private val prefs: Prefs) {
 
 	companion object {
 		private const val LOCATION_FRESH_MS = 6 * 60 * 60 * 1000L
+		private const val RETRY_MS = 10 * 60 * 1000L
+
+		/** One fetch at a time for the whole app: the home, lock and preview wallpapers each have a Sync. */
+		private val busy = AtomicBoolean(false)
+
+		/** When a fetch last failed. */
+		@Volatile private var failedAt = 0L
 
 		fun allowed(context: Context) =
 			context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED

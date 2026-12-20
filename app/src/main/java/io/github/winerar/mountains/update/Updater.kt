@@ -74,7 +74,7 @@ class Updater(private val context: Context) {
 							if (got > r.size) throw Failed(Fail.Checksum)
 							sha.update(buf, 0, n)
 							out.write(buf, 0, n)
-							val p = (got * 100 / r.size).toInt()
+							val p = (got * 100 / r.size.coerceAtLeast(1L)).toInt()
 							if (p != shown) { shown = p; progress(p) }
 						}
 					}
@@ -116,34 +116,45 @@ class Updater(private val context: Context) {
 	fun allowed(): Boolean = context.packageManager.canRequestPackageInstalls()
 
 	/**
-	 * Hands the checked APK to Android's installer. Its answers, the confirmation it needs and
-	 * then how it went, come to the settings screen as an [INSTALLED] broadcast.
+	 * Hands the checked APK to Android's installer, off the main thread. Its answers, the
+	 * confirmation it needs and then how it went, come to [Installed].
 	 */
 	fun install(f: File) {
+		val installer = context.packageManager.packageInstaller
+		var id = -1
 		try {
-			val installer = context.packageManager.packageInstaller
 			val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
 				setAppPackageName(context.packageName)
 				setSize(f.length())
 			}
-			val id = installer.createSession(params)
+			id = installer.createSession(params)
 			installer.openSession(id).use { s ->
 				s.openWrite("base.apk", 0, f.length()).use { out ->
 					f.inputStream().use { it.copyTo(out) }
 					s.fsync(out)
 				}
 				// to this app alone; mutable: the installer writes its answer into it
-				val back = Intent(INSTALLED).setPackage(context.packageName)
+				val back = Intent(context, Installed::class.java)
 				val pending = PendingIntent.getBroadcast(context, id, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
 				s.commit(pending.intentSender)
 			}
 		} catch (_: Exception) {
+			// a session left open keeps its copy of the APK until the system clears it, days later
+			if (id >= 0) runCatching { installer.abandonSession(id) }
 			throw Failed(Fail.Install)
 		}
 	}
 
-	/** An update left behind by an earlier run: once installed, or abandoned, it is of no use. */
-	fun clean() { file.delete() }
+	/**
+	 * An update left behind by an earlier run, the file and any session the installer still holds:
+	 * once installed, or abandoned, they are of no use. Not while one is under way.
+	 */
+	fun clean() {
+		if (busy) return
+		file.delete()
+		val installer = context.packageManager.packageInstaller
+		installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+	}
 
 	private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
 		connectTimeout = 15_000
@@ -152,7 +163,13 @@ class Updater(private val context: Context) {
 	}
 
 	companion object {
-		/** The installer's answer to the settings screen, with its status. */
-		const val INSTALLED = "io.github.winerar.mountains.INSTALLED"
+		/** True from the download until the installer's last answer: kept for the process, not a screen. */
+		@Volatile var busy = false
+
+		/** The installer's confirmation, until a settings screen in front opens it. */
+		@Volatile var confirm: Intent? = null
+
+		/** The settings screen alive now, told each answer of the installer (on the main thread). */
+		var answer: ((Int) -> Unit)? = null
 	}
 }

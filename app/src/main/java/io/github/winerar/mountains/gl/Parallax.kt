@@ -124,7 +124,7 @@ class Parallax {
 		// the clock stands in the sky over the summit, its digits' feet behind it
 		val (cx, cy) = place.clockAt
 		GLES30.glUniform4f(u.getValue("clkBox"), cx * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
-		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home)
+		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home * shot.first)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
 		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
@@ -240,7 +240,7 @@ float fbm(vec2 x) {
 float cover(vec2 q) { float b = depAt(q).b; return b > .5 ? 1. : min(b * 255. / 127., 1.); }
 float clkAt(vec2 k, float lod) {
   vec2 uv = vec2((k.x - clkBox.x) / clkBox.z, (clkBox.y - k.y) / clkBox.w) * .5 + .5;
-  return lod > 0. ? textureLod(clk, uv, lod).a : texture(clk, uv).a;
+  return textureLod(clk, uv, lod).a;
 }
 // the colour looks: 1 cinema, 2 film, 3 vivid, 4 black and white through a red filter, 5 faded
 vec3 graded(vec3 c) {
@@ -388,6 +388,9 @@ void main() {
     }
     if (nb > 0.) c = mix(bs / nb, c, cov);
   }
+  // where the sky behind this pixel is: an edge pixel's mountain point has moved with the mountain,
+  // the sky behind it has not
+  vec2 ps = v == 0. ? p : q;
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
@@ -466,28 +469,11 @@ void main() {
       }
     }
   }
-  // the clock on the home screen, in the sky behind the mountains: the summit stands in front of
-  // its digits and the lake mirrors them; it turns with the pages half as far as the sky, so the
-  // summit slides across it. Its ink is the sky's own colour, lightened; at night it glows a little
-  if (clkOn > 0.) {
-    vec2 drift = vec2(yaw * f * .008727, 0.);
-    float ls = dot(sky, LUM);
-    vec3 ink = ls < .5 ? sky * .25 + .75 : sky * .35 + .62;
-    float sk = 1. - cov;
-    if (sk > 0.) {
-      float a = clkAt(p + drift, 0.), g = clkAt(p + drift, 4.) * (1. - smoothstep(.1, .4, ls));
-      c = mix(c, ink, a * (ls < .5 ? .92 : .85) * sk * clkOn) + ink * g * .25 * sk * clkOn;
-    }
-    if (water) {
-      vec2 m = vec2(mir.x, 2. * horizon * src.y - mir.y);
-      if (disp(m) == 0.) c = mix(c, ink * .8, clkAt(m + drift, 0.) * .55 * clkOn);
-    }
-  }
   // the weather. The deck of clouds: where this pixel's ray meets its base, its plan, baked from the
   // same camera, holds the deck as the frame would show it there, and how much
   // it hides behind it. The wind drifts it across, whole turns of its pattern an hour, so the hour's
   // turn of the clock is seamless. The lake mirrors it
-  float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM);
+  float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM), veil = 0.;
   if (cl > 0.) {
     float over = smoothstep(.5, 1., cl);
     // overcast: no sun on the ground, the colours and the shadows go flat; lit windows stay warm
@@ -496,11 +482,11 @@ void main() {
       vec3 dull = mix(vec3(l), c, .45) * .8 + lsk * .14;
       c = mix(c, dull, over * .75 * (lsk > .1 ? 1. : .3));
     }
-    // an edge pixel, part sky, is clouded in part
-    float sk = 1. - cov;
+    // an edge pixel, part sky, is clouded in part; the lake, where it mirrors the sky
+    float sk = water ? (disp(p) == 0. ? 1. : 0.) : 1. - cov;
     if (sk > 0.) {
       // the ray, tilted with the camera: right, up and ahead, level
-      vec3 d = normalize(vec3(p.x, water ? 2. * horizon * src.y - p.y : p.y, f));
+      vec3 d = normalize(vec3(ps.x, water ? 2. * horizon * src.y - ps.y : ps.y, f));
       float cp = cos(deck.x), sp = sin(deck.x);
       vec3 w = vec3(d.x, d.y * cp + d.z * sp, d.z * cp - d.y * sp);
       // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
@@ -522,9 +508,15 @@ void main() {
       float kc = min(cl / .5, 1.), a2 = clamp((al - 1. + kc) / kc, 0., 1.);
       // the overcast sheet: grey of the sky's own brightness, its undulating base darker
       vec3 c0 = colAt(p);
-      cc = mix(cc, vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.1 - .4 * al), over * .8);
-      a2 = max(a2, over * (.8 + .2 * al));
+      // its undulations from the plan blurred: the deck's sharp clouds would print their outlines on it
+      float ab = mix(textureLod(cld, vec2(uv.x, vy + .5), lod + 3.).r, textureLod(cldn, vec2(uv.x, vy + .5), lod + 3.).r, fade);
+      // The deck's clouds show on it as much as they are there: a cloud's thin rim, whose colour is the
+      // jpeg's noise divided up, would be a bright outline round it
+      vec3 sheet = vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.1 - .4 * ab);
+      cc = mix(cc, sheet, over * (1. - a2 * .2));
+      a2 = max(a2, over * (.85 + .15 * ab));
       c = mix(c, cc, a2 * sk * (water ? .85 : .95));
+      veil = a2 * sk;
     }
   }
   if (fg > 0.) {
@@ -533,6 +525,29 @@ void main() {
     float range = 600. * pow(40., 1. - fg);
     float k = v > 0. ? (1. - exp(-10. / v / range)) * min(fg * 3., 1.) : smoothstep(0., .7, fg) * .95;
     c = mix(c, fc, k);
+    veil = max(veil, k * (1. - cov));
+  }
+  // the clock on the home screen, in the sky behind the mountains: the summit stands in front of
+  // its digits and the lake mirrors them; it turns with the pages half as far as the sky, so the
+  // summit slides across it. Its ink is the sky's own colour, lightened; at night it glows a little.
+  // A cloud or fog in front only dims it: the ink goes white and a soft shade behind the digits keeps
+  // them off the cloud's own white. Drawn over the fog: a clock lost in it would be no clock
+  if (clkOn > 0.) {
+    vec2 drift = vec2(yaw * f * .008727, 0.);
+    float ls = dot(sky, LUM);
+    vec3 ink = ls < .5 ? sky * .25 + .75 : sky * .35 + .62;
+    float sk = 1. - cov;
+    if (sk > 0.) {
+      float a = clkAt(ps + drift, 0.), b = clkAt(ps + drift, 4.), g = b * (1. - smoothstep(.1, .4, ls));
+      // the blurred digits are faint (thin strokes): their shade is brought up to a soft band
+      c *= 1. - smoothstep(0., .25, b) * .4 * veil * sk * clkOn;
+      vec3 lit = mix(ink, vec3(1.), veil);
+      c = mix(c, lit, a * (ls < .5 ? .92 : .85) * sk * clkOn) + lit * g * .25 * sk * clkOn;
+    }
+    if (water) {
+      vec2 m = vec2(mir.x, 2. * horizon * src.y - mir.y);
+      if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
+    }
   }
   // falling snow, in four sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the
   // near ones fall faster across the screen, smear a little along their path in a frame's time and

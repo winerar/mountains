@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
@@ -34,6 +36,25 @@ class MountainWallpaper : WallpaperService() {
 		private val power = getSystemService(PowerManager::class.java)
 		private val sync = Sync(this@MountainWallpaper, prefs)
 		private var unlisten: () -> Unit = {}
+		private val main = Handler(Looper.getMainLooper())
+
+		/** The settings changed: once for a burst, as the weather writes six at a time. */
+		private val changed = Runnable {
+			val look = prefs.look()
+			painter.act { it.look = look }
+			scene()
+			clock()
+			notifyColorsChanged()
+			sync.refresh()
+		}
+
+		/** The hour turns sunrise into day while the screen stays on: looked at each minute while seen. */
+		private val hour = object : Runnable {
+			override fun run() {
+				scene()
+				main.postDelayed(this, 60_000L - System.currentTimeMillis() % 60_000L + 100L)
+			}
+		}
 
 		/** The screen going on and off, and the phone unlocking. */
 		private val screen = object : BroadcastReceiver() {
@@ -44,6 +65,8 @@ class MountainWallpaper : WallpaperService() {
 					Intent.ACTION_SCREEN_OFF -> painter.act { it.go(Stage.Off, now, jump = true) }
 					Intent.ACTION_SCREEN_ON -> painter.act { it.go(if (keyguard.isKeyguardLocked) Stage.Lock else Stage.Home, now) }
 					Intent.ACTION_USER_PRESENT -> painter.act { it.go(Stage.Home, now) }
+					// the clock set by hand or a new time zone: the face and the light now, not at the next minute
+					Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> { scene(); clock() }
 				}
 			}
 		}
@@ -54,15 +77,13 @@ class MountainWallpaper : WallpaperService() {
 				addAction(Intent.ACTION_SCREEN_OFF)
 				addAction(Intent.ACTION_SCREEN_ON)
 				addAction(Intent.ACTION_USER_PRESENT)
+				addAction(Intent.ACTION_TIME_CHANGED)
+				addAction(Intent.ACTION_TIMEZONE_CHANGED)
 			}
 			ContextCompat.registerReceiver(this@MountainWallpaper, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 			unlisten = prefs.listen {
-				val look = prefs.look()
-				painter.act { it.look = look }
-				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
-				clock()
-				notifyColorsChanged()
-				sync.refresh()
+				main.removeCallbacks(changed)
+				main.post(changed)
 			}
 			// where the phone is now: the picker's preview and a fresh start are on the home screen
 			val stage = when {
@@ -72,15 +93,19 @@ class MountainWallpaper : WallpaperService() {
 			}
 			val now = SystemClock.uptimeMillis()
 			painter.act { it.go(stage, now, jump = true) }
-			painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+			scene()
 			clock()
 		}
+
+		private fun scene() = painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
 
 		/** The clock as set, in the phone's language and its 12 or 24 hours, which may change while hidden. */
 		private fun clock() = painter.clock(prefs.clock, DateFormat.is24HourFormat(this@MountainWallpaper), prefs.second, resources.configuration.locales[0])
 
 		override fun onDestroy() {
 			unlisten()
+			main.removeCallbacks(changed)
+			main.removeCallbacks(hour)
 			sync.release()
 			unregisterReceiver(screen)
 			painter.release()
@@ -107,18 +132,20 @@ class MountainWallpaper : WallpaperService() {
 				// the hour and the weather may have turned while hidden; and an unlock may have come unheard
 				sync.refresh()
 				painter.act { it.look = prefs.look() }
-				painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
 				clock()
 				if (!isPreview && !keyguard.isKeyguardLocked) {
 					val now = SystemClock.uptimeMillis()
 					painter.act { if (it.target != Stage.Home) it.go(Stage.Home, now) }
 				}
 			}
+			// the first run of the hour's look puts the scene up at once
+			main.removeCallbacks(hour)
+			if (visible) hour.run()
 			painter.show(visible)
 		}
 
 		override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) =
-			painter.act { it.scroll(xOffset) }
+			painter.act { it.scroll(xOffset, xStep) }
 
 		/** The frame's own colours, so the system's theme and text fit the wallpaper. */
 		override fun onComputeColors(): WallpaperColors? = runCatching {

@@ -78,6 +78,11 @@ class Prefs(context: Context) {
 		get() = sp.getBoolean(SYNC, false)
 		set(v) = sp.edit { putBoolean(SYNC, v) }
 
+	/** Whether the location was asked for once: Android tells no other way that it will not ask again. */
+	var askedLocation: Boolean
+		get() = sp.getBoolean(ASKED, false)
+		set(v) = sp.edit { putBoolean(ASKED, v) }
+
 	/** Where the phone was last seen, to a tenth of a degree; null if never. */
 	var where: Pair<Double, Double>?
 		get() = if (sp.contains(LAT)) tenth(sp.getFloat(LAT, 0f)) to tenth(sp.getFloat(LON, 0f)) else null
@@ -141,6 +146,7 @@ class Prefs(context: Context) {
 		private const val GRADE = "grade"
 		private const val SYNC = "sync"
 		private const val CLOCK = "clock"
+		private const val ASKED = "asked_location"
 		private const val SECOND = "second"
 		private const val LAT = "lat"
 		private const val LON = "lon"
@@ -151,10 +157,11 @@ class Prefs(context: Context) {
 		private const val W_WIND = "w_wind"
 		private const val W_TREES = "w_trees"
 
-		/** A weather reading older than this is not shown, in ms. */
 		/** Zermatt, the wallpaper's window: its weather when the phone's place is not known. */
 		private const val ZERMATT_LAT = 46.0207
 		private const val ZERMATT_LON = 7.7491
+
+		/** A weather reading older than this is not shown, in ms. */
 		private const val STALE_MS = 3 * 60 * 60 * 1000L
 	}
 }

@@ -75,6 +75,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # without the key the build is signed with the runner's own: no phone would take it as an update
+          test -n "${KEYSTORE_FILE:-}" || { echo "no signing key: not releasing"; exit 1; }
           apk="mountains-${VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           # the phone reads this note from github.com, which does not limit it as the API does

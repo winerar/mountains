@@ -72,13 +72,12 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	fun attach(surface: Surface) = onGl {
 		if (!egl.start() || !egl.attach(surface)) return@onGl
 		if (!started) {
-			parallax.start()
-			started = true
+			// a shader the driver will not build leaves a still wallpaper, not a crash loop
+			started = runCatching { parallax.start() }.isSuccess
+			if (!started) { egl.detach(); return@onGl }
 		}
 		val p = place
 		if (p != null && drawn != key(p, time ?: Time.Day, trees)) load(p, time ?: Time.Day, trees, fade = false)
-		// a new context has an empty clock texture
-		face = null
 		minute()
 		// the loop stopped with the last surface
 		frame()
@@ -133,8 +132,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		clockOn = on
 		this.h24 = h24
 		this.second = second
-		dial = Dial(locale)
-		face = null
+		// the face is redrawn only if its text turns: the hours, the city's name in the new language
+		if (dial?.locale != locale) dial = Dial(locale)
 		minute()
 	}
 
@@ -175,8 +174,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	}
 
 	private fun load(place: Place, time: Time, tenths: Int, fade: Boolean) {
-		drawn = key(place, time, tenths)
 		var color = decode(place.colorAsset(time), mutable = tenths in 1..9) ?: return
+		drawn = key(place, time, tenths)
 		val snowy = if (tenths > 0) decode(place.snowyAsset(time)) else null
 		when {
 			snowy == null -> {}
@@ -246,7 +245,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	}
 
 	private fun drawNow() {
-		if (!egl.ready || width == 0 || place == null) return
+		if (!started || !egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
 		// the clock the water and snow run on turns over each hour, out of sight among the waves
@@ -255,7 +254,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	}
 
 	private fun frame() {
-		if (!shown || asked) return
+		// no surface: nothing to draw to until the next one comes, which starts the loop again
+		if (!shown || asked || !egl.ready) return
 		asked = true
 		Choreographer.getInstance().postFrameCallback(this)
 	}
@@ -267,7 +267,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	override fun doFrame(frameTimeNanos: Long) {
 		asked = false
-		if (!shown) return
+		if (!shown || !egl.ready) return
 		val now = SystemClock.uptimeMillis()
 		val fast = motion.moving(now) || fadeStart >= 0
 		val alive = motion.alive(now)

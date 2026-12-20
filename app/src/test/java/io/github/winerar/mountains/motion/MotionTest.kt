@@ -66,6 +66,25 @@ class MotionTest {
 	}
 
 	@Test
+	fun theFirstScreenAloneIsFirst() {
+		val m = Motion(still)
+		m.go(Stage.Home, 0, jump = true)
+		assertEquals(1f, m.at(0).first, 1e-6f)
+		m.scroll(0.125f, 0.25f)
+		assertEquals(0.5f, m.at(0).first, 1e-6f)
+		m.scroll(0.25f, 0.25f)
+		assertEquals(0f, m.at(0).first, 1e-6f)
+		m.look = still.copy(pages = false)
+		m.scroll(0.5f, 0.25f)
+		assertEquals(0f, m.at(0).first, 1e-6f)
+		// no step, or one screen: the launcher's offset says nothing
+		m.scroll(0.5f, 0f)
+		assertEquals(1f, m.at(0).first, 1e-6f)
+		m.scroll(0.5f, 1f)
+		assertEquals(1f, m.at(0).first, 1e-6f)
+	}
+
+	@Test
 	fun lifeRunsWhileAwakeAndStopsWithTheScreen() {
 		val m = Motion(still.copy(life = true))
 		m.go(Stage.Lock, 0, jump = true)

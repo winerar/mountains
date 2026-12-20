@@ -45,7 +45,11 @@ class Egl {
 		detach()
 		surface = EGL14.eglCreateWindowSurface(display, config, window, intArrayOf(EGL14.EGL_NONE), 0)
 		if (surface == EGL14.EGL_NO_SURFACE) return false
-		return EGL14.eglMakeCurrent(display, surface, surface, context)
+		if (EGL14.eglMakeCurrent(display, surface, surface, context)) return true
+		// not current, not ready: frames would draw to nothing
+		EGL14.eglDestroySurface(display, surface)
+		surface = EGL14.EGL_NO_SURFACE
+		return false
 	}
 
 	/** Stops drawing to the window, which the system is about to take away. */
