@@ -1,0 +1,29 @@
+{
+ "id": "roof-1",
+ "frames": [
+  {
+   "name": "zermatt--roof-day-x1",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=700&h=550&at=300,1700,1440,2400&aa=6"
+  },
+  {
+   "name": "zermatt--roof-day-x2",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=800&h=600&at=900,3700,2880,4800&aa=4"
+  },
+  {
+   "name": "zermatt--roof-evening-x1",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=228&sunel=-1&haze=0.8&lights=0.8&w=700&h=550&at=300,1700,1440,2400&aa=6"
+  },
+  {
+   "name": "zermatt--roof-evening-x2",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=228&sunel=-1&haze=0.8&lights=0.8&w=800&h=600&at=900,3700,2880,4800&aa=4"
+  },
+  {
+   "name": "zermatt--roof-sunrise-x1",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&w=700&h=550&at=300,1700,1440,2400&aa=6"
+  },
+  {
+   "name": "zermatt--roof-night-x1",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=8&sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&w=700&h=550&at=300,1700,1440,2400&aa=6"
+  }
+ ]
+}
