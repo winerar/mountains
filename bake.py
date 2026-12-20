@@ -55,7 +55,12 @@ def black(path):
 
 def renderer():
     # a frame drawn by another version of the renderer is stale even if its query is the same
-    with open(os.path.join(HERE, WEB, 'terrain.html'), 'rb') as f: return hashlib.sha256(f.read()).hexdigest()[:16]
+    # and so is one drawn over another winter's snow (drift.py)
+    h = hashlib.sha256()
+    snow = os.path.join(HERE, WEB, 'snow')
+    for p in [os.path.join(HERE, WEB, 'terrain.html')] + sorted(os.path.join(snow, f) for f in (os.listdir(snow) if os.path.isdir(snow) else [])):
+        with open(p, 'rb') as f: h.update(f.read())
+    return h.hexdigest()[:16]
 
 def render(port, out, query):
     """Renders unless the same query by the same renderer is already there; a lost context gets one more try. True when done."""
