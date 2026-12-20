@@ -1,0 +1,13 @@
+{
+ "id": "ararat-2",
+ "frames": [
+  {
+   "name": "ararat-day",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=150&sunel=25&haze=1.0&exp=0.85"
+  },
+  {
+   "name": "ararat-evening",
+   "query": "dem=ararat&fov=20&view=39.7399,44.7971,2&look=39.676,44.349,0&lookalt=1280&snow=1500&flora=1&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=238&sunel=1&haze=1.4&lights=0.5"
+  }
+ ]
+}
