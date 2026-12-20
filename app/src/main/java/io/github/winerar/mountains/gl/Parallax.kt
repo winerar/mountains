@@ -526,8 +526,10 @@ void main() {
       float ab = mix(textureLod(cld, vec2(uv.x, vy + .5), lod + 3.).r, textureLod(cldn, vec2(uv.x, vy + .5), lod + 3.).r, fade);
       // The deck's clouds show on it as much as they are there: a cloud's thin rim, whose colour is the
       // jpeg's noise divided up, would be a bright outline round it
-      vec3 sheet = vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.1 - .4 * ab);
-      cc = mix(cc, sheet, over * (1. - a2 * .2));
+      // An overcast's base is near even, the more so as it snows: the plan's blotches, blurred, laid a
+      // pattern of soft grey patches over the whole sky
+      vec3 sheet = vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.03 - .12 * (1. - snow) * ab);
+      cc = mix(cc, sheet, over * (1. - a2 * .2 * (1. - over)));
       a2 = max(a2, over * (.85 + .15 * ab));
       c = mix(c, cc, a2 * sk * (water ? .85 : .95));
       veil = a2 * sk;
@@ -553,8 +555,11 @@ void main() {
     float sk = 1. - cov;
     if (sk > 0.) {
       float a = clkAt(ps + drift, 0.), b = clkAt(ps + drift, 4.), g = b * (1. - smoothstep(.1, .4, ls));
-      // the blurred digits are faint (thin strokes): their shade is brought up to a soft band
-      c *= 1. - smoothstep(0., .25, b) * .4 * veil * sk * clkOn;
+      // the shade: wide and faint, a dimming of the cloud round the digits more than behind each
+      // stroke. Brought up to a band from four times blurred digits it hugged the strokes, a dark
+      // outline round every one
+      float bw = clkAt(ps + drift, 6.);
+      c *= 1. - smoothstep(0., .3, bw) * .2 * veil * sk * clkOn;
       vec3 lit = mix(ink, vec3(1.), veil);
       c = mix(c, lit, a * (ls < .5 ? .92 : .85) * sk * clkOn) + lit * g * .25 * sk * clkOn;
     }
@@ -563,38 +568,54 @@ void main() {
       if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
     }
   }
-  // falling snow, in four sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the
-  // near ones fall faster across the screen, smear a little along their path in a frame's time and
-  // are blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few
-  // lumps that tumble as they fall
+  // falling snow, in sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the near
+  // ones fall faster across the screen, smear a little along their path in a frame's time and are
+  // blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few lumps
+  // that tumble as they fall. The wind carries them aslant, harder in gusts that sweep through the
+  // sheets one after another, and the fall comes in curtains, thicker and thinner. Nearer than the
+  // lens can focus, a metre or two off, a few pass as large soft discs
   if (snow > 0.) {
     float l0 = clamp(dot(sky, LUM) * 1.3 + .1, .12, 1.);
     // and lit by what is around it: at night the windows and lamps light the flakes, and warm
     vec3 amb = textureLod(col, clamp(uvOf(q), vec2(0), vec2(1)), 5.).rgb;
     float la = min(dot(amb, LUM) * 5., 1.);
-    vec3 flake = vec3(.88, .9, .94) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
-    for (int i = 0; i < 4; i++) {
-      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : .14;
+    // a flake seen against the bright sky it falls from is grey, against the ground white
+    vec3 flake = vec3(.8, .82, .86) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
+    float wind = weather.z;
+    for (int i = 0; i < 5; i++) {
+      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : 6.;
       if (v > vl) continue;
       vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
-      float cs = (14. + 26. * vl) * px;
-      // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
-      float sp = f * vl / 10.;
-      vec2 g = (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
+      bool bokeh = i == 4;
+      float cs = (bokeh ? 260. : 14. + 26. * vl) * px;
+      // metres a second: a flake falls about 1 m/s, the wind carries it across, in gusts; on screen
+      // that is f v / 10. A gust reaches the far sheets a little later. The sideways path is the
+      // gusts' integral, so a flake never jumps as the wind changes
+      float sp = f * vl / 10., tg = time - float(i) * .8;
+      float drift = .15 + 1.4 * wind, gust = .45 * drift;
+      float across = drift * tg + gust * (-cos(.31 * tg) / .31 - .5 * cos(.83 * tg + 1.) / .83);
+      float side = drift + gust * (sin(.31 * tg) + .5 * sin(.83 * tg + 1.));
+      vec2 g = (at - vec2(across, -tg) * sp) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
       float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
-      if (h > .62 * snow) continue;
+      // curtains of snow, drifting with the wind: some flakes fall in the thick of one, others not
+      float curtain = .55 + .9 * noise(at / (500. * px) + vec2(-across * sp / (500. * px), float(i) * 3.1));
+      if (h > (bokeh ? .18 : .62) * snow * curtain) continue;
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;
       vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04);
-      vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
+      vec2 vel = vec2(side + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
       vec2 l = (fr - ctr) * cs;
       // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
       float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
       l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float r = (.5 + 1.1 * vl) * px * (.6 + .8 * h2);
       float a;
-      if (h3 < .55 || r < 1.5 * px) {
+      if (bokeh) {
+        // out of focus: a faint disc a little brighter at its rim, as a lens draws one
+        float rb = (10. + 14. * h2) * px, d = length(l);
+        a = (1. - smoothstep(rb - 1.5 * px, rb + 1.5 * px, d)) * (.6 + .4 * smoothstep(rb * .4, rb, d)) * .22;
+      } else if (h3 < .55 || r < 1.5 * px) {
         a = 1. - smoothstep(r * .45, r + px, length(l));
       } else {
         // a clump: lumps of different sizes round the middle, turning
@@ -611,7 +632,7 @@ void main() {
         a *= .72 + .28 * noise(lr / (1.6 * px) + h * 50.);
       }
       // the smear spreads a flake's light, it does not add to it
-      a *= min(1., r / (r + len * .5) * 1.6);
+      if (!bokeh) a *= min(1., r / (r + len * .5) * 1.6);
       c = mix(c, flake * (.8 + .35 * h2), a * (.55 + .4 * h) * snow);
     }
   }
