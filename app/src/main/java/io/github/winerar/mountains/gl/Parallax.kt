@@ -580,7 +580,10 @@ void main() {
     for (int i = 0; i < 5; i++) {
       float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : 6.;
       if (v > vl) continue;
-      vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
+      // the camera's own moves (its breathing, the pages, the step in on unlock) are a scene's metres:
+      // taken at a sheet a metre or four off they would fling the flakes up and back. They shift every
+      // sheet as they would one 25 m off, so the fall alone is what moves a flake
+      vec2 at = q * (1. - min(T.z * .04, .7)) + f * T.xy * .04;
       bool bokeh = i == 4;
       float cs = (bokeh ? 260. : 14. + 26. * vl) * px;
       // metres a second: a flake falls about 1 m/s, the wind carries it across, in gusts; on screen
@@ -593,8 +596,9 @@ void main() {
       vec2 g = (at - vec2(across, -tg) * sp) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
       float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
-      // curtains of snow, drifting with the wind: some flakes fall in the thick of one, others not
-      float curtain = .55 + .9 * noise(at / (500. * px) + vec2(-across * sp / (500. * px), float(i) * 3.1));
+      // curtains of snow, falling and drifting with the flakes: a flake is in the thick of one or not
+      // for all its way, never lit or put out as it falls through an edge
+      float curtain = .55 + .9 * noise(id * cs / (500. * px) + float(i) * 3.1);
       if (h > (bokeh ? .18 : .62) * snow * curtain) continue;
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;

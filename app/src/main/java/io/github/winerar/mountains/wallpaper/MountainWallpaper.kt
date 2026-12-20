@@ -70,7 +70,7 @@ class MountainWallpaper : WallpaperService() {
 					// off is a cut: nobody sees it, and the next screen-on starts from there
 					Intent.ACTION_SCREEN_OFF -> painter.act { it.go(Stage.Off, now, jump = true) }
 					Intent.ACTION_SCREEN_ON -> painter.act { it.go(if (keyguard.isKeyguardLocked) Stage.Lock else Stage.Home, now) }
-					Intent.ACTION_USER_PRESENT -> painter.act { it.go(Stage.Home, now) }
+					Intent.ACTION_USER_PRESENT -> { onHome = !isPreview; painter.act { it.go(Stage.Home, now) } }
 					// the clock set by hand or a new time zone: the face and the light now, not at the next minute
 					Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> { scene(); clock() }
 				}

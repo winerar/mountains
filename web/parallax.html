@@ -228,7 +228,7 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform2f(U("view"), srcH * w / h, srcH);
     const eL = Math.min(1, unlocked), e = Math.max(0, unlocked - 1);
     const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);
-    const ts = now / 1000, br = reduce ? 0 : knob("kBr") * eL;
+    const ts = fixedTime ?? now / 1000, br = reduce ? 0 : knob("kBr") * eL;
     // the lock screen: the same frame closer about the summit, the camera aside and turned back onto it
     const aside = (scene.lockSide || 0) * (1 - e), back = aside * scene.peak / 10 / .017453292;
     gl.uniform3f(U("T"), o * scene.side * e + aside + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
