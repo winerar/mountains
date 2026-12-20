@@ -79,9 +79,11 @@ for _ in range(5):
     num = ndimage.gaussian_filter(S * lw, 1. / cell); den = ndimage.gaussian_filter(lw, 1. / cell)
     S = np.where(land, np.maximum(num / np.maximum(den, 1e-3), G + keep), G)
     S = np.minimum(S, G + np.maximum(D * 2.5, keep))         # a hollow fills, a crevasse does not
-# at the water the bank rounds over, a cushion a metre and a half deep in from the edge, not a step
-edge = np.sqrt(np.clip(ndimage.distance_transform_edt(land) * cell / 1.5, 0., 1.))
-S = G + (S - G) * edge
+# by the water the shore's stones stay under a cushion half a metre deep at least, which rounds over
+# into the water within its last half metre: with less, the stones came through as a grey smear
+dw = ndimage.distance_transform_edt(land) * cell
+S = np.maximum(S, np.where(land & (dw < 4.) & (slope < 40.), G + .5, -1e9))
+S = G + (S - G) * np.sqrt(np.clip(dw / .6, 0., 1.))
 top = np.where(land, S, G)
 
 os.makedirs(os.path.join(HERE, 'web', 'snow'), exist_ok=True)
