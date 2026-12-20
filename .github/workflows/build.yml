@@ -17,11 +17,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      VERSION_CODE: ${{ github.run_number }}
-      VERSION_NAME: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          # the run's number; past the last release if the count ever starts again (a renamed or new
+          # workflow), as a phone takes only a higher one
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed -n 's/^v0\.1\.\([0-9]*\)$/\1/p' || true)
+          n=$RUN
+          if [ -n "$last" ] && [ "$n" -le "$last" ]; then n=$((last + 1)); fi
+          echo "VERSION_CODE=$n" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=0.1.$n" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:

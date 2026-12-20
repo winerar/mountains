@@ -338,7 +338,14 @@ void main() {
   // the frame pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), a few steps to solve
   vec2 p = q; float v = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
-  for (int i = 0; i < 5; i++) { v = moveDisp(p); float vc = min(v, .06); p = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.; }
+  // most pixels settle in two steps: the rest are not needed (on the lake each costs ten fetches)
+  for (int i = 0; i < 5; i++) {
+    v = moveDisp(p); float vc = min(v, .06);
+    vec2 np = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.;
+    bool still = dot(np - p, np - p) < .0025 * px * px;
+    p = np;
+    if (still) break;
+  }
   // sky the move has opened behind a ridge: no frame pixel lands here. The solve swings between the
   // ridge and the sky and stops on either: on the sky, away from where that sky is (the clouds and the
   // clock, drawn from p, tore along the ridge); on the ridge, its edge drawn again over the sky. The sky
@@ -606,7 +613,10 @@ void main() {
     vec3 bl = vec3(0);
     for (int i = 0; i < 12; i++) {
       float a = float(i) * 2.39996, r = (4. + 22. * sqrt(float(i) / 12.)) * px;
-      bl += max(colAt(p + vec2(cos(a), sin(a)) * r) - .82, 0.) * (1. - r / (30. * px));
+      // from the half size picture: four times fewer bytes to fetch for a glow that is soft anyway, and
+      // from this frame alone while the next fades in
+      vec2 uv = clamp(uvOf(p + vec2(cos(a), sin(a)) * r), vec2(0), vec2(1));
+      bl += max(textureLod(col, uv, 1.).rgb - .82, 0.) * (1. - r / (30. * px));
     }
     c += bloom * bl / 12. * 6. * vec3(1., .86, .72);
   }

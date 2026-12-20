@@ -52,6 +52,13 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private var trees = 0
 	private var fadeStart = -1L
 
+	/**
+	 * The hour the water, snow and clouds count their seconds from: set while hidden, where its turn
+	 * is not seen. The clouds go round once an hour and turn over seamlessly; waves and snowflakes
+	 * do not, so the count runs on past the hour while the wallpaper stays in sight.
+	 */
+	private var hourStart = 0L
+
 	/** The place whose frame and depth are in the textures. */
 	private var loaded: String? = null
 
@@ -101,6 +108,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	}
 
 	fun show(visible: Boolean) = onGl {
+		if (visible && !shown) SystemClock.uptimeMillis().let { hourStart = it - it % 3_600_000L }
 		shown = visible
 		if (visible) {
 			minute()
@@ -248,8 +256,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!started || !egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
-		// the clock the water and snow run on turns over each hour, out of sight among the waves
-		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, (now % 3_600_000L) / 1000f, if (clockOn && face != null) 1f else 0f)
+		// a whole day in sight would lose the float's fine steps: then the count turns over in view, once
+		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, if (clockOn && face != null) 1f else 0f)
 		egl.swap()
 	}
 

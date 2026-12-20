@@ -59,6 +59,10 @@ private const val NOTHING_MS = 1500L
 /** At most this many cities are offered for what was typed. */
 private const val CITIES = 8
 
+/** The saved state of the city search across a recreation. */
+private const val PICKING = "picking"
+private const val TYPED = "typed"
+
 /** Tap targets are at least this tall, in dp. */
 private const val TARGET = 48
 
@@ -117,8 +121,13 @@ class SettingsActivity : Activity() {
 	/** True while the second city is being picked. */
 	private var picking = false
 
+	/** What is typed in the city search: the screen is built anew on every setting, and recreated. */
+	private var typed = ""
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		picking = savedInstanceState?.getBoolean(PICKING) ?: false
+		typed = savedInstanceState?.getString(TYPED).orEmpty()
 		window.decorView.setBackgroundColor(PAGE)
 		updater.clean()
 		// a download or an install from a screen before this one, rotated or left, goes on
@@ -145,6 +154,12 @@ class SettingsActivity : Activity() {
 			prefs.askedLocation = true
 			requestPermissions(arrayOf(p), 1)
 		}
+	}
+
+	override fun onSaveInstanceState(out: Bundle) {
+		super.onSaveInstanceState(out)
+		out.putBoolean(PICKING, picking)
+		out.putString(TYPED, typed)
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -329,11 +344,11 @@ class SettingsActivity : Activity() {
 	 */
 	private fun city(root: LinearLayout) {
 		val chosen = prefs.second?.let { Dial.cityName(it, locale()) } ?: getString(R.string.city_none)
-		root.addView(choice(R.string.city_title, listOf(chosen), 0) { picking = !picking })
+		root.addView(choice(R.string.city_title, listOf(chosen), 0) { picking = !picking; typed = "" })
 		if (!picking) return
 		val all = Dial.cities(locale())
 		val found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		fun show(typed: String) {
+		fun show() {
 			found.removeAllViews()
 			val t = typed.trim().lowercase(locale())
 			found.addView(link(R.string.city_none) { prefs.second = null; picking = false; render() })
@@ -351,14 +366,16 @@ class SettingsActivity : Activity() {
 			setTextColor(INK)
 			setHintTextColor(MUTE)
 			isSingleLine = true
+			setText(typed)
+			setSelection(typed.length)
 			addTextChangedListener(object : TextWatcher {
 				override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 				override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-				override fun afterTextChanged(s: Editable?) = show(s?.toString().orEmpty())
+				override fun afterTextChanged(s: Editable?) { typed = s?.toString().orEmpty(); show() }
 			})
 		})
 		root.addView(found)
-		show("")
+		show()
 	}
 
 	/** Tries [ways] in turn until one opens; when none does, says how to set it by hand. */
