@@ -1033,7 +1033,17 @@ vec3 normalAt(vec2 xz) {
   for (int k = 0; k < 5 + ZERO; k++) v[k] = h(xz + AT[k] * e);   // the centre last: DETW and NEARW are left as there
   float a = v[0], b = v[1], c = v[2], d = v[3], m = v[4];
   CAV = clamp((m - (a + b + c + d) * 0.25) / max(e * 0.6, 0.5), -1., 1.) * (1. - onRoof);
-  return normalize(vec3(a - b, 2. * e, c - d));
+  vec3 n = normalize(vec3(a - b, 2. * e, c - d));
+  // a wall the 2 m survey holds in a cell or two across: each column of cells its own facet, the
+  // light drew it as strips hanging down. There the light is taken over a few cells
+  float wall = smoothstep(.55, .3, n.y) * (1. - onRoof);
+  if (wall > 0. && e < 5.) {
+    float E = 5.;
+    vec3 nw = normalize(vec3(h(xz + vec2(-E, 0)) - h(xz + vec2(E, 0)), 2. * E, h(xz + vec2(0, -E)) - h(xz + vec2(0, E))));
+    h(xz);   // DETW and NEARW back as here
+    n = normalize(mix(n, nw, wall * .75));
+  }
+  return n;
 }
 
 float fogTopAt(vec2 xz) {
