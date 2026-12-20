@@ -290,6 +290,7 @@ class SettingsActivity : Activity() {
 
 		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
 		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
+		if (prefs.pages && prefs.launcherPages == false) root.addView(text(getString(R.string.pages_silent, prefs.launcherSaid), 13f, MUTE))
 		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })
 		val grades = listOf(R.string.grade_natural, R.string.grade_cinema, R.string.grade_film, R.string.grade_vivid, R.string.grade_mono, R.string.grade_faded)
 		root.addView(text(getString(R.string.grade_title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })

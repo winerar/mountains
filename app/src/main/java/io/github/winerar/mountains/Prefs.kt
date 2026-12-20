@@ -38,6 +38,19 @@ class Prefs(context: Context) {
 		get() = sp.getBoolean(PAGES, true)
 		set(v) = sp.edit { putBoolean(PAGES, v) }
 
+	/**
+	 * Whether the launcher says which home screen is open, null until the wallpaper has been on it.
+	 * Some (HyperOS's) never do: then the view cannot turn with the pages, and the settings say so.
+	 */
+	val launcherPages: Boolean?
+		get() = if (sp.contains(LAUNCHER_PAGES)) sp.getBoolean(LAUNCHER_PAGES, true) else null
+
+	/** What a launcher without pages sent instead, for a report: its offset and step, or nothing. */
+	val launcherSaid: String
+		get() = sp.getString(LAUNCHER_SAID, "") ?: ""
+
+	fun launcher(pages: Boolean, said: String) = sp.edit { putBoolean(LAUNCHER_PAGES, pages); putString(LAUNCHER_SAID, said) }
+
 	/** Water, clouds, mist and lights move. */
 	var life: Boolean
 		get() = sp.getBoolean(LIFE, true)
@@ -139,6 +152,8 @@ class Prefs(context: Context) {
 		private const val TIME = "time"
 		private const val BREATHING = "breathing"
 		private const val PAGES = "pages"
+		private const val LAUNCHER_PAGES = "launcher_pages"
+		private const val LAUNCHER_SAID = "launcher_said"
 		private const val LIFE = "life"
 		private const val SNOWFALL = "snowfall"
 		private const val CLOUDS = "clouds"

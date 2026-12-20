@@ -19,6 +19,7 @@ import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
 import io.github.winerar.mountains.weather.Sync
+import java.util.Locale
 
 /**
  * The mountains as a live wallpaper. Three stages, as the phone goes: the screen off (a dim
@@ -37,6 +38,11 @@ class MountainWallpaper : WallpaperService() {
 		private val sync = Sync(this@MountainWallpaper, prefs)
 		private var unlisten: () -> Unit = {}
 		private val main = Handler(Looper.getMainLooper())
+
+		/** On a home screen since it last showed, and what its launcher sent there. */
+		private var onHome = false
+		private var pagesHeard = false
+		private var said = "nothing"
 
 		/** The settings changed: once for a burst, as the weather writes six at a time. */
 		private val changed = Runnable {
@@ -128,12 +134,14 @@ class MountainWallpaper : WallpaperService() {
 		}
 
 		override fun onVisibilityChanged(visible: Boolean) {
+			if (!visible) heard()
 			if (visible) {
 				// the hour and the weather may have turned while hidden; and an unlock may have come unheard
 				sync.refresh()
 				painter.act { it.look = prefs.look() }
 				clock()
 				if (!isPreview && !keyguard.isKeyguardLocked) {
+					onHome = true
 					val now = SystemClock.uptimeMillis()
 					painter.act { if (it.target != Stage.Home) it.go(Stage.Home, now) }
 				}
@@ -144,8 +152,22 @@ class MountainWallpaper : WallpaperService() {
 			painter.show(visible)
 		}
 
-		override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) =
+		override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) {
 			painter.act { it.scroll(xOffset, xStep) }
+			if (xStep > 0f && xStep < 1f) {
+				pagesHeard = true
+				if (!isPreview && prefs.launcherPages != true) prefs.launcher(true, "")
+			} else said = "%.2f, %.2f".format(Locale.ROOT, xOffset, xStep)
+		}
+
+		/**
+		 * Leaving a home screen whose launcher never told the pages apart: noted once, for the settings.
+		 * One that did at any time is believed: a single screen needs no telling.
+		 */
+		private fun heard() {
+			if (onHome && !isPreview && !pagesHeard && prefs.launcherPages == null) prefs.launcher(false, said)
+			onHome = false
+		}
 
 		/** The frame's own colours, so the system's theme and text fit the wallpaper. */
 		override fun onComputeColors(): WallpaperColors? = runCatching {

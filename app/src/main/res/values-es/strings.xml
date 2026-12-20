@@ -19,6 +19,7 @@
 
 	<string name="breathing_title">la cámara respira</string>
 	<string name="pages_title">las páginas la giran</string>
+	<string name="pages_silent">tu launcher no dice qué pantalla de inicio está abierta (envía %1$s): la vista no puede girar y el reloj sale en todas</string>
 	<string name="life_title">agua, nubes y luces se mueven</string>
 	<string name="snowfall_title">nieva</string>
 	<string name="grade_title">estilo</string>
