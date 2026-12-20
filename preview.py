@@ -1,7 +1,9 @@
 """The live wallpaper in a browser: web/parallax.html with the phone's own shader (from Parallax.kt) and
 the app's baked frames inside, as one file.
 
-Usage: python3 -I preview.py OUT.html [--shots PREFIX [QUERY ...]]
+Usage: python3 -I preview.py OUT.html [--plans DIR] [--shots PREFIX [QUERY ...]]
+  --plans  the cloud deck's plans from DIR (PLACE-TIME-clouds.png, as lab.py renders them) where there
+           is one, instead of the app's
   --shots  also saves the phone's screen for each QUERY, to check a change in the shader without a
            phone: scene (0..9, the order of the scene buttons), stage (0 off, 1 lock, 2 home),
            clouds, fog (0..1), snow, t (seconds on the shader's clock, so frames compare), e.g.
@@ -28,7 +30,7 @@ def url(im, fmt, **kw):
     b = io.BytesIO(); im.save(b, fmt, **kw)
     return f'data:image/{fmt.lower()};base64,' + base64.b64encode(b.getvalue()).decode()
 
-def build(out):
+def build(out, plans=None):
     kt = open(os.path.join(HERE, 'app', 'src', 'main', 'java', 'io', 'github', 'winerar', 'mountains', 'gl', 'Parallax.kt')).read()
     i = kt.index('const val FRAGMENT = """') + len('const val FRAGMENT = """')
     frag = kt[i:kt.index('"""', i)]
@@ -38,6 +40,7 @@ def build(out):
         for t in ['sunrise', 'day', 'evening', 'twilight', 'night']:
             p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]
             cf = os.path.join(FRAMES, f'{place}-{t}-clouds.jpg')
+            if plans and os.path.exists(os.path.join(plans, f'{place}-{t}-clouds.png')): cf = os.path.join(plans, f'{place}-{t}-clouds.png')
             # the deck's plan as it is: it is numbers, and a clear sky where there is none
             p['plan'] = url(Image.open(cf).convert('RGB') if os.path.exists(cf) else Image.new('RGB', (1, 1)), 'PNG')
             color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize((W, H), Image.LANCZOS)
@@ -61,8 +64,16 @@ const [page, prefix, ...queries] = process.argv.slice(1);
 })();
 '''
 
+# the scene buttons' order, as build lays them out
+SCENES = [(place, t) for place in ['riffelsee', 'zermatt'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']]
+
+def shots(page, prefix, queries):
+    subprocess.run(['node', '-e', SHOTS, os.path.abspath(page), os.path.abspath(prefix), *queries], check=True, cwd=HERE)
+
 if __name__ == '__main__':
-    out = os.path.abspath(sys.argv[1])
-    build(out)
-    if len(sys.argv) > 3 and sys.argv[2] == '--shots':
-        subprocess.run(['node', '-e', SHOTS, out, os.path.abspath(sys.argv[3]), *sys.argv[4:]], check=True, cwd=HERE)
+    a = sys.argv[1:]
+    out = os.path.abspath(a.pop(0))
+    plans = None
+    if a[:1] == ['--plans']: plans = a[1]; a = a[2:]
+    build(out, plans)
+    if a[:1] == ['--shots']: shots(out, a[1], a[2:])

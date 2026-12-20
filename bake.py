@@ -149,6 +149,8 @@ def main():
         if n.startswith('day'): im = lift(im)
         im.save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
     log('into', frames + ':', ', '.join(n for n, _ in todo))
+    # the artifacts that crept into bakes before, looked for before anyone has to find them by eye
+    subprocess.run([sys.executable, '-I', os.path.join(HERE, 'qa.py'), a.place, '--frames', frames])
 
 if __name__ == '__main__':
     main()

@@ -5,6 +5,7 @@
     "dusk": 0.59,
     "deck": "cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5",
     "snowyTrees": true,
+    "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
       "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
       "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
@@ -19,6 +20,7 @@
     "dusk": 0.575,
     "deck": "cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5",
     "snowyTrees": false,
+    "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
     "times": {
       "day": "sunaz=100&sunel=38&haze=0.5&exp=0.85",
       "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3",

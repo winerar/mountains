@@ -107,6 +107,9 @@ uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
 uniform int hstyle;         // houses: 0 the first look, 1 Valais chalets, 2 chalets and, by real height, hotels, 3 the chalets as photographed, 4 four kinds from photographed walls (old logs, honey boards, plaster, stone) with solid eaves and balconies
 uniform int ZERO;          // never set, so 0; the compiler cannot know it, and loops counted with it stay loops instead of a copy of the body per turn
+uniform float zone;        // metres the belts (larch to pine, grass, lichen) sit above the Alps'
+uniform vec2 morBand;      // where the moraine lies, from and to, in metres
+uniform vec3 waterC;       // the water's own colour, under its reflection
 uniform float flora;       // 0 the Alps' conifers; 1 a plain's bare broadleaves in winter: Lombardy poplars and round willows
 uniform float treeSnow;    // snow on the trees: 1 just after a snowfall, the crowns white; .5 a day or two on, the tiers' rims; 0 shaken off
 uniform float lights;       // windows and street lamps on the map's built-up ground, 0..1
@@ -291,7 +294,7 @@ vec4 TREE = vec4(0);            // the last tree found: height up its crown (0..
 float treeKind(vec2 cid, float alt) {
   float k = hash(cid + 9.9);
   if (flora > .5) return k < .6 ? 3. : 4.;
-  return k < .28 ? 2. : k > 1. - .4 * smoothstep(1800., 2200., alt) ? 1. : 0.;
+  return k < .28 ? 2. : k > 1. - .4 * smoothstep(1800. + zone, 2200. + zone, alt) ? 1. : 0.;
 }
 float treeSDF(vec3 p) {
   float ground = hLow(p.xz);
@@ -602,9 +605,9 @@ float balcD(vec3 q) {
   BAL_PART = rail < slab ? 1. : 0.;
   return min(slab, rail);
 }
-// where the moraine lies: gentle ground between 2600 and 3000 m, off the water
+// where the moraine lies: gentle ground in the place's band (at Zermatt 2600 to 3000 m), off the water
 float moraine(float base, float s, float wet) {
-  return smoothstep(0.45, 0.12, s) * smoothstep(2550., 2650., base) * (1. - smoothstep(2950., 3050., base)) * (1. - smoothstep(0.3, 0.6, wet));
+  return smoothstep(0.45, 0.12, s) * smoothstep(morBand.x - 50., morBand.x + 50., base) * (1. - smoothstep(morBand.y - 50., morBand.y + 50., base)) * (1. - smoothstep(0.3, 0.6, wet));
 }
 // how steep for the moraine: over a dozen metres, not half a metre. The fine survey has little ledges all
 // over a cliff, and each would grow a knoll six metres high, a slope of pillars
@@ -1153,7 +1156,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float grain = fbm(pos.xz / 6.), patch_ = fbm(pos.xz / 120.);
   vec3 fa, fb;
   if (hasCover) coverW(pos.xz, fa, fb);
-  else { fa = vec3(0, smoothstep(0.75, 0.9, n.y) * (1. - smoothstep(2200., 2600., alt)), 1); fb = vec3(0); }
+  else { fa = vec3(0, smoothstep(0.75, 0.9, n.y) * (1. - smoothstep(2200. + zone, 2600. + zone, alt)), 1); fb = vec3(0); }
   float wsum = max(dot(fa, vec3(1)) + dot(fb, vec3(1)), 1e-3); fa /= wsum; fb /= wsum;
   // among the real buildings, the village is where they are: on them and close round them
   bool real = inBld(pos.xz);
@@ -1192,7 +1195,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float steepF = smoothstep(0.75, 0.4, n.y);
   float streak = smoothstep(0.55, 0.85, noise(vec2(u / 2.2, pos.y / 45.))) * steepF;
   stone *= 1. - 0.45 * streak;
-  float lichen = smoothstep(0.68, 0.8, noise(pos.xz / 1.3 + 31.)) * fine * (1. - smoothstep(2800., 3400., alt));
+  float lichen = smoothstep(0.68, 0.8, noise(pos.xz / 1.3 + 31.)) * fine * (1. - smoothstep(2800. + zone, 3400. + zone, alt));
   stone = mix(stone, vec3(0.22, 0.17, 0.07), lichen * 0.5);
   stone *= 0.8 + 0.4 * grain;
   // scree: the loose apron below the walls
@@ -1240,7 +1243,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 snowC = vec3(snowPure) * vec3(0.96, 0.98, 1.);
   // dirty ice and old firn show on the glaciers in the summer image; fresh snow anywhere else is white
   if (hasColor) { float l = dot(sat, vec3(0.3, 0.5, 0.2)); snowC = mix(snowC, sat * 1.1 * (0.8 + 0.4 * grain), fb.x * smoothstep(0.2, 0.13, l)); }
-  vec3 water = vec3(0.02, 0.03, 0.035);
+  vec3 water = waterC;
   vec3 built = hasColor ? sat * (0.7 + 0.6 * grain) : vec3(0.15);
   vec3 alb = forest * fa.x + grass * fa.y + bare * fa.z + snowC * fb.x + water * fb.y + built * fb.z;
   // the moraine's boulders and knolls are grey gneiss, whatever the land cover says round them
@@ -1914,6 +1917,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform2f(u("res"), W, H); gl.uniform2f(u("shift"), at[0] + (W - at[2]) / 2, at[3] / 2 - at[1] - H / 2); gl.uniform2f(u("jitter"), 0, 0); gl.uniform1i(u("depthOut"), q.get("depth") ? 1 : 0);
   gl.uniform3f(u("eye"), ex, ey, ez); gl.uniform3fv(u("fwd"), f); gl.uniform3fv(u("right"), r); gl.uniform3fv(u("up"), up);
   gl.uniform1f(u("focal"), focal); gl.uniform1f(u("exposure"), exposure * autoExp); gl.uniform1f(u("snowAlt"), snowAlt); gl.uniform1f(u("treeSnow"), treeSnow); gl.uniform1f(u("flora"), +(q.get("flora") || 0));
+  gl.uniform1f(u("zone"), +(q.get("zone") || 0)); gl.uniform2fv(u("morBand"), (q.get("moraine") || "2600,3000").split(",").map(Number)); gl.uniform3fv(u("waterC"), (q.get("water") || ".02,.03,.035").split(",").map(Number));
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   const level = v => norm([v[0], 0, v[2]]);
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform1f(u("cirrus"), +(q.get("cirrus") || 0)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
