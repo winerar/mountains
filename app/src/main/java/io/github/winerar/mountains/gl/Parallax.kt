@@ -361,10 +361,13 @@ void main() {
   float cov = cover(p);
   if (hole) {
     bool found = false;
+    // the first sky round it is right at the ridge, in the jpeg's ringing round the edge: each pixel of
+    // the gap copied the edge from a little further on, echoes of the ridge over the sky. A few pixels
+    // on, the same way, the sky is clean
     for (int r = 1; r <= 4; r++)
       for (int k = 0; k < 8; k++) {
-        vec2 t = q + vec2(cos(float(k) * .7854), sin(float(k) * .7854)) * 2. * float(r) * px;
-        if (!found && disp(t) == 0.) { c = colAt(t); found = true; }
+        vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854)), t = q + d * 2. * float(r) * px;
+        if (!found && disp(t) == 0.) { vec2 o = t + d * 4. * px; c = colAt(disp(o) == 0. ? o : t); found = true; }
       }
     if (found) { v = 0.; p = q; cov = 0.; }
     else if (v == 0.) { p = landed; c = colAt(p); cov = cover(p); }
@@ -374,12 +377,16 @@ void main() {
   // and the edge's softness is drawn here, from the mountain's coverage
   if (v == 0.) {
     vec2 away = vec2(0);
+    // two or three pixels wide: within one only, the rest drew a faint line along the ridge, where the
+    // move has opened sky and the gap's edge meets it
+    float near = 1.;
     for (int k = 0; k < 8; k++) {
       vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854));
       if (disp(p + d * px) > 0.) away -= d;
+      else if (disp(p + d * 2.5 * px) > 0.) { away -= d * .5; near = 0.; }
     }
     if (dot(away, away) > 0.) {
-      vec2 o = p + normalize(away) * 1.5 * px;
+      vec2 o = p + normalize(away) * (near > 0. ? 1.5 : 2.5) * px;
       if (disp(o) == 0.) c = colAt(o);
     }
   }
