@@ -20,12 +20,16 @@ class Dial(val locale: Locale) {
 		color = -1
 		typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
 		textAlign = Paint.Align.CENTER
+		// digits of one width: centred proportional ones shifted the whole time each minute, a 1 being
+		// narrower than an 8. Now it moves only when the hour gains or loses a digit
+		fontFeatureSettings = "tnum"
 	}
 	private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 		color = -1
 		typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
 		textAlign = Paint.Align.CENTER
 		textSize = SMALL
+		fontFeatureSettings = "tnum"
 	}
 
 	/** What the face shows: the bitmap is drawn again only when this changes. */
