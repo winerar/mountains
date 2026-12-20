@@ -546,8 +546,8 @@ void main() {
   // the clock on the home screen, in the sky behind the mountains: the summit stands in front of
   // its digits and the lake mirrors them; it turns with the pages half as far as the sky, so the
   // summit slides across it. Its ink is the sky's own colour, lightened; at night it glows a little.
-  // A cloud or fog in front only dims it: the ink goes white and a soft shade behind the digits keeps
-  // them off the cloud's own white. Drawn over the fog: a clock lost in it would be no clock
+  // A cloud or fog in front only dims it: the ink goes white, with no shade behind (any read as an
+  // outline round the digits). Drawn over the fog: a clock lost in it would be no clock
   if (clkOn > 0.) {
     vec2 drift = vec2(yaw * f * .008727, 0.);
     float ls = dot(sky, LUM);
@@ -555,11 +555,6 @@ void main() {
     float sk = 1. - cov;
     if (sk > 0.) {
       float a = clkAt(ps + drift, 0.), b = clkAt(ps + drift, 4.), g = b * (1. - smoothstep(.1, .4, ls));
-      // the shade: wide and faint, a dimming of the cloud round the digits more than behind each
-      // stroke. Brought up to a band from four times blurred digits it hugged the strokes, a dark
-      // outline round every one
-      float bw = clkAt(ps + drift, 6.);
-      c *= 1. - smoothstep(0., .3, bw) * .2 * veil * sk * clkOn;
       vec3 lit = mix(ink, vec3(1.), veil);
       c = mix(c, lit, a * (ls < .5 ? .92 : .85) * sk * clkOn) + lit * g * .25 * sk * clkOn;
     }
