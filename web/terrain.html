@@ -1075,8 +1075,10 @@ vec3 shadeTree(vec3 pos, vec3 rd) {
 
 // the snow on a roof and on its eave's lip, lit alike, else the lip drew a band round a paler middle:
 // the sky from above whatever the cushion's tilt (turned to the horizon, the lip caught the sunset's
-// glow), as much of it as the mountains round leave, and the light that travels inside the snow
-vec3 snowLit(vec3 pos, vec3 n, float shS, float shM) {
+// glow), as much of it as the mountains round leave (open: skyView's share without its tilt, which the
+// caller has already found: a second look round cost the sunlit frames more than the graphics
+// card allows a draw), and the light that travels inside the snow
+vec3 snowLit(vec3 pos, vec3 n, float shS, float shM, float open) {
   vec3 alb = vec3(.82 + .06 * fbm(pos.xz / 6.)) * vec3(.96, .98, 1.);
   vec3 pa = vec3(0, RE + pos.y, 0);
   vec3 direct = toLight(pa, sun) * sunI * max(dot(n, sun), 0.) * shS + toLight(pa, moon) * moonI * max(dot(n, moon), 0.) * shM;
@@ -1087,7 +1089,7 @@ vec3 snowLit(vec3 pos, vec3 n, float shS, float shM) {
     float a = float(k) * PI / 3.; vec3 d = normalize(ns + .75 * (cos(a) * t1 + sin(a) * t2));
     d.y = max(d.y, .02); sky += skyLook(normalize(d));
   }
-  sky *= PI / 6. * skyView(pos, ns);
+  sky *= PI / 6. * open * (.5 + .5 * ns.y);
   return alb / PI * (direct + sky * (1. + vec3(.55, .75, 1.) * .25));
 }
 
@@ -1139,9 +1141,10 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
     d.y = max(d.y, .02); sky += skyLook(normalize(d));
   }
   // the mountains round hide as much sky from the eave as from the roof beside it: without, the lip glowed
-  sky *= PI / 6. * (n.y < -.4 ? 0. : 1.) * skyView(pos, n);
+  float view = n.y < -.4 ? 0. : skyView(pos, n);
+  sky *= PI / 6. * view;
   vec3 bounce = skyLook(vec3(0, 1, 0)) * PI * .35 * .8 * max(-n.y, 0.);
-  vec3 c = snowy && n.y > -.4 ? snowLit(pos, n, sh, 1.) : alb / PI * (direct + sky * under + bounce);
+  vec3 c = snowy && n.y > -.4 ? snowLit(pos, n, sh, 1., view / (.5 + .5 * n.y)) : alb / PI * (direct + sky * under + bounce);
   // the rooms behind light the balconies and, more, the eaves' undersides, unevenly
   if (lights > 0.) c += vec3(1., .5, .2) * lights * alb * (n.y < -.4 ? .025 : .012) * smoothstep(.3, .8, noise(pos.xz / 3.));
   return c;
@@ -1583,7 +1586,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   vec3 col = alb / PI * (direct + (sky + bounce) * ao);
   // light travels a little inside snow: shadows in it stay soft and blue
   col += snow * alb / PI * sky * vec3(0.55, 0.75, 1.0) * 0.25;
-  if (roofS > 0.) col = mix(col, snowLit(pos, nGeo, shS, shM), roofS);
+  if (roofS > 0.) col = mix(col, snowLit(pos, nGeo, shS, shM, view / (.5 + .5 * n.y)), roofS);
   // glitter on snow up close
   vec2 gq = floor(pos.xz * 4.);
   col += snow * fine * step(0.997, hash(gq + seed)) * Lsun * shS * 0.05;
