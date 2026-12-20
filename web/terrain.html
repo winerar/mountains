@@ -691,8 +691,8 @@ float h(vec2 xz) {
   float snowy = snowLying(base, inversesqrt(1. + s * s), -g / max(s, 1e-4) * min(s * 3., 1.), 0., cb.x, xz) * smoothstep(1.1, 0.6, s);
   // erosion, fading out on flat ground, under snow, and where it would be smaller than a pixel
   float strength = smoothstep(0.15, 0.6, s) * smoothstep(0.25, 0.7, fbm(xz / 900.)) * (1. - 0.6 * snowy) * invent;
-  // on a wall the gullies, drawn on the map, hang down it as long curtains: a wall gets fewer
-  strength *= mix(1., .35, smoothstep(.9, 1.6, s));
+  // the gullies are grooves side by side down the fall line: on a wall, a curtain's folds. None there
+  strength *= smoothstep(1.3, .8, s);
   // a wall's noise lies on it (see wnoise): a wall facing x is drawn on the plane across z
   float st = smoothstep(.7, 1.3, s);
   vec2 gn = g / max(s, 1e-4);
