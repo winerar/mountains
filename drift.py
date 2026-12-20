@@ -41,7 +41,16 @@ if os.path.exists(dj):
     yy, xx = np.mgrid[0:h2, 0:w2].astype(np.float64)
     bx = nm['x0'] + (xx * 2 + 1) / nm['step']; by = nm['y0'] + (yy * 2 + 1) / nm['step']   # base texels
     lake = ndimage.map_coordinates(wg, [(by - dm['y0']) * dm['step'] - .5, (bx - dm['x0']) * dm['step'] - .5], order=1, mode='constant')
-land = lake < .5
+# water is where the survey lies at its lake's own level: the 2 m water weight ramps over a few
+# metres of bank, and a bank taken for water had no snow
+lab, nl = ndimage.label(lake > .3)
+water = np.zeros(G.shape, bool)
+for k in range(1, nl + 1):
+    on = lab == k; core = on & (lake > .95)
+    if core.sum() < 20: continue
+    level = np.median(G[core])
+    water |= on & (G < level + .2)
+land = ~water
 
 def smooth(z, s):
     return ndimage.gaussian_filter(z, s / cell, mode='nearest')
