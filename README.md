@@ -89,7 +89,7 @@ Then in a new terminal, so the new PATH holds:
 ```
 npm install
 npx playwright install chromium
-py -3.12 -I -m pip install numpy pillow
+py -3.12 -I -m pip install numpy pillow scipy
 ```
 
 `npx playwright install chromium` downloads Playwright's own Chromium into its cache (`%LOCALAPPDATA%\ms-playwright`); Chrome is not needed and nothing is installed system-wide. Put the place's files in `data\` (`matterhorn.png`, `matterhorn-color.png` and the rest), then:
@@ -104,7 +104,7 @@ The browser keeps its profile in `data\chrome-gpu-8765`, and with it the compile
 
 ### Photogrammetry
 
-`commons.py` and `sfm.py` make the point cloud `mvs.py` takes: photos of a massif from many places, turned by COLMAP into a cloud of points on its faces, set on the earth by where the photos were taken. Once, on the computer with the NVIDIA card: unpack COLMAP's Windows release with CUDA (`COLMAP-*-windows-cuda.zip` from github.com/colmap/colmap/releases) to, say, `C:\colmap`, and `py -3.12 -I -m pip install scipy`. Then:
+`commons.py` and `sfm.py` make the point cloud `mvs.py` takes: photos of a massif from many places, turned by COLMAP into a cloud of points on its faces, set on the earth by where the photos were taken. Once, on the computer with the NVIDIA card: unpack COLMAP's Windows release with CUDA (`COLMAP-*-windows-cuda.zip` from github.com/colmap/colmap/releases) to, say, `C:\colmap`. Then:
 
 ```
 py -3.12 -I commons.py photos\fitzroy "Mount Fitz Roy" "Fitz Roy massif" "Cerro Torre" "Laguna de los Tres"
