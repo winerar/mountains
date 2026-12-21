@@ -57,6 +57,7 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `detail.py`: finer heights over part of a place from a national survey, today swissALTI3D (2 m, Switzerland only). Run it after `prep.sh`: `python3 -I detail.py data matterhorn 45.9763 7.6586 3500 3` (radius in metres, step = detail pixels per base pixel). It writes `NAME-detail.png`, `NAME-detail-w.png` (red: a weight that fades out at the edges of the survey; green: still water, found where the survey is flat to the centimetre), and `NAME-detail.json`. The renderer picks them up when they exist and invents less relief where they apply.
 - `near.py`: the ground round a camera at half a metre, from swissALTI3D (0.5 m, Switzerland only), on the place's own grid: `python3 -I near.py data matterhorn zermatt 46.0250 7.7543 1000` (tag, camera, radius in metres; an optional step, default 13, gives about 0.51 m). It writes `NAME-near-TAG.png` (terrarium heights) and `NAME-near-TAG.json`; `near=TAG` uses it, fading it out towards its edges and off lakes. Inside it the renderer invents no relief: the nearest rock, scree and banks are the surveyed ones.
 - `sculpt.py`: gives back towers the data cut off, at their true heights, shaped from photos: flat granite faces, almost vertical walls from the foot up, then the faces close into the summit; an ice mushroom on top where asked. Towers come from a list like `peaks/fitzroy.txt` (top, foot, plan size and turn, where the faces start to close, rime); each snaps to the highest point of the data within 250 m, so take positions from the data's own tops. It also writes `NAME-rock.png` (red: bare granite, green: summit ice), which the renderer paints as warm pale stone with dark streaks down the cracks and keeps free of snow. It keeps the data as `NAME-raw.png` and starts from it each run.
+- `mvs.py`: lays a photogrammetry point cloud (from `sfm.py`) into the height map, for towers and walls the open data cuts off: `python3 -I mvs.py data fitzroy --peaks peaks/fitzroy.txt`. It first fits the cloud onto the data's own open slopes (a shift, a turn and tilt, a scale: GPS puts it tens of metres out), then each texel with enough points (`--min`, 4) takes the 90th percentile of their heights, lone spikes are dropped and the cloud's edge fades into the data. `--peaks` prints each summit beside its true height; `--dry` only reports. Run it after `sculpt.py` and before `lakes.py`. On a synthetic cloud (2.5 million points, shifted 30 m, turned 0.25°, tilted 0.12°, scaled 0.3%) it finds the turn, tilt and scale, and puts a tower 150 m taller within 10 m of its top.
 - `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
 - `buildings.py`: the real buildings and streets of a village, for Switzerland. It takes swissBUILDINGS3D 2.0 sheets (DXF, from data.geo.admin.ch, collection `ch.swisstopo.swissbuildings3d_2`) and, if given, the roads of swissTLM3D (`swissTLM3D_TLM_STRASSE.shp` from the national shapefile archive): `python3 -I buildings.py data/matterhorn data/matterhorn 1348-11.dxf 1348-12.dxf --box 45.995,7.735,46.035,7.770 --roads swissTLM3D_TLM_STRASSE.shp`. It writes `NAME-bld.png` (roof heights and the distance to the nearest wall, every 0.5 m), `NAME-bld2.png` (each building's foot and its way, from its walls), `NAME-lane.png` (streets as wide as their class, paths, and yards between houses) and `NAME-bld.json`. Each building is set on the renderer's own ground at its lowest corner. Where these exist the renderer draws them instead of the invented houses and streets; `bld=0` turns them off.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
@@ -98,6 +99,18 @@ py -3.12 -I bake.py zermatt --gpu
 Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on; if the browser gets no card, shoot.js stops and says so rather than falling back to the processor The bake prints it too. On a laptop with two cards the browser asks for the faster one; if it still names the built-in Intel or AMD, add Playwright's `chrome.exe` (under `%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win64\`) in Windows Settings, System, Display, Graphics, as High performance.
 
 The browser keeps its profile in `data\chrome-gpu-8765`, and with it the compiled shader: only the first frame after a change to the renderer waits for the compiler. The browser draws through Vulkan, which hands the shader to the card's own driver: Direct3D's compiler stalls on a shader this size, and OpenGL lost the context on a laptop's NVIDIA card. `$env:ANGLE="d3d11"` (or `"gl"`) before the bake tries another. On an RTX 4070 Laptop the first frame, compiler included, takes under two minutes.
+
+### Photogrammetry
+
+`commons.py` and `sfm.py` make the point cloud `mvs.py` takes: photos of a massif from many places, turned by COLMAP into a cloud of points on its faces, set on the earth by where the photos were taken. Once, on the computer with the NVIDIA card: unpack COLMAP's Windows release with CUDA (`COLMAP-*-windows-cuda.zip` from github.com/colmap/colmap/releases) to, say, `C:\colmap`, and `py -3.12 -I -m pip install scipy`. Then:
+
+```
+py -3.12 -I commons.py photos\fitzroy "Mount Fitz Roy" "Fitz Roy massif" "Cerro Torre" "Laguna de los Tres"
+py -3.12 -I sfm.py data fitzroy photos\fitzroy --colmap C:\colmap\COLMAP.bat --sparse
+py -3.12 -I sfm.py data fitzroy photos\fitzroy --colmap C:\colmap\COLMAP.bat
+```
+
+`commons.py` takes a category's free-licence originals (2000 px and more) with their authors and licences (`sources.csv`) and, where Commons knows where the camera stood, its place (`refs.csv`). Your own photos go in the same folder; phones' GPS is read from the EXIF, so send them as files, not through a messenger that strips it. `--sparse` stops after the cameras: a quick look at how many photos joined up (`DATA/NAME-sparse.ply`). The full run measures the depth of every pixel on the card, an hour or more for a hundred photos, and writes `data/fitzroy-mvs.ply`; bring that file here for `mvs.py`. COLMAP's work stays in `data/sfm/fitzroy/` and can be deleted. Which photos to take: `docs/fitzroy-photos.md`.
 
 ### Baking on request
 
@@ -215,6 +228,7 @@ Even good data is about 6–7 m per pixel. A viewpoint works best when its neare
 - swissALTI3D: © swisstopo, free geodata (OGD), attribution required.
 - swissBUILDINGS3D 2.0 and swissTLM3D (buildings, streets): © swisstopo, free geodata (OGD), attribution required.
 - Sentinel-2: contains modified Copernicus Sentinel data, free and open.
+- Photos from Wikimedia Commons (`commons.py`): only measured, never shipped; each one's author and licence stay in `sources.csv` beside it.
 
 ## Camera moves on the phone
 
