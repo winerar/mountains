@@ -1452,11 +1452,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // way to the 2 m one, bare, its rock the satellite's smear: in winter a bank of snow all the same
   if (hasNear) snow = max(snow, smoothstep(.02, .15, detLake(pos.xz).y));
   alb = mix(alb, snowC, snow);
-  // that wall between two roofs: a gable's plaster, greyed in streaks under the coping
-  if (innerW > 0.) {
-    float ua = dot(pos.xz, vec2(-n.z, n.x));
-    alb = vec3(.62, .6, .56) * (.9 + .1 * noise(vec2(ua / 1.5, pos.y / 6.))) * (1. - .12 * smoothstep(.5, .9, noise(vec2(ua / .6, pos.y / 4.)))) * (.92 + .16 * grain);
-  }
+  // that wall between two roofs: a gable's plaster, its patches broad. Its way along it wavers on the
+  // staircase, and a fine noise across it drew rings like wood grain
+  if (innerW > 0.) alb = vec3(.6, .58, .54) * (.9 + .2 * grain);
   // streets through the village
   if (fb.z > 0.2 && n.y > 0.8) {
     float mainSt; float st;
