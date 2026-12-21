@@ -1299,8 +1299,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a wall in the half metre survey (the Vispa's banks in Zermatt, a boulder's side) is a few metres
   // high, under one pixel of the photo or the map: woods, grass or streets seen from above, smeared
   // down it in green stripes. It is stone
-  { float wallN = nearWeight(pos.xz) * smoothstep(.55, .3, n.y);
-    fa.z += (fa.x + fa.y + fb.z) * wallN; fa.xy *= 1. - wallN; fb.z *= 1. - wallN; }
+  float wallN = nearWeight(pos.xz) * smoothstep(.55, .3, n.y);
+  fa.z += (fa.x + fa.y + fb.z) * wallN; fa.xy *= 1. - wallN; fb.z *= 1. - wallN;
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
   { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
@@ -1351,7 +1351,14 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a pixel of the half metre survey is far smaller than the satellite's 10 m: there its colour was a
   // smear over every bank, and the rock is the rock's own
   bare = mix(bare, rockProc * vec3(1.05, 1.03, 1.), NEARW * smoothstep(.3, .08, lod));
-  bare = mix(bare, rockProc * 1.2, clamp(offWater * 2., 0., 1.));   // rock the map took for water: its colour is the lake's
+  bare = mix(bare, rockProc * 1.2, clamp(offWater * 2., 0., 1.));
+  // and in a village such a wall is laid: the same dry stone as the houses' plinths, in its courses
+  if (hasFac && wallN > 0.) {
+    vec3 st = facTex(3., vec2(u / 7., pos.y / 3.3));
+    float sl = dot(st, vec3(.2126, .7152, .0722));
+    st = mix(vec3(sl), st, .45) * max(.2 + .5 * (sl - .17), .03) / max(sl, .004);
+    bare = mix(bare, st, wallN * (real ? 1. : 0.) * smoothstep(.12, .05, lod));
+  }   // rock the map took for water: its colour is the lake's
 
   // --- meadow: clumps, darker hollows, a few stones
   vec3 grass = hasColor ? sat : mix(vec3(0.06, 0.08, 0.03), vec3(0.12, 0.11, 0.05), patch_);
@@ -1404,6 +1411,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float holds = runnel + cav * 0.8 + ledge;
     snow *= mix(1., smoothstep(0.5, 0.62, holds), steepS);
   }
+  // a few metres of wall hold no runnels: those are a mountain face's, here white stripes down a bank in the village
+  snow *= 1. - .9 * wallN * (real ? 1. : 0.);
   // on the moraine the wind scours the knolls' crowns, and snow keeps only to the boulders' tops
   // bare only where h() drew a boulder, none at the camera's feet; there the half metre survey's own
   // boulders are lumps smeared over a cell, and rock shown on their slope was a blurred brown stain.
