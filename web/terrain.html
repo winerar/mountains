@@ -2002,7 +2002,7 @@ function use(p) { gl.useProgram(p); const l = gl.getAttribLocation(p, "p"); gl.e
 // the survey under the winter's snow (drift.py): each texel the higher of its ground with the thin
 // cover and the snow's top, which drift.py gives at twice the spacing. Read without the browser's
 // colour handling, which would bend the heights
-async function underSnow(img, snowImg) {
+async function underSnow(img, snowImg, banks) {
   if (!snowImg) throw new Error("no snow cover: run drift.py");
   const px = async (im) => {
     const b = await createImageBitmap(im, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
@@ -2020,17 +2020,50 @@ async function underSnow(img, snowImg) {
     i = Math.min(i, sw - 1); j = Math.min(j, sh - 1); const k = (j * sw + i) * 4;
     return (at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1)) / 4 + (sd[k] * 256 + sd[k + 1]) / 1000;
   };
+  const hs = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     // this texel's centre on the snow's grid, whose texel is two of these
     const u = Math.max((x + .5) / 2 - .5, 0), v = Math.max((y + .5) / 2 - .5, 0), i = Math.floor(u), j = Math.floor(v), fx = u - i, fy = v - j;
     const t = (top(i, j) * (1 - fx) + top(i + 1, j) * fx) * (1 - fy) + (top(i, j + 1) * (1 - fx) + top(i + 1, j + 1) * fx) * fy;
-    const k = (y * W + x) * 4, keep = sd[(Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4 + 2] / 100;
-    const h = Math.max(ground[y * W + x] + keep, t) + 32768;
+    const keep = sd[(Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4 + 2] / 100;
+    hs[y * W + x] = Math.max(ground[y * W + x] + keep, t);
+  }
+  if (banks > 0) softenBanks(hs, W, H, banks);
+  for (let k = 0; k < W * H; k++) {
+    const h = hs[k] + 32768;
     const r = Math.floor(h / 256), gg = Math.floor(h - r * 256);
-    gd[k] = r; gd[k + 1] = gg; gd[k + 2] = Math.floor((h - r * 256 - gg) * 256);
+    gd[k * 4] = r; gd[k * 4 + 1] = gg; gd[k * 4 + 2] = Math.floor((h - r * 256 - gg) * 256);
   }
   cv.getContext("2d").putImageData(g, 0, 0);
   return cv;
+}
+// a wall a few metres high in the survey, a stream's bank or a cutting, is drawn on its grid as a
+// staircase, each step lit its own way: vertical stripes. Under a winter's snow it is a bank, so the
+// steep texels and r texels round them take the heights' mean over r, twice: a slope of 40 degrees or so
+function softenBanks(hs, W, H, r) {
+  const box = (src) => {
+    const a = new Float32Array(W * H), b = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) { let acc = 0, n = 0; const o = y * W;
+      for (let x = -r; x < W; x++) {
+        if (x + r < W) { acc += src[o + x + r]; n++; }
+        if (x - r - 1 >= 0) { acc -= src[o + x - r - 1]; n--; }
+        if (x >= 0) a[o + x] = acc / n; } }
+    for (let x = 0; x < W; x++) { let acc = 0, n = 0;
+      for (let y = -r; y < H; y++) {
+        if (y + r < H) { acc += a[(y + r) * W + x]; n++; }
+        if (y - r - 1 >= 0) { acc -= a[(y - r - 1) * W + x]; n--; }
+        if (y >= 0) b[y * W + x] = acc / n; } }
+    return b;
+  };
+  const blur = box(box(hs));
+  // steeper than 50 degrees over a texel each way: 1.2 m of rise over a metre
+  const steep = new Float32Array(W * H);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const k = y * W + x;
+    if (Math.max(Math.abs(hs[k + 1] - hs[k - 1]), Math.abs(hs[k + W] - hs[k - W])) > 1.2) steep[k] = 1;
+  }
+  const w = box(steep);
+  for (let k = 0; k < W * H; k++) { const t = Math.min(w[k] * 6, 1); hs[k] += (blur[k] - hs[k]) * t; }
 }
 async function image(src) { const i = new Image(); i.src = src; try { await i.decode(); return i; } catch (e) { return null; } }
 function texture(unit, img, internal, format, filter) {
@@ -2054,7 +2087,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const nearTag = q.get("near"), nearMeta = nearTag ? await fetch(`${name}-near-${nearTag}.json`).then(r => r.ok ? r.json() : null).catch(() => null) : null;
   let nearImg = nearMeta ? await image(`${name}-near-${nearTag}.png`) : null;
   if (nearTag && !nearImg) throw new Error("no near heights for " + nearTag);
-  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`));
+  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`), Math.round(+(q.get("banks") || 0) / (meta.m / nearMeta.step)));
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
