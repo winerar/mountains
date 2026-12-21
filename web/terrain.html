@@ -1296,6 +1296,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     fa *= k; fb.xy *= k; fb.z = bwR;
     if (rest <= 1e-3) fb.x += 1. - bwR;
   }
+  // a wall in the half metre survey (the Vispa's banks in Zermatt, a boulder's side) is a few metres
+  // high, under one pixel of the photo or the map: woods, grass or streets seen from above, smeared
+  // down it in green stripes. It is stone
+  { float wallN = nearWeight(pos.xz) * smoothstep(.55, .3, n.y);
+    fa.z += (fa.x + fa.y + fb.z) * wallN; fa.xy *= 1. - wallN; fb.z *= 1. - wallN; }
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
   { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
