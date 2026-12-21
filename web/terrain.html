@@ -1296,11 +1296,15 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     fa *= k; fb.xy *= k; fb.z = bwR;
     if (rest <= 1e-3) fb.x += 1. - bwR;
   }
-  // a wall in the half metre survey (the Vispa's banks in Zermatt, a boulder's side) is a few metres
-  // high, under one pixel of the photo or the map: woods, grass or streets seen from above, smeared
-  // down it in green stripes. It is stone
-  float wallN = nearWeight(pos.xz) * smoothstep(.55, .3, n.y);
-  fa.z += (fa.x + fa.y + fb.z) * wallN; fa.xy *= 1. - wallN; fb.z *= 1. - wallN;
+  // two buildings of different heights wall to wall are one outline on the map, the step between
+  // their roofs inside it: a staircase on the grid, its treads lit in stripes. It is a plumb wall,
+  // its way across the step over 3 m
+  float innerW = 0.;
+  if (real && bsd < -.3 && n.y < .5) {
+    const float E = 1.5;
+    vec2 gb = vec2(bldH(bld, pos.xz + vec2(E, 0)) - bldH(bld, pos.xz - vec2(E, 0)), bldH(bld, pos.xz + vec2(0, E)) - bldH(bld, pos.xz - vec2(0, E)));
+    if (length(gb) > .5) { n = normalize(vec3(-gb.x, 0., -gb.y)); innerW = 1.; }
+  }
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
   { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
@@ -1351,14 +1355,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a pixel of the half metre survey is far smaller than the satellite's 10 m: there its colour was a
   // smear over every bank, and the rock is the rock's own
   bare = mix(bare, rockProc * vec3(1.05, 1.03, 1.), NEARW * smoothstep(.3, .08, lod));
-  bare = mix(bare, rockProc * 1.2, clamp(offWater * 2., 0., 1.));
-  // and in a village such a wall is laid: the same dry stone as the houses' plinths, in its courses
-  if (hasFac && wallN > 0.) {
-    vec3 st = facTex(3., vec2(u / 7., pos.y / 3.3));
-    float sl = dot(st, vec3(.2126, .7152, .0722));
-    st = mix(vec3(sl), st, .45) * max(.2 + .5 * (sl - .17), .03) / max(sl, .004);
-    bare = mix(bare, st, wallN * (real ? 1. : 0.) * smoothstep(.12, .05, lod));
-  }   // rock the map took for water: its colour is the lake's
+  bare = mix(bare, rockProc * 1.2, clamp(offWater * 2., 0., 1.));   // rock the map took for water: its colour is the lake's
 
   // --- meadow: clumps, darker hollows, a few stones
   vec3 grass = hasColor ? sat : mix(vec3(0.06, 0.08, 0.03), vec3(0.12, 0.11, 0.05), patch_);
@@ -1411,8 +1408,6 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float holds = runnel + cav * 0.8 + ledge;
     snow *= mix(1., smoothstep(0.5, 0.62, holds), steepS);
   }
-  // a few metres of wall hold no runnels: those are a mountain face's, here white stripes down a bank in the village
-  snow *= 1. - .9 * wallN * (real ? 1. : 0.);
   // on the moraine the wind scours the knolls' crowns, and snow keeps only to the boulders' tops
   // bare only where h() drew a boulder, none at the camera's feet; there the half metre survey's own
   // boulders are lumps smeared over a cell, and rock shown on their slope was a blurred brown stain.
@@ -1452,11 +1447,16 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       snow = max(snow, rg.y * smoothstep(0.2, 0.5, n.y + 0.3 * noise(pos.xz / 3.)));   // rime clings even to steep ice
     }
   }
-  snow = max(snow, roofS);
+  snow = max(snow, roofS) * (1. - innerW);
   // the bank under the 2 m survey's water weight, where the half metre survey and drift.py's snow give
   // way to the 2 m one, bare, its rock the satellite's smear: in winter a bank of snow all the same
   if (hasNear) snow = max(snow, smoothstep(.02, .15, detLake(pos.xz).y));
   alb = mix(alb, snowC, snow);
+  // that wall between two roofs: a gable's plaster, greyed in streaks under the coping
+  if (innerW > 0.) {
+    float ua = dot(pos.xz, vec2(-n.z, n.x));
+    alb = vec3(.62, .6, .56) * (.9 + .1 * noise(vec2(ua / 1.5, pos.y / 6.))) * (1. - .12 * smoothstep(.5, .9, noise(vec2(ua / .6, pos.y / 4.)))) * (.92 + .16 * grain);
+  }
   // streets through the village
   if (fb.z > 0.2 && n.y > 0.8) {
     float mainSt; float st;
@@ -2002,7 +2002,7 @@ function use(p) { gl.useProgram(p); const l = gl.getAttribLocation(p, "p"); gl.e
 // the survey under the winter's snow (drift.py): each texel the higher of its ground with the thin
 // cover and the snow's top, which drift.py gives at twice the spacing. Read without the browser's
 // colour handling, which would bend the heights
-async function underSnow(img, snowImg, banks) {
+async function underSnow(img, snowImg) {
   if (!snowImg) throw new Error("no snow cover: run drift.py");
   const px = async (im) => {
     const b = await createImageBitmap(im, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
@@ -2020,50 +2020,17 @@ async function underSnow(img, snowImg, banks) {
     i = Math.min(i, sw - 1); j = Math.min(j, sh - 1); const k = (j * sw + i) * 4;
     return (at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1)) / 4 + (sd[k] * 256 + sd[k + 1]) / 1000;
   };
-  const hs = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     // this texel's centre on the snow's grid, whose texel is two of these
     const u = Math.max((x + .5) / 2 - .5, 0), v = Math.max((y + .5) / 2 - .5, 0), i = Math.floor(u), j = Math.floor(v), fx = u - i, fy = v - j;
     const t = (top(i, j) * (1 - fx) + top(i + 1, j) * fx) * (1 - fy) + (top(i, j + 1) * (1 - fx) + top(i + 1, j + 1) * fx) * fy;
-    const keep = sd[(Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4 + 2] / 100;
-    hs[y * W + x] = Math.max(ground[y * W + x] + keep, t);
-  }
-  if (banks > 0) softenBanks(hs, W, H, banks);
-  for (let k = 0; k < W * H; k++) {
-    const h = hs[k] + 32768;
+    const k = (y * W + x) * 4, keep = sd[(Math.min(j, sh - 1) * sw + Math.min(i, sw - 1)) * 4 + 2] / 100;
+    const h = Math.max(ground[y * W + x] + keep, t) + 32768;
     const r = Math.floor(h / 256), gg = Math.floor(h - r * 256);
-    gd[k * 4] = r; gd[k * 4 + 1] = gg; gd[k * 4 + 2] = Math.floor((h - r * 256 - gg) * 256);
+    gd[k] = r; gd[k + 1] = gg; gd[k + 2] = Math.floor((h - r * 256 - gg) * 256);
   }
   cv.getContext("2d").putImageData(g, 0, 0);
   return cv;
-}
-// a wall a few metres high in the survey, a stream's bank or a cutting, is drawn on its grid as a
-// staircase, each step lit its own way: vertical stripes. Under a winter's snow it is a bank, so the
-// steep texels and r texels round them take the heights' mean over r, twice: a slope of 40 degrees or so
-function softenBanks(hs, W, H, r) {
-  const box = (src) => {
-    const a = new Float32Array(W * H), b = new Float32Array(W * H);
-    for (let y = 0; y < H; y++) { let acc = 0, n = 0; const o = y * W;
-      for (let x = -r; x < W; x++) {
-        if (x + r < W) { acc += src[o + x + r]; n++; }
-        if (x - r - 1 >= 0) { acc -= src[o + x - r - 1]; n--; }
-        if (x >= 0) a[o + x] = acc / n; } }
-    for (let x = 0; x < W; x++) { let acc = 0, n = 0;
-      for (let y = -r; y < H; y++) {
-        if (y + r < H) { acc += a[(y + r) * W + x]; n++; }
-        if (y - r - 1 >= 0) { acc -= a[(y - r - 1) * W + x]; n--; }
-        if (y >= 0) b[y * W + x] = acc / n; } }
-    return b;
-  };
-  const blur = box(box(hs));
-  // steeper than 50 degrees over a texel each way: 1.2 m of rise over a metre
-  const steep = new Float32Array(W * H);
-  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-    const k = y * W + x;
-    if (Math.max(Math.abs(hs[k + 1] - hs[k - 1]), Math.abs(hs[k + W] - hs[k - W])) > 1.2) steep[k] = 1;
-  }
-  const w = box(steep);
-  for (let k = 0; k < W * H; k++) { const t = Math.min(w[k] * 6, 1); hs[k] += (blur[k] - hs[k]) * t; }
 }
 async function image(src) { const i = new Image(); i.src = src; try { await i.decode(); return i; } catch (e) { return null; } }
 function texture(unit, img, internal, format, filter) {
@@ -2087,7 +2054,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const nearTag = q.get("near"), nearMeta = nearTag ? await fetch(`${name}-near-${nearTag}.json`).then(r => r.ok ? r.json() : null).catch(() => null) : null;
   let nearImg = nearMeta ? await image(`${name}-near-${nearTag}.png`) : null;
   if (nearTag && !nearImg) throw new Error("no near heights for " + nearTag);
-  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`), Math.round(+(q.get("banks") || 0) / (meta.m / nearMeta.step)));
+  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`));
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
