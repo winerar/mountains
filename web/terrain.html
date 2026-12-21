@@ -264,8 +264,12 @@ void coverW(vec2 xz, out vec3 a, out vec3 b) {
   addClass(coverAt(i + ivec2(0, 1)), (1. - f.x) * f.y, a, b); addClass(coverAt(i + ivec2(1, 1)), f.x * f.y, a, b);
   // where the lidar reaches, its crowns say how much is wood: clearings, avalanche paths and lone trees
   if (lidar >= 0.) {
-    float fw = smoothstep(.05, .5, lidar), rest = 1. - a.x, k = rest > 1e-3 ? (1. - fw) / rest : 0.;
-    a.yz *= k; b *= k; if (rest <= 1e-3) a.y += 1. - fw; a.x = fw;
+    // wood the lidar does not find is open ground; scaled up with the rest, a ski station's
+    // speck of built-up ground grew a village of houses along the ridge
+    float fw = smoothstep(.05, .5, lidar), rest = 1. - a.x;
+    if (fw <= a.x) a.y += a.x - fw;
+    else { float k = rest > 1e-3 ? (1. - fw) / rest : 0.; a.yz *= k; b *= k; }
+    a.x = fw;
   }
   // where the survey reaches, it alone says where water is
   if (lk.x > 0.) { float wv = b.y * (1. - lk.x); float rest = 1. - b.y; vec3 a0 = a, b0 = b; b0.y = 0.;
@@ -1685,7 +1689,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     alb = mix(alb, wallC, hwall);
   }
   // cracks and hollows hold shadow, crests catch light
-  float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
+  // the wall between two roofs: its staircase's every tread a crease and a crest, stripes again in the
+  // sky's light. A plumb wall sees half the sky, evenly
+  float ao = innerW > 0. ? 1. : clamp(1. + cav * 0.35, 0.55, 1.15);
   // snow next to a house is in its lee: darker at the foot of the wall
   if (hwall < 0.5 && fb.z > 0.3 && lod < 1.5) {
     float occ = 0.;
@@ -1740,7 +1746,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float shS = sun.y > -0.02 ? softShadow(pos + n * max(1.5, lod * 2.), sun, lod) * cloudShadow(pos) * ridgeLit(pos.y, sun) : 0.;
   float shM = nt > 0. ? softShadow(pos + n * max(1.5, lod * 2.), moon, lod) : 0.;
   LOD = lod;
-  float view = skyView(pos, n);
+  float view = innerW > 0. ? .5 : skyView(pos, n);
   // sky light from the table, gathered around the normal
   vec3 sky = vec3(0);
   vec3 t1 = normalize(cross(n, vec3(0, 0, 1))), t2 = cross(n, t1);
