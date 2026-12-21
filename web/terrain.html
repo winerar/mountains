@@ -249,12 +249,12 @@ void addClass(int c, float w, inout vec3 a, inout vec3 b) {
   else if (c == 60) a.z += w; else if (c == 70) b.x += w; else if (c == 80) b.y += w; else if (c == 50) b.z += w;
   else a.z += w;
 }
-vec3 satColor(vec2 xz);
+vec3 satColor(vec2 xz); vec3 satBase(vec2 xz);
 float canopyCover(vec2 xz);
 void coverW(vec2 xz, out vec3 a, out vec3 b) {
   a = vec3(0); b = vec3(0);
   // the land cover is from one summer; where the satellite composite saw snow, there is snow
-  float seen = hasColor ? smoothstep(0.13, 0.17, dot(satColor(xz), vec3(0.3, 0.5, 0.2))) : 0.;
+  float seen = hasColor ? smoothstep(0.13, 0.17, dot(satBase(xz), vec3(0.3, 0.5, 0.2))) : 0.;
   vec2 lk = detLake(xz);
   float lidar = canopyCover(xz);
   // a ragged border reads better than 13 m squares
@@ -1135,10 +1135,13 @@ vec3 valleyFog(vec3 col, vec3 rd, float t) {
 }
 
 // ---- surfaces
-vec3 satColor(vec2 xz) {
+// the satellite's colour, with the 2 m photo where it reaches (satColor) or alone (satBase). What the
+// ground is (snow, glacier, water) is judged by the satellite's alone: its composite holds what lies
+// there most days, while the photo is one summer's afternoon, with a glacier's bare ice and a green river
+vec3 satPick(vec2 xz, bool photo) {
   vec2 uv = xz / (mpp * coverStep * coverSize);
   vec3 c = texture(color, uv).rgb;
-  if (hasOrtho) {
+  if (photo && hasOrtho) {
     vec2 ou = (xz - orthoOrigin) / (orthoMpp * orthoSize);
     // an explicit level: this is read inside the march's loops, where a texture's own guess is noise
     if (ou == clamp(ou, 0., 1.)) { vec4 o = textureLod(orthoTex, ou, max(log2(LOD / orthoMpp), 0.)); c = mix(c, o.rgb, o.a); }
@@ -1146,6 +1149,8 @@ vec3 satColor(vec2 xz) {
   c *= 0.2 * 1.15;   // the true-colour product maps reflectance 0..0.2 onto 0..255
   float l = dot(c, vec3(0.3, 0.5, 0.2)); return max(l + (c - l) * 1.35, 0.);   // seen through less air than the satellite
 }
+vec3 satColor(vec2 xz) { return satPick(xz, true); }
+vec3 satBase(vec2 xz) { return satPick(xz, false); }
 vec3 shadeTree(vec3 pos, vec3 rd) {
   float lod = LOD;
   vec3 pf = pos;
@@ -1296,7 +1301,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
   float offWater = fb.y * (1. - smoothstep(0.08, 0.03, length(g)));
   { float off = offWater; fb.y -= off;
-    if (hasColor && dot(satColor(pos.xz), vec3(.33)) > 0.25) fb.x += off; else fa.z += off; }
+    if (hasColor && dot(satBase(pos.xz), vec3(.33)) > 0.25) fb.x += off; else fa.z += off; }
   // what the satellite saw, with the shading of its own sun taken out
   vec3 sat = vec3(0.1);
   if (hasColor) {
@@ -1376,7 +1381,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float snowPure = 0.82 + 0.06 * grain;
   vec3 snowC = vec3(snowPure) * vec3(0.96, 0.98, 1.);
   // dirty ice and old firn show on the glaciers in the summer image; fresh snow anywhere else is white
-  if (hasColor) { float l = dot(sat, vec3(0.3, 0.5, 0.2)); snowC = mix(snowC, sat * 1.1 * (0.8 + 0.4 * grain), fb.x * smoothstep(0.2, 0.13, l)); }
+  if (hasColor) { vec3 s0 = satBase(pos.xz); float l = dot(s0, vec3(0.3, 0.5, 0.2)); snowC = mix(snowC, s0 * 1.1 * (0.8 + 0.4 * grain), fb.x * smoothstep(0.2, 0.13, l)); }
   vec3 water = waterC;
   vec3 built = hasColor ? sat * (0.7 + 0.6 * grain) : vec3(0.15);
   vec3 alb = forest * fa.x + grass * fa.y + bare * fa.z + snowC * fb.x + water * fb.y + built * fb.z;
@@ -1792,7 +1797,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       vec4 cl = clouds(rr, gl_FragCoord.xy); refl = mix(refl, cl.rgb, cl.a);
     }
     // the water itself: glacial lakes are milky turquoise, the satellite knows which
-    vec3 body = hasColor ? max(satColor(pos.xz) * 0.9, vec3(0.004)) : water;
+    vec3 body = hasColor ? max(satBase(pos.xz) * 0.9, vec3(0.004)) : water;
     // shallows near the shore show the bed
     float shallow = 1. - smoothstep(0.55, 1., fb.y);
     body = mix(body, vec3(0.09, 0.08, 0.06), shallow * 0.6 * (1. - lkw.y));

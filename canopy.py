@@ -58,6 +58,7 @@ x0, z0 = rend(n_, w_); x1, z1 = rend(s_, e_)
 cx0, cz0 = int(x0 // CELL), int(z0 // CELL)
 W, H = int(x1 // CELL) - cx0 + 1, int(z1 // CELL) - cz0 + 1
 top = np.zeros((H, W)); pos = np.zeros((H, W, 2)); crown = np.zeros((H, W)); seen = np.zeros((H, W))
+alt = np.zeros(H * W); altpos = np.zeros((H * W, 2))   # each cell's highest crown, where no top was found
 # houses stand as tall as trees: where the survey's footprints are (buildings.py), nothing is a crown
 house = None
 if os.path.exists(os.path.join(d, name + '-bld.json')):
@@ -104,9 +105,20 @@ for k, (key, href) in enumerate(sorted(dsm.items())):
     seen += np.bincount(idx, minlength=H * W).reshape(H, W)
     under = (h[yy, xx] > MIN_H) & ~in_house(rx, rz)
     crown += np.bincount(idx, weights=under[ok].astype(float), minlength=H * W).reshape(H, W)
+    hv = np.where(under, h[yy, xx], 0.)[ok]
+    o = np.lexsort((hv, idx)); last = o[np.r_[idx[o][1:] != idx[o][:-1], True]]
+    better = hv[last] > alt[idx[last]]; c = idx[last][better]
+    alt[c] = hv[last][better]; altpos[c] = np.stack([rx[ok][last][better], rz[ok][last][better]], -1)
     if k % 10 == 0: print(f'  {k + 1}/{len(dsm)}', flush=True)
 
 frac = np.where(seen > 0, crown / np.maximum(seen, 1), 0)
+# in a close wood the crowns touch and few tops fall away on every side: a cell the crowns mostly cover
+# holds a tree all the same, at its highest crown
+fill = ((top == 0) & (frac >= .35)).ravel() & (alt >= MIN_H)
+jj, ii = np.meshgrid(np.arange(W) + cx0, np.arange(H) + cz0)
+top.ravel()[fill] = alt[fill]
+pos.reshape(-1, 2)[fill] = altpos[fill] / CELL - np.stack([jj.ravel(), ii.ravel()], -1)[fill]
+print(f'{fill.sum()} trees in close woods from their highest crown', flush=True)
 img = np.dstack([np.clip(np.round(top * 5), 0, 255), np.clip(pos[..., 0] * 255, 0, 255), np.clip(pos[..., 1] * 255, 0, 255),
                  1 + np.clip(frac * 254, 0, 254)]).round().astype(np.uint8)
 Image.fromarray(img, 'RGBA').save(os.path.join(d, name + '-canopy.png'))
