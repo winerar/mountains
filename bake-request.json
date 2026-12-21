@@ -1,13 +1,21 @@
 {
- "id": "ararat-5",
+ "id": "swiss-lidar-1",
  "frames": [
   {
-   "name": "ararat-day",
-   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=4200&flora=2&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=135&sunel=40&haze=1.3&exp=0.85"
+   "name": "zermatt-before",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=1440&h=2400&aa=2&ortho=0&canopy=0"
   },
   {
-   "name": "ararat-evening",
-   "query": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280&snow=4200&flora=2&wind=0.1&strip=8&w=1440&h=2400&aa=2&sunaz=295&sunel=1&haze=1.5&lights=0.5"
+   "name": "zermatt-after",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=1440&h=2400&aa=2"
+  },
+  {
+   "name": "riffel-before",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&sunaz=100&sunel=38&haze=0.5&exp=0.85&w=1440&h=2400&aa=2&ortho=0&canopy=0"
+  },
+  {
+   "name": "riffel-after",
+   "query": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1&sunaz=100&sunel=38&haze=0.5&exp=0.85&w=1440&h=2400&aa=2"
   }
  ]
 }

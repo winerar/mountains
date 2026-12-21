@@ -81,7 +81,12 @@ uniform bool hasDet;
 // real buildings (swissBUILDINGS3D, by buildings.py): roof heights, distance to the walls, feet,
 // a number for each, and the lanes between them
 uniform sampler2D bld, bld2, laneTex;
-uniform sampler2D logsTex, winTex, railTex, stoneTex, plankTex;   // facades from photographs: old logs, a window with curtains, a balcony's boards, dry laid stone, sawn boards (alpha: rough cast render)
+uniform mediump sampler2DArray facs;   // facades from photographs, one sampler for five: 0 old logs, 1 a window with curtains, 2 a balcony's boards, 3 dry laid stone, 4 sawn boards (alpha: rough cast render)
+// swisstopo's 2 m aerial photo for the ground's colour, and the lidar's trees, one to a cell
+uniform sampler2D orthoTex, canopyTex;
+uniform bool hasOrtho, hasCanopy;
+uniform vec2 orthoOrigin, orthoSize; uniform float orthoMpp;
+uniform ivec2 canopyC0, canopySize;
 uniform bool hasFac;
 uniform bool hasBld;
 uniform vec2 bldOrigin, bldSize;   // metres, texels
@@ -245,16 +250,23 @@ void addClass(int c, float w, inout vec3 a, inout vec3 b) {
   else a.z += w;
 }
 vec3 satColor(vec2 xz);
+float canopyCover(vec2 xz);
 void coverW(vec2 xz, out vec3 a, out vec3 b) {
   a = vec3(0); b = vec3(0);
   // the land cover is from one summer; where the satellite composite saw snow, there is snow
   float seen = hasColor ? smoothstep(0.13, 0.17, dot(satColor(xz), vec3(0.3, 0.5, 0.2))) : 0.;
   vec2 lk = detLake(xz);
+  float lidar = canopyCover(xz);
   // a ragged border reads better than 13 m squares
   xz += (vec2(noise(xz / 9.), noise(xz / 9. + 5.)) - .5) * 16.;
   vec2 t = xz / (mpp * coverStep) - 0.5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);
   addClass(coverAt(i), (1. - f.x) * (1. - f.y), a, b); addClass(coverAt(i + ivec2(1, 0)), f.x * (1. - f.y), a, b);
   addClass(coverAt(i + ivec2(0, 1)), (1. - f.x) * f.y, a, b); addClass(coverAt(i + ivec2(1, 1)), f.x * f.y, a, b);
+  // where the lidar reaches, its crowns say how much is wood: clearings, avalanche paths and lone trees
+  if (lidar >= 0.) {
+    float fw = smoothstep(.05, .5, lidar), rest = 1. - a.x, k = rest > 1e-3 ? (1. - fw) / rest : 0.;
+    a.yz *= k; b *= k; if (rest <= 1e-3) a.y += 1. - fw; a.x = fw;
+  }
   // where the survey reaches, it alone says where water is
   if (lk.x > 0.) { float wv = b.y * (1. - lk.x); float rest = 1. - b.y; vec3 a0 = a, b0 = b; b0.y = 0.;
     float k = rest > 1e-3 ? (1. - wv - lk.y) / rest : 0.; a = a0 * max(k, 0.); b = b0 * max(k, 0.); b.y = wv + lk.y;
@@ -279,16 +291,34 @@ vec3 erosion(vec2 p, vec2 dir) {
 // rel: how far up its own crown the point is (0 bottom, 1 tip); id: which tree
 float treeKind(vec2 cid, float alt);
 float TREEK = 0.;   // the kind of the tree trees() found, as treeSDF's
+// the lidar's tree in a cell: x, y where its top stands in the cell, z its height (0: none); w < 0 off the survey
+vec4 canopyAt(vec2 cid) {
+  if (!hasCanopy) return vec4(-1);
+  ivec2 t = ivec2(cid) - canopyC0;
+  if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, canopySize))) return vec4(-1);
+  vec4 c = texelFetch(canopyTex, t, 0);
+  return vec4(c.gb, min(c.r * 255. / 5., 40.), 1.);
+}
+// how much of the ground the lidar's crowns cover round here, bilinear over the cells; < 0 off the survey
+float canopyCover(vec2 xz) {
+  if (!hasCanopy) return -1.;
+  vec2 t = xz / 4.2 - vec2(canopyC0) - .5; ivec2 i = ivec2(floor(t)); vec2 f = fract(t);   // 4.2: the tree cells
+  if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i + 1, canopySize))) return -1.;
+  float a = texelFetch(canopyTex, i, 0).a, b = texelFetch(canopyTex, i + ivec2(1, 0), 0).a;
+  float c = texelFetch(canopyTex, i + ivec2(0, 1), 0).a, d = texelFetch(canopyTex, i + ivec2(1, 1), 0).a;
+  return max((mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 255. - 1.) / 254., 0.);   // never a zero alpha: it would cost the colour
+}
 float trees(vec2 xz, float density, out float rel, out float id) {
   vec2 p = xz / 4.2; vec2 ip = floor(p), fp = fract(p);
   float best = 0.; rel = 0.; id = 0.;
   for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
     vec2 o = vec2(i, j); vec2 cid = ip + o;
-    if (hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
-    vec2 c = o + 0.15 + hash2(cid) * 0.7;
+    vec4 cn = canopyAt(cid);
+    if (cn.w > 0. ? cn.z <= 0. : hash(cid + 11.7) > density) continue;          // thinner at the edge of the wood
+    vec2 c = o + (cn.w > 0. ? cn.xy : 0.15 + hash2(cid) * 0.7);
     if (inBld((ip + c) * 4.2) && bldSdf((ip + c) * 4.2) < 2.) continue;   // none in the houses, as up close
     float kind = treeKind(cid, hLow((ip + c) * 4.2));
-    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
+    float ht = cn.w > 0. ? cn.z : kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 13. + 14. * hash(cid + 5.3);
     float r = (kind == 1. || kind == 4. ? .3 : kind == 2. ? .14 : kind == 3. ? .12 : .17 + .05 * hash(cid + 8.1)) * ht / 4.2;
     float d = length(fp - c) / r;
     if (d >= 1.) continue;
@@ -313,22 +343,29 @@ float treeKind(vec2 cid, float alt) {
 }
 float treeSDF(vec3 p) {
   float ground = hLow(p.xz);
-  if (p.y - ground > 30.) return p.y - ground - 28.;
-  float dens = smoothstep(0.2, 0.8, forestAt(p.xz));
-  if (dens <= 0.) return 6.;
-  float density = 0.35 + 0.6 * dens;
   vec2 ic = floor(p.xz / CELL);
+  // the lidar's trees stand as tall as they are, up to 40 m; the invented ones up to 27
+  bool lidar = canopyAt(ic).w > 0.;
+  float reach = lidar ? 42. : 30.;
+  if (p.y - ground > reach) return p.y - ground - reach + 2.;
+  float density = 0.;
+  if (!lidar) {
+    float dens = smoothstep(0.2, 0.8, forestAt(p.xz));
+    if (dens <= 0.) return 6.;
+    density = 0.35 + 0.6 * dens;
+  }
   float best = 1e3;
   for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
     vec2 cid = ic + vec2(i, j);
-    if (hash(cid + 11.7) > density) continue;
-    vec2 ctr = (cid + 0.15 + hash2(cid) * 0.7) * CELL;
+    vec4 cn = canopyAt(cid);
+    if (cn.w > 0. ? cn.z <= 0. : hash(cid + 11.7) > density) continue;
+    vec2 ctr = (cid + (cn.w > 0. ? cn.xy : 0.15 + hash2(cid) * 0.7)) * CELL;
     // the land cover's woods run over the houses: a tree there stood inside the walls, its crown
     // showing through the roof in specks
     if (inBld(ctr) && bldSdf(ctr) < 2.) continue;
     float id = hash(cid + 2.2), h1 = hash(cid + 8.1), h2 = hash(cid + 6.6), h3 = hash(cid + 1.1);
     float base = hLow(ctr), kind = treeKind(cid, base);
-    float ht = kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
+    float ht = cn.w > 0. ? cn.z : kind == 1. ? 9. + 10. * hash(cid + 5.3) : kind == 3. ? 14. + 10. * hash(cid + 5.3) : kind == 4. ? 7. + 5. * hash(cid + 5.3) : 12. + 15. * hash(cid + 5.3);
     vec3 q = p - vec3(ctr.x, base, ctr.y);
     q.xz -= (hash2(cid + 4.) - .5) * 0.05 * q.y;               // a slight lean
     float y = q.y, r = length(q.xz), a = atan(q.z, q.x);
@@ -518,7 +555,7 @@ vec4 houseWall(vec2 xz, out float wlen) {
 // ---- the kinds of house in Zermatt, from photographs: 0 a new chalet of honey larch over a
 // gneiss base, 1 an old one of dark logs on a low plinth, 2 honey larch over whitewashed
 // storeys, 3 a modern block clad in gneiss with panels of larch
-vec3 facTex(sampler2D tx, vec2 uv) { return pow(texture(tx, uv).rgb, vec3(2.2)); }
+vec3 facTex(float layer, vec2 uv) { return pow(texture(facs, vec3(uv, layer)).rgb, vec3(2.2)); }
 // Zermatt from above is mostly the old chocolate brown: dark, sun burnt larch, the big ones on a
 // whitewashed ground floor; honey larch only on the newer chalets
 int bldKind(float hy) { float k = fract(hy * 29.); return k < .25 ? 0 : k < .7 ? 1 : k < .85 ? 2 : 3; }
@@ -1101,6 +1138,11 @@ vec3 valleyFog(vec3 col, vec3 rd, float t) {
 vec3 satColor(vec2 xz) {
   vec2 uv = xz / (mpp * coverStep * coverSize);
   vec3 c = texture(color, uv).rgb;
+  if (hasOrtho) {
+    vec2 ou = (xz - orthoOrigin) / (orthoMpp * orthoSize);
+    // an explicit level: this is read inside the march's loops, where a texture's own guess is noise
+    if (ou == clamp(ou, 0., 1.)) { vec4 o = textureLod(orthoTex, ou, max(log2(LOD / orthoMpp), 0.)); c = mix(c, o.rgb, o.a); }
+  }
   c *= 0.2 * 1.15;   // the true-colour product maps reflectance 0..0.2 onto 0..255
   float l = dot(c, vec3(0.3, 0.5, 0.2)); return max(l + (c - l) * 1.35, 0.);   // seen through less air than the satellite
 }
@@ -1193,7 +1235,7 @@ vec3 shadeBuilt(vec3 pos, vec3 rd, int kind) {
     float gap = step(.55, fract(ut / .15)) * step(abs(n.y), .5) * part * smoothstep(.1, .04, lod) * (1. - BAL_HOTEL);
     alb = n.y > .5 ? (part > .5 ? snowW : bw) : mix(bw * (.9 + .2 * noise(pos.xz * 8.)), vec3(.006, .005, .005), gap);
     if (hasFac && part > .5 && abs(n.y) < .5 && BAL_HOTEL < .5) {
-      vec3 rt = facTex(railTex, vec2(ut / 1.5, 1. - clamp((pos.y - BAL_FLOOR) / 1., 0., 1.)));
+      vec3 rt = facTex(2., vec2(ut / 1.5, 1. - clamp((pos.y - BAL_FLOOR) / 1., 0., 1.)));
       alb = kd == 1 ? rt * .4 : rt;
     }
     if (n.y < -.5) under = .4;
@@ -1473,11 +1515,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
           // close grain stays grain and never reads as bricks; the photo's red is only half kept
           float lr = floor(above / .19), lv = fract(above / .19);
           // the photo is a 2 m tall piece of a 1752 log wall, ten courses: each log takes one of them
-          vec3 lg = facTex(logsTex, vec2(u / 4.5 + hash(vec2(lr, hw.y)), (floor(10. * hash(vec2(lr, 5.))) + lv) / 10.));
+          vec3 lg = facTex(0., vec2(u / 4.5 + hash(vec2(lr, hw.y)), (floor(10. * hash(vec2(lr, 5.))) + lv) / 10.));
           float ll = dot(lg, vec3(.2126, .7152, .0722));
           lg = mix(vec3(ll), lg, .5) * seam;
           // the new houses: a scan of sawn boards, nine to 1.6 m, brought to each house's honey
-          vec3 pk = facTex(plankTex, vec2(u / 1.6 + fract(hw.y * 5.), above / 1.6));
+          vec3 pk = facTex(4., vec2(u / 1.6 + fract(hw.y * 5.), above / 1.6));
           float pl = dot(pk, vec3(.2126, .7152, .0722));
           wood = kd == 1 ? dark * clamp(ll / .129, .4, 1.8) * seam * mix(.9, 1.1, tone)   // the photo's grain and cracks only: its silver grey is the weather of Vaud, Zermatt's old larch is sun burnt brown
                          : honey * clamp(pl / .12, .5, 1.6) * mix(vec3(1.), pk / max(pl, .01) * vec3(.59, 1.16, 3.), .25);
@@ -1490,7 +1532,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
         if (hasFac) {
           // the photographed dry laid stone, its own greys and lichen, a little warmer or cooler per house
           // the crop is some 7 m of the Simplon wall: stones of a span or two, the orange lichen kept faint
-          vec3 st = facTex(stoneTex, vec2(u / 7. + fract(hw.y * 13.), above / 3.3));
+          vec3 st = facTex(3., vec2(u / 7. + fract(hw.y * 13.), above / 3.3));
           float sl = dot(st, vec3(.2126, .7152, .0722));
           // half the photo's contrast: its sunlit edges and black gaps are the sun of that day, not the stone
           st = mix(vec3(sl), st, .45) * max(.2 + .5 * (sl - .17), .03) / max(sl, .004);
@@ -1498,7 +1540,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
         }
         vec3 plaster = vec3(.74, .72, .68) * (.92 + .08 * noise(vec2(u / 1.5, above / 6.)));
         // rough cast render, a scan of a square metre: only its relief, the colour stays the lime's
-        if (hasFac) plaster *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
+        if (hasFac) plaster *= mix(1., pow(texture(facs, vec3(u, above, 4.)).a, 2.2) / .5, smoothstep(.06, .02, lod));
         woodFrom = bldWoodFrom(hw.y, H);
         base = kd == 2 || (kd == 1 && H > 10.) ? plaster : gneiss;
         // the modern blocks: a band of upright larch boards on part of each wall
@@ -1509,7 +1551,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
         // the hotels: white or cream render, greyed a little under each balcony's drip
         if (real && isHotel(hw.y, H)) {
           base = mix(vec3(.80, .79, .76), vec3(.82, .76, .63), step(.5, fract(hw.y * 17.3))) * (.93 + .07 * noise(vec2(u / 3., above / 5.)));
-          if (hasFac) base *= mix(1., pow(texture(plankTex, vec2(u, above)).a, 2.2) / .5, smoothstep(.06, .02, lod));
+          if (hasFac) base *= mix(1., pow(texture(facs, vec3(u, above, 4.)).a, 2.2) / .5, smoothstep(.06, .02, lod));
           base *= 1. - .1 * smoothstep(.55, .2, fract((above - .4) / 2.7)) * step(3., above);
         }
       }
@@ -1596,7 +1638,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       // the photographed window: panes, curtains and frames together, over the whole opening
       float x0 = .5 - ww - fw, wv = (wf.x - x0) / (2. * (ww + fw)), wh = (wf.y - .28) / .54;
       float inside = step(0., wv) * step(wv, 1.) * step(0., wh) * step(wh, 1.) * inWall * (1. - smoothstep(.25, .6, max(aw.x, aw.y)));
-      vec3 wc = facTex(winTex, vec2(wv * .5 + .5 * step(.5, fract(winCell.x * .37)), 1. - wh)) * .8;
+      vec3 wc = facTex(1., vec2(wv * .5 + .5 * step(.5, fract(winCell.x * .37)), 1. - wh)) * .8;
       wallC = mix(wallC, wc, inside); hwin *= 1. - .6 * inside; frame *= 1. - inside;
     }
     if (hstyle == 4 && !hot && bldKind(hw.y) != 3 && shop < .5) {
@@ -1996,6 +2038,9 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`));
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
+  const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
+  const orthoMeta = q.get("ortho") === "0" ? null : await json(name + "-ortho.json"), orthoImg = orthoMeta ? await image(name + "-ortho.png") : null;
+  const canopyMeta = q.get("canopy") === "0" ? null : await json(name + "-canopy.json"), canopyImg = canopyMeta ? await image(name + "-canopy.png") : null;
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
     return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
   const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
@@ -2055,12 +2100,34 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(8, bld2Img, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(9, laneImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   const facs = q.get("fac") === "0" ? [] : await Promise.all(["tex/logs.png", "tex/window.png", "tex/rail.png", "tex/stone.png", "tex/planks.png"].map(image));
-  facs.forEach((im, k) => { if (!im) return; texture(11 + k, im, gl.RGBA8, gl.RGBA, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  const hasFacs = facs.length === 5 && facs.every(Boolean);
+  if (hasFacs) {
+    // one array for the five, each brought to one size (their coordinates run 0..1 whatever the size),
+    // so the ground photo and the lidar's trees still find samplers among the sixteen
+    gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, 512, 768, 5);
+    for (let k = 0; k < 5; k++) {
+      const bm = await createImageBitmap(facs[k], { resizeWidth: 512, resizeHeight: 768, resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, 512, 768, 1, gl.RGBA, gl.UNSIGNED_BYTE, bm);
+    }
     // mipmaps: a wall a few hundred metres off gets the stones' average, not a sparkle of single pixels
-    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); });
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
+  texture(12, orthoImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  // mipmaps: from a few kilometres a pixel covers dozens of the photo's
+  if (orthoImg) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+  texture(13, canopyImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   const u = use(program("fs"));
   gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
-  gl.uniform1i(u("logsTex"), 11); gl.uniform1i(u("winTex"), 12); gl.uniform1i(u("railTex"), 13); gl.uniform1i(u("stoneTex"), 14); gl.uniform1i(u("plankTex"), 15); gl.uniform1i(u("hasFac"), facs.length === 5 && facs.every(Boolean) ? 1 : 0);
+  gl.uniform1i(u("facs"), 11); gl.uniform1i(u("hasFac"), hasFacs ? 1 : 0);
+  gl.uniform1i(u("orthoTex"), 12); gl.uniform1i(u("hasOrtho"), orthoImg ? 1 : 0);
+  if (orthoMeta) { gl.uniform2f(u("orthoOrigin"), orthoMeta.x0 * meta.m, orthoMeta.y0 * meta.m); gl.uniform2f(u("orthoSize"), orthoMeta.w, orthoMeta.h); gl.uniform1f(u("orthoMpp"), meta.m / orthoMeta.step); }
+  else { gl.uniform2f(u("orthoSize"), 1, 1); gl.uniform1f(u("orthoMpp"), 1); }
+  gl.uniform1i(u("canopyTex"), 13); gl.uniform1i(u("hasCanopy"), canopyImg ? 1 : 0);
+  if (canopyMeta) { gl.uniform2i(u("canopyC0"), canopyMeta.cx0, canopyMeta.cz0); gl.uniform2i(u("canopySize"), canopyMeta.w, canopyMeta.h); }
   if (bldMeta) { gl.uniform2f(u("bldOrigin"), bldMeta.x0, bldMeta.z0); gl.uniform2f(u("bldSize"), bldMeta.w, bldMeta.h); gl.uniform1f(u("bldStep"), bldMeta.step); }
   else { gl.uniform2f(u("bldSize"), 1, 1); gl.uniform1f(u("bldStep"), 1); }
   gl.uniform1i(u("det"), 4); gl.uniform1i(u("detW"), 5); gl.uniform1i(u("rockNear"), 6); gl.uniform1i(u("hasRock"), rockImg && !nearImg ? 1 : 0); gl.uniform1i(u("hasNear"), nearImg ? 1 : 0);
