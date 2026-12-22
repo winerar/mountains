@@ -330,6 +330,10 @@ def wall_material():
     inu = math_node(nt, 'LESS_THAN', du, half)
     inv = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .2), math_node(nt, 'LESS_THAN', fv, .65))
     floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), math_node(nt, 'LESS_THAN', v, math_node(nt, 'SUBTRACT', eave, .6)))
+    # not every bay has a window: a stair, a bathroom, a chimney breast, the house's own
+    bay = math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', u, pitch))
+    bh = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bay, 12.9898), math_node(nt, 'MULTIPLY', tint, 78.233))), 43758.5453))
+    floors = math_node(nt, 'MULTIPLY', floors, math_node(nt, 'GREATER_THAN', bh, math_node(nt, 'MULTIPLY', hashed(29.), .35)))
     win = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', inu, inv), floors)
     shut = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'LESS_THAN', du, math_node(nt, 'MULTIPLY', half, 1.9)), inv), floors)
     shut = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', shut, win), math_node(nt, 'GREATER_THAN', hashed(3.), .55))
@@ -387,7 +391,7 @@ def balcony_material():
     return mat
 
 def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
-    """a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
+    """eave and wfrom are each wall triangle's. a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
     it and a rail of boards; the old houses one bay in the middle, the hotels' all along"""
     walls = ~roof; tw = t[walls]; bw = bid[walls]; pw = v[tw]
     centre = np.zeros((bid.max() + 1, 2)); cnt = np.zeros(bid.max() + 1)
@@ -396,7 +400,7 @@ def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
     for i in range(3):
         a, b = pw[:, i], pw[:, (i + 1) % 3]
         on = (np.abs(a[:, 2] - foot[bw]) < .3) & (np.abs(b[:, 2] - foot[bw]) < .3)
-        for p, q, h in zip(a[on], b[on], bw[on]):
+        for p, q, h, top, wf in zip(a[on], b[on], bw[on], eave[on], wfrom[on]):
             if kind[h] == 3: continue                             # stone clad: none
             L = np.linalg.norm(q[:2] - p[:2])
             if L < 6: continue
@@ -405,9 +409,21 @@ def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
             hotel = kind[h] == 2
             if not hotel and (np.sin(h * 78.233) * 43758.5453) % 1 < .3: continue
             lo, hi = (.06, .94) if hotel or L < 9 else (.25, .75)
-            z0 = foot[h] + max(wfrom[h], 2.9) + 1. if not hotel else foot[h] + 3.9
-            for z in np.arange(z0, foot[h] + eave[h] - 2.2, 2.9):
+            z0 = foot[h] + max(wf, 2.9) + 1. if not hotel else foot[h] + 3.9
+            for z in np.arange(z0, foot[h] + top - 2.2, 2.9):
                 boxes.append((p[:2] + d * L * lo, p[:2] + d * L * hi, n, z, dark[h]))
+    # none where a roof lies in front: a main wall over an annex's roof had its balconies over it
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    rt = t[roof]; tree = BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in rt.tolist()])
+    def clear_in_front(c0, c1, n, z):
+        for f in (.2, .5, .8):
+            p = c0 + (c1 - c0) * f + n * .8
+            # from its rail down to a storey under it: the house's own eaves overhang it, as they should
+            hit = tree.ray_cast(Vector((p[0], p[1], z + 1.5)), Vector((0, 0, -1)), 4.)
+            if hit[0] is not None: return False
+        return True
+    boxes = [b for b in boxes if clear_in_front(*b[:4])]
     if not boxes: return
     verts, faces, uvs, dk = [], [], [], []
     def box(c0, c1, n, z0, z1, out0, out1, zf, dval):
@@ -489,8 +505,9 @@ def tree_kinds():
             bm.faces.new((r0[0], r1[0], r1[1], r0[1])); bm.faces.new((r0[1], r1[1], r1[2], r0[2]))
             if fringe: bm.faces.new((r0[1], r0[3], r1[3], r1[1]))
     def finish(name, bm, mat):
-        trunk = bmesh.ops.create_cone(bm, segments=6, radius1=.02, radius2=.004, depth=1.)
-        bmesh.ops.translate(bm, verts=trunk['verts'], vec=(0, 0, .5))
+        # the trunk ends in the crown, not over it
+        trunk = bmesh.ops.create_cone(bm, segments=6, radius1=.02, radius2=.006, depth=.94)
+        bmesh.ops.translate(bm, verts=trunk['verts'], vec=(0, 0, .47))
         me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.materials.append(mat)
         ob = bpy.data.objects.new(name, me); col.objects.link(ob)
     k = 0
@@ -501,7 +518,9 @@ def tree_kinds():
         R = rng.uniform(.15, .21); whorls = int(rng.integers(20, 27)); bare_foot = rng.uniform(.03, .15)
         for i in range(whorls):
             t = i / (whorls - 1); z = bare_foot + (.97 - bare_foot) * t
-            L = R * (1 - t) ** .95 + .015
+            # the top's boughs short but there: by the crown's line alone they came to nothing and
+            # the top stood up as a needle
+            L = R * (1 - t) ** .8 + .035 * (1 - t) + .012
             for j in range(int(rng.integers(5, 8))):
                 bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.7, 1.15),
                       droop=.35 + .3 * (1 - t), up=.05, width=.42, fringe=.35)
@@ -590,10 +609,35 @@ def buildings():
     wfrom = np.where(kind == 2, eave - 2.8, np.where(tall & (h3 % .1 > .04), 5.8, 2.9) + .3 * h2)
     dark = ((kind == 0) | ((kind == 2) & ((h2 * 19) % 1 > .5))).astype(float)
     pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
-    for name, val in (('kind', kind), ('tint', h2), ('pitch', pitch), ('eave', eave), ('plinth', plinth), ('wfrom', wfrom)):
-        at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val[bid[walls]].astype(np.float32))
+    # each wall's own top over the foot: by the lowest roof of the house, a big one with a low annex
+    # had windows in its two lowest storeys and blank wall above
+    bw = bid[walls]
+    nx = np.round(along[:, 1] * 20).astype(np.int64); ny = np.round(-along[:, 0] * 20).astype(np.int64)
+    off = np.round((pw[:, 0, :2] * np.stack([along[:, 1], -along[:, 0]], 1)).sum(1) / .5).astype(np.int64)
+    _, plane = np.unique(np.stack([bw, nx, ny, off], 1), axis=0, return_inverse=True)
+    plane = plane.ravel()
+    ptop = np.full(plane.max() + 1, -1e9); np.maximum.at(ptop, plane, pw[:, :, 2].max(1))
+    wtop = ptop[plane] - foot[bw]
+    # and its eave: the lowest of its upper corners; a gable's balconies went up to the ridge, through
+    # the roof
+    # the lowest point of its top edge: the survey cuts walls into thin triangles, and the lowest of
+    # their tops was near the ground
+    weave = wtop.copy()
+    al = (pw[:, :, :2] * along[:, None, :]).sum(2)                      # each corner's place along
+    order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
+    for k in range(plane.max() + 1):
+        f = order[bounds[k]:bounds[k + 1]]
+        if len(f) < 2: continue
+        a, zz = al[f].ravel(), pw[f][:, :, 2].ravel()
+        bins = np.round(a / .5).astype(np.int64); bins -= bins.min()
+        top = np.full(bins.max() + 1, -1e9); np.maximum.at(top, bins, zz)
+        e = top[top > -1e8].min() - foot[bw[f[0]]]
+        if e > 2.5: weave[f] = min(e, wtop[f[0]])
+    wfrom_f = np.where(kind[bw] == 2, weave - 2.8, wfrom[bw])
+    for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('eave', wtop), ('plinth', plinth[bw]), ('wfrom', wfrom_f)):
+        at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val.astype(np.float32))
     me.data.materials.append(wall_material())
-    balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark)
+    balconies(v, t, roof, bid, kind, foot, weave, wfrom_f, dark)
     tr = t[roof]
     ro = mesh('roofs', v[tr].reshape(-1, 3), np.arange(len(tr) * 3), np.full(len(tr), 3))
     ro.data.materials.append(roof_material())
