@@ -509,10 +509,9 @@ float realTop(vec2 xz) {
   if (sd > 0.) return -1e5;
   float h = bldH(bld, xz), s, hh, hl;
   // never below the plain roof on the taller side, nor above it on the lower: no seam where the step
-  // ends. The taller roof's snow thins to nothing at the step, which leaves a thin line of roof where
-  // the steps go aslant; any deeper, its side stood over the step as a dark band, where the survey
-  // has the roof overhang the lower one and a height field cannot
-  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s); }
+  // ends. The taller roof's snow thins at the step to a few centimetres: to nothing, specks of dark
+  // roof showed along it
+  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s - .35); }
   return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
 }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }

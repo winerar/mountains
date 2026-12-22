@@ -149,7 +149,14 @@ for n, b in enumerate(blds):
             dd = ((t[:, None, :2] - t[None, :, :2]) ** 2).sum(-1); i, j = np.unravel_index(dd.argmax(), dd.shape)
             if dd[i, j] > .04:
                 e = t[j, :2] - t[i, :2]; nrm = np.array([-e[1], e[0]]) / math.sqrt(dd[i, j])
-                walls.append([*t[i, :2], *t[j, :2], t[:, 2].max() + shift, t[:, 2].min() + shift, *nrm])
+                # its top along it: a gable's rises to the ridge, and taken as the ridge all along, the
+                # eaves beside it fell on the lower side of the step and drew a dark slot up the gable
+                uk = (t[:, :2] - t[i, :2]) @ e / dd[i, j]; tops = []
+                for u in np.linspace(0, 1, 5):
+                    zs = [t[a, 2] + (t[b, 2] - t[a, 2]) * (u - uk[a]) / (uk[b] - uk[a])
+                          for a, b in ((0, 1), (1, 2), (2, 0)) if abs(uk[b] - uk[a]) > 1e-6 and min(uk[a], uk[b]) - 1e-6 <= u <= max(uk[a], uk[b]) + 1e-6]
+                    tops.append((max(zs) if zs else t[:, 2].max()) + shift)
+                walls.append([*t[i, :2], *t[j, :2], t[:, 2].max() + shift, t[:, 2].min() + shift, *nrm, *tops])
             continue
         i0, j0 = np.maximum(np.floor(p.min(0)).astype(int), 0); i1, j1 = np.minimum(np.ceil(p.max(0)).astype(int), [W - 1, H - 1])
         if i0 > i1 or j0 > j1: continue
@@ -165,7 +172,7 @@ for n, b in enumerate(blds):
         roof[jj[top], ii[top]] = zz[top]; foot[jj[top], ii[top]] = zmin + shift; bid[jj[top], ii[top]] = tag
 
 has = roof > -1e8; raw = roof.copy()
-walls = np.array(walls).reshape(-1, 8)
+walls = np.array(walls).reshape(-1, 13)
 walls = np.concatenate([walls, ground((walls[:, 0:2] + walls[:, 2:4]) / 2)[:, None]], 1)
 # a one-texel crack between two roofs is no lane: close it
 mask = ndimage.binary_closing(has, iterations=1) | has
@@ -193,11 +200,11 @@ def wall_steps(walls, roof, raw, mask, step, jump=2.5):
     for side in (1, -1):
         for off in (.6, 1.2, 2.):
             r = at(mid + side * nn * off)
-            on |= (r - walls[:, 8] > 2.) & (walls[:, 4] - r > jump) & (walls[:, 5] < r + 3.)
+            on |= (r - walls[:, 13] > 2.) & (walls[:, 4] - r > jump) & (walls[:, 5] < r + 3.)
     walls = walls[on]
     print(len(walls), "walls on lower roofs")
     best = np.full(mask.shape, 1e9); top = np.zeros(mask.shape)
-    for (ax, az, bx, bz, ztop, *_) in walls:
+    for (ax, az, bx, bz, _, _, _, _, *tops) in walls[:, :13]:
         i0, j0 = int((min(ax, bx) - 4 - x0) / step), int((min(az, bz) - 4 - z0) / step)
         i1, j1 = int((max(ax, bx) + 4 - x0) / step) + 1, int((max(az, bz) + 4 - z0) / step) + 1
         i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, W), min(j1, H)
@@ -208,7 +215,7 @@ def wall_steps(walls, roof, raw, mask, step, jump=2.5):
         u = np.clip(((px - ax) * ex + (pz - az) * ez) / max(L2, 1e-9), 0, 1)
         d = np.hypot(px - ax - u * ex, pz - az - u * ez)
         sub = best[j0:j1, i0:i1]; near = d < sub
-        sub[near] = d[near]; top[j0:j1, i0:i1][near] = ztop
+        sub[near] = d[near]; top[j0:j1, i0:i1][near] = np.interp(u, np.linspace(0, 1, 5), tops)[near]
     high = roof >= top - jump / 2
     s = np.where(high, -best, best)
     keep = mask & (best < 4)
