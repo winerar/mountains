@@ -80,7 +80,7 @@ uniform bool hasRock;   // towers rebuilt by sculpt.py: red bare granite, green 
 uniform bool hasDet;
 // real buildings (swissBUILDINGS3D, by buildings.py): roof heights, distance to the walls, feet,
 // a number for each, and the lanes between them
-uniform sampler2D bld, bld2, laneTex;
+uniform sampler2D bld, bld2, laneTex, bldStepTex;   // bldStepTex: the distance to a step between two roofs, grey
 uniform mediump sampler2DArray facs;   // facades from photographs, one sampler for five: 0 old logs, 1 a window with curtains, 2 a balcony's boards, 3 dry laid stone, 4 sawn boards (alpha: rough cast render)
 // swisstopo's 2 m aerial photo for the ground's colour, and the lidar's trees, one to a cell
 uniform sampler2D orthoTex, canopyTex;
@@ -110,7 +110,6 @@ uniform int cloudTex;                // 1: the deck's plan, for the phone (see m
 uniform vec2 cloudQ;                 // the plan's rows: the deck's height over the eye per metre ahead, at its bottom and top
 uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
-uniform int dbgStep;   // TEMP: 1 shows the roofs' steps as the renderer reads them
 uniform int hstyle;         // houses: 0 the first look, 1 Valais chalets, 2 chalets and, by real height, hotels, 3 the chalets as photographed, 4 four kinds from photographed walls (old logs, honey boards, plaster, stone) with solid eaves and balconies
 uniform int ZERO;          // never set, so 0; the compiler cannot know it, and loops counted with it stay loops instead of a copy of the body per turn
 uniform float zone;        // metres the belts (larch to pine, grass, lichen) sit above the Alps'
@@ -481,7 +480,7 @@ float bldH(sampler2D tx, vec2 xz) {
 }
 // where two houses stand wall to wall, one taller, the outline holds both and its distance knows no
 // wall between: the A channel is the distance to that step in the roofs, < 0 on the taller side
-float stepS(vec2 xz) { return (texture(bld, (xz - bldOrigin) / (bldStep * bldSize)).a * 255. - 128.) / 32.; }
+float stepS(vec2 xz) { return (texture(bldStepTex, (xz - bldOrigin) / (bldStep * bldSize)).r * 255. - 128.) / 32.; }
 // near a step: its signed distance, and the two roofs a metre either side of it. The sign can turn
 // where no step is, between two steps; only a real drop across it counts
 bool roofStep(vec2 xz, out float s, out float hHi, out float hLo) {
@@ -1309,8 +1308,6 @@ float crust(vec2 p) {
   return r * r * .7 + noise(p / .18) * .3;
 }
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
-  if (dbgStep == 1) { specMask = 0.; float s, hh, hl; bool v = roofStep(pos.xz, s, hh, hl);
-    return vec3(clamp(stepS(pos.xz) * .125 + .5, 0., 1.), v ? 1. : 0., clamp(-bldSdf(pos.xz) * .25, 0., 1.)) * 20.; }
   float lod = LOD;
   if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
   if (HIT >= 2) { specMask = 0.; return shadeBuilt(vec3(pos.x, pos.y - curvature(t), pos.z), rd, HIT); }
@@ -1914,7 +1911,6 @@ uniform sampler2D aaMask;
 uniform int aaOn;
 void main() {
   if (aaOn == 1 && texelFetch(aaMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard;
-  if (dbgStep == 2) { vec4 c = texture(bld, gl_FragCoord.xy / res); outColor = vec4(c.a, c.r, c.b, 1); return; }
   if (cloudTex == 1) {
     // the deck's plan for the phone, which lays it over a frame baked clear and drifts it with the wind.
     // Across: metres right of the view's heading, over one repeat of the pattern. Up: the deck's height
@@ -2087,8 +2083,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   // the roofs' distance to a step is in the alpha: read as it is, not through a premultiplied copy,
   // which would round the heights in the same texel where the alpha is low
-  const raw = async src => { const i = await image(src); return i ? createImageBitmap(i, { premultiplyAlpha: "none", colorSpaceConversion: "none" }) : null; };
-  const bldImg = bldMeta ? await raw(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
+  const bldImg = bldMeta ? await image(name + "-bld.png") : null, bldStepImg = bldMeta ? await image(name + "-bldstep.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
   const orthoMeta = q.get("ortho") === "0" ? null : await json(name + "-ortho.json"), orthoImg = orthoMeta ? await image(name + "-ortho.png") : null;
   const canopyMeta = q.get("canopy") === "0" ? null : await json(name + "-canopy.json"), canopyImg = canopyMeta ? await image(name + "-canopy.png") : null;
@@ -2148,6 +2143,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   texture(5, detWImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(6, nearImg || rockImg, gl.RGBA8, gl.RGBA, nearImg ? gl.NEAREST : gl.LINEAR);
   texture(7, bldImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
+  texture(14, bldStepImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   texture(8, bld2Img, gl.RGBA8, gl.RGBA, gl.NEAREST);
   texture(9, laneImg, gl.RGBA8, gl.RGBA, gl.LINEAR);
   const facs = q.get("fac") === "0" ? [] : await Promise.all(["tex/logs.png", "tex/window.png", "tex/rail.png", "tex/stone.png", "tex/planks.png"].map(image));
@@ -2172,7 +2168,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   if (orthoImg) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
   texture(13, canopyImg, gl.RGBA8, gl.RGBA, gl.NEAREST);
   const u = use(program("fs"));
-  gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
+  gl.uniform1i(u("bld"), 7); gl.uniform1i(u("bld2"), 8); gl.uniform1i(u("laneTex"), 9); gl.uniform1i(u("bldStepTex"), 14); gl.uniform1i(u("hasBld"), bldImg ? 1 : 0);
   gl.uniform1i(u("facs"), 11); gl.uniform1i(u("hasFac"), hasFacs ? 1 : 0);
   gl.uniform1i(u("orthoTex"), 12); gl.uniform1i(u("hasOrtho"), orthoImg ? 1 : 0);
   if (orthoMeta) { gl.uniform2f(u("orthoOrigin"), orthoMeta.x0 * meta.m, orthoMeta.y0 * meta.m); gl.uniform2f(u("orthoSize"), orthoMeta.w, orthoMeta.h); gl.uniform1f(u("orthoMpp"), meta.m / orthoMeta.step); }
@@ -2200,7 +2196,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform1f(u("cirrus"), +(q.get("cirrus") || 0)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
   gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
-  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1i(u("dbgStep"), +(q.get("dbgstep") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
   // a pixel read back after each strip: the browser's finish() does not wait, so without it the strips
   // reach the graphics card as one long piece of work, and on the sunlit frames the system resets the card

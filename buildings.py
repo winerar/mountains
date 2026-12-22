@@ -5,11 +5,11 @@
                          [--roads swissTLM3D_TLM_STRASSE.shp]
 
 Reads NAME.json (the DEM's Web Mercator window) and, when there, NAME-detail.png/-detail-w.png,
-and writes OUT_PREFIX-bld.png, OUT_PREFIX-bld2.png and OUT_PREFIX-bld.json:
+and writes OUT_PREFIX-bld.png, -bldstep.png, -bld2.png, -lane.png and -bld.json:
 
   bld.png   R,G  the roof's height, 16 bits: (z - 1000) * 64
             B    signed distance to the nearest wall, (d + 4) * 16: inside < 64, outside > 64
-            A    signed distance to the nearest step between roofs inside one outline (two houses
+  bldstep.png    signed distance to the nearest step between roofs inside one outline (two houses
                  wall to wall, one taller), 128 + d * 32: < 128 on the taller one's side; 255 or 1
                  where none is within 4 m
   bld2.png  R,G  the building's foot, the same 16 bits
@@ -152,7 +152,7 @@ bid = np.where(mask, bid2, 0)
 
 def roof_steps(roof, mask, step, jump=2.5):
     """Where houses stand wall to wall the outline holds both, and the taller one's wall above the
-    other's roof is a step in the roofs: the distance to it, signed, as the A channel. Each texel
+    other's roof is a step in the roofs: the distance to it, signed, as bldstep.png. Each texel
     takes the side of its nearest step; between two steps the sign may turn where there is no step,
     so the renderer keeps only those with a real drop across them."""
     hi = np.zeros(mask.shape, bool); lo = np.zeros(mask.shape, bool)
@@ -174,7 +174,9 @@ def enc16(a):
 r1, g1 = enc16(roof); b1 = np.clip(np.round((sdf + 4) * 16), 0, 255).astype(np.uint8)
 r2, g2 = enc16(foot)
 a1 = roof_steps(roof, mask, step)
-Image.fromarray(np.stack([r1, g1, b1, a1], -1)).save(out + "-bld.png", optimize=True)
+Image.fromarray(np.stack([r1, g1, b1], -1)).save(out + "-bld.png", optimize=True)
+# its own grey file: a browser drawing on the graphics card read an alpha channel here as all opaque
+Image.fromarray(a1).save(out + "-bldstep.png", optimize=True)
 Image.fromarray(np.stack([r2, g2, bid.astype(np.uint8)], -1)).save(out + "-bld2.png", optimize=True)
 r = int(round(7 / step)); yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
 closed = ndimage.binary_closing(mask, structure=(xx * xx + yy * yy) <= r * r, iterations=1, border_value=0)
