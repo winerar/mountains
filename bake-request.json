@@ -1,21 +1,9 @@
 {
- "id": "swiss-steps-2",
+ "id": "swiss-dbg-3",
  "frames": [
   {
-   "name": "dbg-step",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=1440&h=2400&aa=0&dbgstep=1&exp=0.05&v=2"
-  },
-  {
-   "name": "zermatt-day",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=1440&h=2400&aa=2&stepv=2"
-  },
-  {
-   "name": "zermatt-sunrise",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&w=1440&h=2400&aa=2&stepv=2"
-  },
-  {
-   "name": "zermatt-evening",
-   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=228&sunel=-1&haze=0.8&lights=0.8&w=1440&h=2400&aa=2&stepv=2"
+   "name": "dbg-map",
+   "query": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1&sunaz=165&sunel=20&haze=0.6&exp=0.85&w=1377&h=1519&aa=0&dbgstep=2"
   }
  ]
 }

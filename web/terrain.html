@@ -1914,6 +1914,7 @@ uniform sampler2D aaMask;
 uniform int aaOn;
 void main() {
   if (aaOn == 1 && texelFetch(aaMask, ivec2(gl_FragCoord.xy), 0).r < .5) discard;
+  if (dbgStep == 2) { vec4 c = texture(bld, gl_FragCoord.xy / res); outColor = vec4(c.a, c.r, c.b, 1); return; }
   if (cloudTex == 1) {
     // the deck's plan for the phone, which lays it over a frame baked clear and drifts it with the wind.
     // Across: metres right of the view's heading, over one repeat of the pattern. Up: the deck's height
