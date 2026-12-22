@@ -102,13 +102,6 @@ if sb3:
     # already in the renderer's metres (x, height, z) and seated on its ground
     d = np.load(sb3); v = d["v"].astype(np.float64)[:, [0, 2, 1]]
     blds = [v[d["t"][d["bid"] == k]] for k in np.unique(d["bid"])]
-    # the walls, for the steps between roofs
-    wt = v[d["t"][~d["roof"]]]
-    lo = wt[..., 2].min(1); far = wt[:, :, None, :2] - wt[:, None, :, :2]
-    dd = (far ** 2).sum(-1).reshape(len(wt), 9); k = dd.argmax(1); i, j = k // 3, k % 3
-    a = wt[np.arange(len(wt)), i, :2]; b = wt[np.arange(len(wt)), j, :2]
-    mid = (a + b) / 2; e = b - a; n = np.stack([-e[:, 1], e[:, 0]], 1) / np.maximum(np.hypot(*e.T), 1e-6)[:, None]
-    walls = np.concatenate([a, b, wt[..., 2].max(1)[:, None], lo[:, None], n, ground(mid)[:, None]], 1)[dd.max(1) > .04]
 else:
     allv = np.concatenate([b.reshape(-1, 3) for b in blds])
     lon, lat = to84.transform(allv[:, 0], allv[:, 1])
@@ -131,6 +124,7 @@ else:
     W = int(math.ceil((xyz[:, 0].max() + 20 - x0) / step)); H = int(math.ceil((xyz[:, 1].max() + 20 - z0) / step))
 print(f"{len(blds)} buildings, {W} x {H} texels of {step} m")
 assert W <= 8192 and H <= 8192, "too big for a texture: a coarser --step"
+walls = []
 roof = np.full((H, W), -1e9); foot = np.zeros((H, W)); bid = np.zeros((H, W), np.uint8)
 
 for n, b in enumerate(blds):
@@ -151,7 +145,12 @@ for n, b in enumerate(blds):
         p = (t[:, :2] - [x0, z0]) / step   # texel space, texel centres at +0.5
         e1, e2 = p[1] - p[0], p[2] - p[0]
         area = e1[0] * e2[1] - e1[1] * e2[0]
-        if abs(area) < 1e-6: continue       # a wall, seen from above
+        if abs(area) < 1e-6:                # a wall, seen from above: kept for the steps
+            dd = ((t[:, None, :2] - t[None, :, :2]) ** 2).sum(-1); i, j = np.unravel_index(dd.argmax(), dd.shape)
+            if dd[i, j] > .04:
+                e = t[j, :2] - t[i, :2]; nrm = np.array([-e[1], e[0]]) / math.sqrt(dd[i, j])
+                walls.append([*t[i, :2], *t[j, :2], t[:, 2].max() + shift, t[:, 2].min() + shift, *nrm])
+            continue
         i0, j0 = np.maximum(np.floor(p.min(0)).astype(int), 0); i1, j1 = np.minimum(np.ceil(p.max(0)).astype(int), [W - 1, H - 1])
         if i0 > i1 or j0 > j1: continue
         ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
@@ -166,6 +165,8 @@ for n, b in enumerate(blds):
         roof[jj[top], ii[top]] = zz[top]; foot[jj[top], ii[top]] = zmin + shift; bid[jj[top], ii[top]] = tag
 
 has = roof > -1e8; raw = roof.copy()
+walls = np.array(walls).reshape(-1, 8)
+walls = np.concatenate([walls, ground((walls[:, 0:2] + walls[:, 2:4]) / 2)[:, None]], 1)
 # a one-texel crack between two roofs is no lane: close it
 mask = ndimage.binary_closing(has, iterations=1) | has
 _, idx = ndimage.distance_transform_edt(~has, return_indices=True)
@@ -177,43 +178,22 @@ roof = roof[idx[0], idx[1]]; foot = foot[idx[0], idx[1]]
 bid2 = bid[idx[0], idx[1]]
 bid = np.where(mask, bid2, 0)
 
-def roof_steps(roof, mask, step, base, jump=2.5):
-    """Where houses stand wall to wall the outline holds both, and the taller one's wall above the
-    other's roof is a step in the roofs: the distance to it, signed, as bldstep.png. Each texel
-    takes the side of its nearest step; between two steps the sign may turn where there is no step,
-    so the renderer keeps only those with a real drop across them."""
-    hi = np.zeros(mask.shape, bool); lo = np.zeros(mask.shape, bool)
-    # both sides standing a storey over the ground (base): an underground garage's or a terrace's
-    # outline, its "roof" the ground, drew a dark wall along the house beside it
-    up = mask & (roof - base > 2.)
-    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        nb = np.roll(roof, (dy, dx), (0, 1)); nm = np.roll(up, (dy, dx), (0, 1))
-        hi |= up & nm & (roof - nb > jump); lo |= up & nm & (nb - roof > jump)
-    if not hi.any(): return np.full(mask.shape, 255, np.uint8)
-    dhi, ihi = ndimage.distance_transform_edt(~hi, return_indices=True)
-    dlo = ndimage.distance_transform_edt(~lo)
-    d = (dhi + dlo) / 2 * step                    # to the line between the two rows of texels
-    # the taller side: as high as the nearest of the step's upper texels. Judged by distance alone, or
-    # blurred straight, the side turned between neighbouring steps and drew a dark slot along roofs
-    high = roof >= roof[ihi[0], ihi[1]] - jump / 2
-    s = np.where(high, -d, d)
-    return np.where(mask, np.clip(np.round(128 + s * 32), 1, 255), 255).astype(np.uint8)
-
 def wall_steps(walls, roof, raw, mask, step, jump=2.5):
-    """bldstep.png from the walls themselves, for sources that have them as faces (swissBUILDINGS3D
-    3.0): each wall that stands on a lower roof, not on the ground, is a step, a straight line where
-    it is. Taken from the rasterised roofs instead, a step aslant the texels came out a zigzag, and
+    """bldstep.png from the walls themselves: each wall that stands on a lower roof, not on the
+    ground, is a step, a straight line where it is. Taken from the rasterised roofs instead, a step aslant the texels came out a zigzag, and
     the renderer drew the wall above it as one."""
     # a step's wall rises from a roof a storey over the ground, its own building's or a neighbour's
     # built against it, to well above that roof: just off it on one side stands that roof, which the
-    # wall reaches down to
+    # wall reaches down to, or nearly, where the upper eaves overhang it
     def at(p):
         i = np.clip(((p - [x0, z0]) / step).astype(int), 0, [W - 1, H - 1]); return raw[i[:, 1], i[:, 0]]
     mid = (walls[:, 0:2] + walls[:, 2:4]) / 2; nn = walls[:, 6:8]
     on = np.zeros(len(walls), bool)
+    # a little way off, past the eaves: just off the wall stands its own roof's overhang
     for side in (1, -1):
-        r = at(mid + side * nn * .6)
-        on |= (r - walls[:, 8] > 2.) & (walls[:, 4] - r > jump) & (walls[:, 5] < r + .7)
+        for off in (.6, 1.2, 2.):
+            r = at(mid + side * nn * off)
+            on |= (r - walls[:, 8] > 2.) & (walls[:, 4] - r > jump) & (walls[:, 5] < r + 3.)
     walls = walls[on]
     print(len(walls), "walls on lower roofs")
     best = np.full(mask.shape, 1e9); top = np.zeros(mask.shape)
@@ -239,7 +219,7 @@ def enc16(a):
     return (v >> 8).astype(np.uint8), (v & 255).astype(np.uint8)
 r1, g1 = enc16(roof); b1 = np.clip(np.round((sdf + 4) * 16), 0, 255).astype(np.uint8)
 r2, g2 = enc16(foot)
-a1 = wall_steps(walls, roof, raw, mask, step) if sb3 else roof_steps(roof, mask, step, foot)
+a1 = wall_steps(walls, roof, raw, mask, step)
 Image.fromarray(np.stack([r1, g1, b1], -1)).save(out + "-bld.png", optimize=True)
 # its own grey file: a browser drawing on the graphics card read an alpha channel here as all opaque
 Image.fromarray(a1).save(out + "-bldstep.png", optimize=True)
