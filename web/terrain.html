@@ -508,9 +508,11 @@ float realTop(vec2 xz) {
   float sd = bldSdf(xz);
   if (sd > 0.) return -1e5;
   float h = bldH(bld, xz), s, hh, hl;
-  // never below the plain roof on the taller side, nor above it on the lower: no seam where the step ends
-  // the taller roof's snow lies on up to the step: thinned there, its edge showed the dark roof
-  if (roofStep(xz, s, hh, hl)) h = s < 0. ? max(h, hh) : min(h, hl);
+  // the taller roof keeps its height up to the step, and never drops below the plain roof, so no seam
+  // where the step's reach ends; the lower one is left as it is: cut down to the step, it sank in a
+  // trench wherever the step's two sides were judged wrong. Its snow lies on up to the step: thinned
+  // there, its edge showed the dark roof
+  if (roofStep(xz, s, hh, hl) && s < 0.) h = max(h, hh);
   return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
 }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
