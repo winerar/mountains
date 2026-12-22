@@ -16,8 +16,8 @@ or frames of a place drawn by Blender's path tracer (blender/: prep.py, then sce
 at a time of day of bake.json, with a few of scene.py's options:
   {"id": "3", "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day",
    "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0}]}}
-Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are this
-folder's, as the rest."""
+Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are the
+branch's blender/, as the renderer is its web/: run here, with this computer's rights."""
 import argparse, glob, io, json, os, re, shutil, subprocess, sys, tarfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,9 +43,9 @@ def request(ref):
     return req
 
 def unpack(ref):
-    # the branch's web/ and bake.json only, and nothing that would land outside SRC
+    # the branch's web/, blender/ and bake.json only, and nothing that would land outside SRC
     shutil.rmtree(SRC, ignore_errors=True); os.makedirs(SRC)
-    with tarfile.open(fileobj=io.BytesIO(git('archive', '--format=tar', ref, 'web', 'bake.json', binary=True))) as t:
+    with tarfile.open(fileobj=io.BytesIO(git('archive', '--format=tar', ref, 'web', 'blender', 'bake.json', binary=True))) as t:
         t.extractall(SRC, filter='data')
 
 def run_bake(b, log):
@@ -106,7 +106,7 @@ def run_blender(b, log):
     data = os.path.join(HERE, 'data'); prep = os.path.join(data, 'blender', place + '.npz')
     os.makedirs(os.path.dirname(prep), exist_ok=True)
     t = time.time()
-    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'blender', 'prep.py'), data, place, os.path.join(SRC, 'bake.json'), prep],
+    r = subprocess.run([sys.executable, '-I', os.path.join(SRC, 'blender', 'prep.py'), data, place, os.path.join(SRC, 'bake.json'), prep],
                        cwd=HERE, capture_output=True, text=True, timeout=3600)
     log.append(f'prep in {time.time() - t:.0f} s\n' + r.stdout + r.stderr[-3000:])
     if r.returncode: return False
@@ -115,7 +115,7 @@ def run_blender(b, log):
         name, when = str(f.get('name', '')), str(f.get('time', ''))
         if not FRAMES.match(name) or when not in conf[place]['times']: raise ValueError('bad frame ' + name)
         tq = dict(kv.split('=', 1) for kv in conf[place]['times'][when].split('&'))
-        cmd = [exe, '-b', '--factory-startup', '-P', os.path.join(HERE, 'blender', 'scene.py'), '--',
+        cmd = [exe, '-b', '--factory-startup', '-P', os.path.join(SRC, 'blender', 'scene.py'), '--',
                prep, os.path.join(OUT, name + '.png'), '--data', data, '--tex', os.path.join(SRC, 'web', 'tex'), '--dem', q['dem'],
                '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
