@@ -1,6 +1,8 @@
 """Every tree where it stands, from swisstopo's lidar: swissSURFACE3D (the tops of trees and roofs)
 less swissALTI3D (the bare ground) gives each tree's height; its top is its place.
-Usage: python3 -I canopy.py DATA NAME S,W,N,E
+Usage: python3 -I canopy.py DATA NAME S,W,N,E [TREELINE]
+TREELINE (metres, 2450 by default as round Zermatt): above it a crown is a lift station's mast, a
+snowcat or a cliff's edge the 2 m ground missed, and is left out.
 Writes NAME-canopy.png and NAME-canopy.json, on the renderer's tree cells (4.2 m): one tree per cell,
 the tallest top in it.
   R  the tree's height, in 0.2 m (0: no tree in the cell)
@@ -22,6 +24,7 @@ CELL = 4.2          # as terrain.html's tree cells
 MIN_H = 3.          # lower is scrub, drawn as ground
 d, name = sys.argv[1], sys.argv[2]
 s_, w_, n_, e_ = map(float, sys.argv[3].split(','))
+TREELINE = float(sys.argv[4]) if len(sys.argv) > 4 else 2450.
 m = json.load(open(os.path.join(d, name + '.json')))
 nn = 2 ** m['z'] * 256
 to84 = Transformer.from_crs('EPSG:2056', 'EPSG:4326', always_xy=True)
@@ -119,6 +122,13 @@ jj, ii = np.meshgrid(np.arange(W) + cx0, np.arange(H) + cz0)
 top.ravel()[fill] = alt[fill]
 pos.reshape(-1, 2)[fill] = altpos[fill] / CELL - np.stack([jj.ravel(), ii.ravel()], -1)[fill]
 print(f'{fill.sum()} trees in close woods from their highest crown', flush=True)
+# above the treeline: a mast or a rock, which the renderer stood up as trees, from afar as blocks on the ridge
+dem = np.asarray(Image.open(os.path.join(d, name + '.png')).convert('RGB')).astype(float)
+dem = dem[..., 0] * 256 + dem[..., 1] + dem[..., 2] / 256 - 32768
+ground = dem[np.clip(((ii + .5) * CELL / m['m']).astype(int), 0, dem.shape[0] - 1), np.clip(((jj + .5) * CELL / m['m']).astype(int), 0, dem.shape[1] - 1)]
+high = ground > TREELINE
+print(f'{(high & (top > 0)).sum()} crowns above {TREELINE:.0f} m left out', flush=True)
+top[high] = 0; frac[high] = 0
 img = np.dstack([np.clip(np.round(top * 5), 0, 255), np.clip(pos[..., 0] * 255, 0, 255), np.clip(pos[..., 1] * 255, 0, 255),
                  1 + np.clip(frac * 254, 0, 254)]).round().astype(np.uint8)
 Image.fromarray(img, 'RGBA').save(os.path.join(d, name + '-canopy.png'))

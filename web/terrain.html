@@ -1704,10 +1704,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
 
   // snow and rock keep to the shape as it is; on a wall, where that ran down in strips, the light
   // takes the normal over a few cells. With the wide one the snow lay down walls in white streaks
-  n = NLIT;
+  // the wall between two roofs keeps the plumb normal it was given: the terrain's, of the staircase, striped it
+  if (innerW == 0.) n = NLIT;
   vec3 nGeo = n;   // the shape's own normal, before the relief drawn only for the light
   // --- small relief for the light only: rock grain, snow crust, grass clumps
-  if (mid > 0.) {
+  if (mid > 0. && innerW == 0.) {
     float e = max(0.15, lod);
     vec2 q = pos.xz;
     float k1 = (1. - snow) * fa.z * 1.2 + snow * 0.25 * (1. - roofS) + fa.y * 0.5;   // a roof's cushion is smooth
