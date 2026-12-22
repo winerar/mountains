@@ -1,4 +1,4 @@
 {
- "id": "blender-zermatt-2",
- "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day", "samples": 256}]}
+ "id": "release-zermatt-1",
+ "bake": {"place": "zermatt"}
 }
