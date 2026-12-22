@@ -485,7 +485,7 @@ float stepS(vec2 xz) { return (texture(bldStepTex, (xz - bldOrigin) / (bldStep *
 // where no step is, between two steps; only a real drop across it counts
 bool roofStep(vec2 xz, out float s, out float hHi, out float hLo) {
   s = stepS(xz); hHi = hLo = 0.;
-  if (abs(s) > 1.5) return false;
+  if (abs(s) > 2.5) return false;   // past the filter's reach either side, where the plain roof is right
   const float e = .4;
   vec2 g = vec2(stepS(xz + vec2(e, 0)) - stepS(xz - vec2(e, 0)), stepS(xz + vec2(0, e)) - stepS(xz - vec2(0, e)));
   if (dot(g, g) < 1e-4) return false;
@@ -508,7 +508,8 @@ float realTop(vec2 xz) {
   float sd = bldSdf(xz);
   if (sd > 0.) return -1e5;
   float h = bldH(bld, xz), s, hh, hl;
-  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? hh : hl; if (s < 0.) sd = max(sd, s); }
+  // never below the plain roof on the taller side, nor above it on the lower: no seam where the step ends
+  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s); }
   return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
 }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
