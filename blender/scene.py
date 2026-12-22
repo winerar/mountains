@@ -317,6 +317,9 @@ def buildings():
     bm = bmesh.new(); bm.from_mesh(sn.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.02)
     for f in bm.faces:
         if f.normal.z < 0: f.normal_flip()
+    # none on a spire or a mansard's steep face: grown out along their normals, the slab stood off
+    # them as a white fin
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < .5], context='FACES')
     bm.to_mesh(sn.data); bm.free()
     sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .45; sol.offset = 1.; sol.use_even_offset = True
     sn.data.materials.append(snow_material())
