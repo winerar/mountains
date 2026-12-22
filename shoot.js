@@ -19,6 +19,8 @@ const args = gpu
     : await chromium.launch({ args });
   const p = gpu ? (b.pages()[0] || await b.newPage()) : await b.newPage({ viewport });
   p.on('console', m => console.log('console', m.text()));
+  // the profile also keeps fetched files, and a replaced data file with an old date was drawn from it
+  if (gpu) await (await b.newCDPSession(p)).send('Network.setCacheDisabled', { cacheDisabled: true });
   // a crashed graphics process takes the context with it and the page would wait for ever
   await p.addInitScript(() => addEventListener('webglcontextlost', () => { window.error = window.error || 'context lost'; }, true));
   await p.goto('http://localhost:' + (process.env.PORT || 8765) + '/' + (process.env.WEB || 'web') + '/' + (process.env.PAGE || 'terrain.html') + '?' + query);
