@@ -17,7 +17,15 @@ const args = gpu
   const b = gpu
     ? await chromium.launchPersistentContext(path.join(__dirname, 'data', 'chrome-gpu-' + (process.env.PORT || 8765)), { args, channel: 'chromium', viewport })
     : await chromium.launch({ args });
-  const p = gpu ? (b.pages()[0] || await b.newPage()) : await b.newPage({ viewport });
+  // the browser closed however the frame ends: left open after a lost context, its processes held
+  // gigabytes of memory on the laptop
+  try { await shoot(b, gpu ? (b.pages()[0] || await b.newPage()) : await b.newPage({ viewport })); }
+  catch (e) { console.log(String(e && e.message || e)); process.exitCode = 1; }
+  // a crashed browser may never answer close: then out regardless, and Playwright kills what is left
+  finally { await Promise.race([b.close().catch(() => {}), new Promise(r => setTimeout(r, 15000))]); process.exit(); }
+})();
+
+async function shoot(b, p) {
   p.on('console', m => console.log('console', m.text()));
   // the profile also keeps fetched files, and a replaced data file with an old date was drawn from it
   if (gpu) await (await b.newCDPSession(p)).send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -28,11 +36,10 @@ const args = gpu
     // the page's own context: a laptop may give a high-performance one a different card
     const r = await p.evaluate(() => { const g = typeof gl !== 'undefined' ? gl : document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }); const x = g && g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
     console.log('renderer', r);
-    if (/swiftshader/i.test(r)) { console.log('no graphics card for the browser: drop GPU=1 or update the card\'s driver'); process.exit(1); }
+    if (/swiftshader/i.test(r)) throw new Error('no graphics card for the browser: drop GPU=1 or update the card\'s driver');
   }
   await p.waitForFunction(() => window.done || window.error, null, { timeout: 7000000, polling: 500 });
-  const e = await p.evaluate(() => window.error); if (e) { console.log(e); process.exit(1); }
+  const e = await p.evaluate(() => window.error); if (e) throw new Error(e);
   console.log(JSON.stringify(await p.evaluate(() => window.info)));
   await p.locator('canvas').screenshot({ path: out });
-  await b.close();
-})();
+}
