@@ -509,7 +509,8 @@ float realTop(vec2 xz) {
   if (sd > 0.) return -1e5;
   float h = bldH(bld, xz), s, hh, hl;
   // never below the plain roof on the taller side, nor above it on the lower: no seam where the step ends
-  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s); }
+  // the taller roof's snow lies on up to the step: thinned there, its edge showed the dark roof
+  if (roofStep(xz, s, hh, hl)) h = s < 0. ? max(h, hh) : min(h, hl);
   return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
 }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }

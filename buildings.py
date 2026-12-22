@@ -160,12 +160,15 @@ def roof_steps(roof, mask, step, jump=2.5):
         nb = np.roll(roof, (dy, dx), (0, 1)); nm = np.roll(mask, (dy, dx), (0, 1))
         hi |= mask & nm & (roof - nb > jump); lo |= mask & nm & (nb - roof > jump)
     if not hi.any(): return np.full(mask.shape, 255, np.uint8)
-    dhi, ihi = ndimage.distance_transform_edt(~hi, return_indices=True)
+    dhi = ndimage.distance_transform_edt(~hi)
     dlo = ndimage.distance_transform_edt(~lo)
     d = (dhi + dlo) / 2 * step                    # to the line between the two rows of texels
-    # the taller side: as high as the nearest of the step's upper texels
-    high = roof >= roof[ihi[0], ihi[1]] - jump / 2
-    s = np.where(high, -d, d)
+    # the taller side is the one nearer the step's upper row: judged by height, a sloping roof
+    # turned sides half way up, and drew a crack along it
+    s = np.where(dhi <= dlo, -d, d)
+    # the line between two rows of texels goes in stairs where the step runs aslant: a little blur
+    # lays it straight, and the roof's edge along it with it
+    s = ndimage.gaussian_filter(np.clip(s, -4, 4), 1.)
     return np.where(mask, np.clip(np.round(128 + s * 32), 1, 255), 255).astype(np.uint8)
 
 def enc16(a):
