@@ -11,8 +11,14 @@ change it; a git pull by hand can.
 A request is either a bake of a place, as bake.py does it:
   {"id": "1", "bake": {"place": "zermatt", "only": "day,night", "draft": true}}
 or frames with their own queries, each saved as it comes from the renderer:
-  {"id": "2", "frames": [{"name": "hotel-night", "query": "dem=matterhorn&w=480&h=800&..."}]}"""
-import argparse, io, json, os, re, shutil, subprocess, sys, tarfile, time
+  {"id": "2", "frames": [{"name": "hotel-night", "query": "dem=matterhorn&w=480&h=800&..."}]}
+or frames of a place drawn by Blender's path tracer (blender/: prep.py, then scene.py in Blender),
+at a time of day of bake.json, with a few of scene.py's options:
+  {"id": "3", "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day",
+   "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0}]}}
+Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are this
+folder's, as the rest."""
+import argparse, glob, io, json, os, re, shutil, subprocess, sys, tarfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves this folder off the path; bake.py beside this file is ours
@@ -82,6 +88,53 @@ def run_frames(frames, log):
         for s in servers: s.terminate()
     return ok
 
+def blender_exe():
+    if os.environ.get('BLENDER'): return os.environ['BLENDER']
+    found = sorted(glob.glob(r'C:\Program Files\Blender Foundation\Blender *\blender.exe'),
+                   key=lambda p: [int(n) for n in re.findall(r'\d+', os.path.basename(os.path.dirname(p)))])
+    return found[-1] if found else shutil.which('blender')
+
+def run_blender(b, log):
+    conf = json.load(open(os.path.join(SRC, 'bake.json')))
+    place = str(b.get('place', ''))
+    if place not in conf: raise ValueError('no place ' + place)
+    frames = b.get('frames')
+    if not isinstance(frames, list) or not 0 < len(frames) <= 10: raise ValueError('1 to 10 frames')
+    exe = blender_exe()
+    if not exe: raise ValueError('no Blender: install it, or set BLENDER')
+    q = dict(kv.split('=', 1) for kv in conf[place]['view'].split('&'))
+    data = os.path.join(HERE, 'data'); prep = os.path.join(data, 'blender', place + '.npz')
+    os.makedirs(os.path.dirname(prep), exist_ok=True)
+    t = time.time()
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'blender', 'prep.py'), data, place, os.path.join(SRC, 'bake.json'), prep],
+                       cwd=HERE, capture_output=True, text=True, timeout=3600)
+    log.append(f'prep in {time.time() - t:.0f} s\n' + r.stdout + r.stderr[-3000:])
+    if r.returncode: return False
+    ok = True
+    for f in frames:
+        name, when = str(f.get('name', '')), str(f.get('time', ''))
+        if not FRAMES.match(name) or when not in conf[place]['times']: raise ValueError('bad frame ' + name)
+        tq = dict(kv.split('=', 1) for kv in conf[place]['times'][when].split('&'))
+        cmd = [exe, '-b', '--factory-startup', '-P', os.path.join(HERE, 'blender', 'scene.py'), '--',
+               prep, os.path.join(OUT, name + '.png'), '--data', data, '--tex', os.path.join(SRC, 'web', 'tex'), '--dem', q['dem'],
+               '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
+        sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
+        if os.path.exists(sb3): cmd += ['--buildings', sb3]
+        for k, kind in (('samples', int), ('scale', int), ('exposure', float)):
+            if k in f: cmd += ['--' + k, str(kind(f[k]))]
+        if 'crop' in f:
+            if not re.match(r'^\d+,\d+,\d+,\d+$', str(f['crop'])): raise ValueError('bad crop')
+            cmd += ['--crop', str(f['crop'])]
+        t = time.time()
+        r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=3 * 3600)
+        text = '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('Fra:'))
+        log.append(f'{name}: {"done" if r.returncode == 0 else "failed"} in {time.time() - t:.0f} s\n{text[-4000:]}')
+        ok = ok and r.returncode == 0 and os.path.exists(os.path.join(OUT, name + '.png'))
+        # the linear frame is for a look on this computer: too big to send
+        exr = os.path.join(OUT, name + '.exr')
+        if os.path.exists(exr): shutil.move(exr, os.path.join(WORK, name + '.exr'))
+    return ok
+
 def publish(rid, ok, log, ref):
     with open(os.path.join(OUT, 'result.json'), 'w') as f:
         json.dump({'id': rid, 'ok': ok, 'renderer_from': git('rev-parse', ref), 'log': ''.join(log)[-20000:]}, f, indent=1)
@@ -122,6 +175,7 @@ def main():
                     unpack(ref)
                     if 'bake' in req: ok = run_bake(req['bake'], log)
                     elif 'frames' in req: ok = run_frames(req['frames'], log)
+                    elif 'blender' in req: ok = run_blender(req['blender'], log)
                     else: log.append('nothing asked')
                 except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
                     log.append('failed: ' + str(e))
