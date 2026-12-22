@@ -150,15 +150,18 @@ roof = roof[idx[0], idx[1]]; foot = foot[idx[0], idx[1]]
 bid2 = bid[idx[0], idx[1]]
 bid = np.where(mask, bid2, 0)
 
-def roof_steps(roof, mask, step, jump=2.5):
+def roof_steps(roof, mask, step, base, jump=2.5):
     """Where houses stand wall to wall the outline holds both, and the taller one's wall above the
     other's roof is a step in the roofs: the distance to it, signed, as bldstep.png. Each texel
     takes the side of its nearest step; between two steps the sign may turn where there is no step,
     so the renderer keeps only those with a real drop across them."""
     hi = np.zeros(mask.shape, bool); lo = np.zeros(mask.shape, bool)
+    # both sides standing a storey over the ground (base): an underground garage's or a terrace's
+    # outline, its "roof" the ground, drew a dark wall along the house beside it
+    up = mask & (roof - base > 2.)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        nb = np.roll(roof, (dy, dx), (0, 1)); nm = np.roll(mask, (dy, dx), (0, 1))
-        hi |= mask & nm & (roof - nb > jump); lo |= mask & nm & (nb - roof > jump)
+        nb = np.roll(roof, (dy, dx), (0, 1)); nm = np.roll(up, (dy, dx), (0, 1))
+        hi |= up & nm & (roof - nb > jump); lo |= up & nm & (nb - roof > jump)
     if not hi.any(): return np.full(mask.shape, 255, np.uint8)
     dhi, ihi = ndimage.distance_transform_edt(~hi, return_indices=True)
     dlo = ndimage.distance_transform_edt(~lo)
@@ -174,7 +177,7 @@ def enc16(a):
     return (v >> 8).astype(np.uint8), (v & 255).astype(np.uint8)
 r1, g1 = enc16(roof); b1 = np.clip(np.round((sdf + 4) * 16), 0, 255).astype(np.uint8)
 r2, g2 = enc16(foot)
-a1 = roof_steps(roof, mask, step)
+a1 = roof_steps(roof, mask, step, foot)
 Image.fromarray(np.stack([r1, g1, b1], -1)).save(out + "-bld.png", optimize=True)
 # its own grey file: a browser drawing on the graphics card read an alpha channel here as all opaque
 Image.fromarray(a1).save(out + "-bldstep.png", optimize=True)
