@@ -1,5 +1,4 @@
 {
- "id": "release-zermatt-4",
- "data": ["matterhorn-bldstep.png"],
- "bake": {"place": "zermatt"}
+ "id": "release-riffelsee-1",
+ "bake": {"place": "riffelsee"}
 }
