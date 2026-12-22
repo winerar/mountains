@@ -509,10 +509,10 @@ float realTop(vec2 xz) {
   if (sd > 0.) return -1e5;
   float h = bldH(bld, xz), s, hh, hl;
   // never below the plain roof on the taller side, nor above it on the lower: no seam where the step
-  // ends. The taller roof's snow thins to a few centimetres at the step: to nothing, a dark zigzag of
-  // roof showed along it; deeper, its side stood over the step as a dark band of wall, where the
-  // survey has the roof overhang the lower one
-  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s - .35); }
+  // ends. The taller roof's snow thins to nothing at the step, which leaves a thin line of roof where
+  // the steps go aslant; any deeper, its side stood over the step as a dark band, where the survey
+  // has the roof overhang the lower one and a height field cannot
+  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? max(h, hh) : min(h, hl); if (s < 0.) sd = max(sd, s); }
   return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
 }
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
@@ -1509,9 +1509,6 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a surveyed wall is a wall whatever the land cover map says there
   float wsd = real ? wallSdf(pos.xz) : 99.;   // a step between two roofs is a wall too
   float hwall = smoothstep(0.7, 0.45, n.y) * (real ? 1. - smoothstep(.5, 1.2, abs(wsd)) : smoothstep(0.35, 0.65, fb.z));
-  // at a step only up to the taller roof is wall: above it is its snow's edge, which drawn as wall
-  // was a dark band along the roof
-  { float st, sh, sl; if (real && hwall > 0. && roofStep(pos.xz, st, sh, sl) && pos.y > sh + .05) hwall = 0.; }
   float hwin = 0.; vec2 winCell = vec2(0);
   float shut = 0., lobby = 0., curtain = 0.;   // for the night: shutters closed, a hotel's lit lobby, a curtain drawn
   if (hwall > 0.) {
