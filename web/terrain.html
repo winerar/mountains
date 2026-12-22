@@ -1509,6 +1509,9 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   // a surveyed wall is a wall whatever the land cover map says there
   float wsd = real ? wallSdf(pos.xz) : 99.;   // a step between two roofs is a wall too
   float hwall = smoothstep(0.7, 0.45, n.y) * (real ? 1. - smoothstep(.5, 1.2, abs(wsd)) : smoothstep(0.35, 0.65, fb.z));
+  // at a step only up to the taller roof is wall: above it is its snow's edge, which drawn as wall
+  // was a dark band along the roof
+  { float st, sh, sl; if (real && hwall > 0. && roofStep(pos.xz, st, sh, sl) && pos.y > sh + .05) hwall = 0.; }
   float hwin = 0.; vec2 winCell = vec2(0);
   float shut = 0., lobby = 0., curtain = 0.;   // for the night: shutters closed, a hotel's lit lobby, a curtain drawn
   if (hwall > 0.) {
