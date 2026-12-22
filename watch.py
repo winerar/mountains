@@ -17,7 +17,11 @@ at a time of day of bake.json, with a few of scene.py's options:
   {"id": "3", "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day",
    "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0}]}}
 Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are the
-branch's blender/, as the renderer is its web/: run here, with this computer's rights."""
+branch's blender/, as the renderer is its web/: run here, with this computer's rights.
+
+Any request may first bring data files (a place's buildings, say) from the branch bake-data into
+data/, by name only, the one before kept as data/watch/prev/:
+  {"id": "4", "data": ["matterhorn-bldstep.png"], "frames": [...]}"""
 import argparse, glob, io, json, os, re, shutil, subprocess, sys, tarfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +34,8 @@ OUT = os.path.join(WORK, 'out')     # what goes to bake-results
 NAME = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
 FRAMES = re.compile(r'^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40})*$')
 RESULTS = 'bake-results'
+DATA_BRANCH = 'bake-data'
+DATA_NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*\.(png|json|npz)$')
 
 def git(*args, binary=False, env=None):
     r = subprocess.run(['git', *args], cwd=HERE, capture_output=True, env=env)
@@ -47,6 +53,20 @@ def unpack(ref):
     shutil.rmtree(SRC, ignore_errors=True); os.makedirs(SRC)
     with tarfile.open(fileobj=io.BytesIO(git('archive', '--format=tar', ref, 'web', 'blender', 'bake.json', binary=True))) as t:
         t.extractall(SRC, filter='data')
+
+def get_data(names, log):
+    # files too big for the branch's history, and data, not code: written beside the others, by name
+    if not isinstance(names, list) or not 0 < len(names) <= 20 or not all(DATA_NAME.match(str(n)) for n in names):
+        raise ValueError('data: 1 to 20 plain file names')
+    git('fetch', '-q', 'origin', '+refs/heads/' + DATA_BRANCH + ':refs/remotes/origin/' + DATA_BRANCH)
+    prev = os.path.join(WORK, 'prev'); os.makedirs(prev, exist_ok=True)
+    for n in names:
+        body = git('show', 'refs/remotes/origin/' + DATA_BRANCH + ':' + n, binary=True)
+        dst = os.path.join(HERE, 'data', n)
+        if os.path.exists(dst): shutil.copy2(dst, os.path.join(prev, n))
+        with open(dst + '.part', 'wb') as f: f.write(body)
+        os.replace(dst + '.part', dst)
+        log.append(f'data {n} {len(body)} bytes')
 
 def run_bake(b, log):
     place, only = str(b.get('place', '')), str(b.get('only', ''))
@@ -173,6 +193,7 @@ def main():
                 log, ok = [], False
                 try:
                     unpack(ref)
+                    if 'data' in req: get_data(req['data'], log)
                     if 'bake' in req: ok = run_bake(req['bake'], log)
                     elif 'frames' in req: ok = run_frames(req['frames'], log)
                     elif 'blender' in req: ok = run_blender(req['blender'], log)

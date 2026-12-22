@@ -62,10 +62,21 @@ def renderer():
         with open(p, 'rb') as f: h.update(f.read())
     return h.hexdigest()[:16]
 
+def data_key(query):
+    # and so is one drawn over other data: the buildings' files changed under a cached frame, and the
+    # bake shipped frames with the old roofs
+    dem = dict(kv.split('=', 1) for kv in query.split('&') if '=' in kv).get('dem', '')
+    d = os.path.join(HERE, 'data')
+    if not dem or not os.path.isdir(d): return ''
+    h = hashlib.sha256()
+    for f in sorted(f for f in os.listdir(d) if f.startswith(dem + '-') or f.startswith(dem + '.')):
+        st = os.stat(os.path.join(d, f)); h.update(f'{f} {st.st_size} {st.st_mtime_ns}\n'.encode())
+    return '\n' + h.hexdigest()[:16]
+
 def render(port, out, query):
     """Renders unless the same query by the same renderer is already there; a lost context gets one more try. True when done."""
     qf = out + '.query'
-    key = query + '\n' + renderer()
+    key = query + '\n' + renderer() + data_key(query)
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
     for attempt in (1, 2):
         code, text = shoot(port, out, query)
