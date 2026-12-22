@@ -7,7 +7,8 @@ Its TINs and multipatches are plain text there; the Python bindings of GDAL read
 Writes OUT.npz: v (n, 3) float32 x, y, z in the renderer's metres (y up), t (m, 3) int32
 triangles, roof (m,) bool, bid (m,) int32 the building's number.
 Each building is moved up or down as one, so no corner of its walls' level foot floats above the
-renderer's bare ground: the walls reach some metres below it, and the ground slopes under them."""
+renderer's bare ground: on a slope the uphill side goes into it, as a basement does. Roofs with no
+walls are left out."""
 import csv, os, re, sys
 import numpy as np
 from pyproj import Transformer
@@ -73,7 +74,10 @@ def main():
         if not len(k): k = np.unique(t[bid == b].ravel())
         # the walls' foot is level and the ground slopes under it: sunk until no corner of it floats
         lo = k[v[k, 1] < v[k, 1].min() + .3]
-        lift[b] = np.max(g.bare(v[lo, 0], v[lo, 2]) - v[lo, 1])
+        lift[b] = np.min(g.bare(v[lo, 0], v[lo, 2]) - v[lo, 1])
+    # a roof with no walls in the survey is a car port's or a slip of the survey's: it hung in the air
+    walled = np.zeros(len(ids), bool); walled[bid[~roof]] = True
+    keep = walled[bid]; t, roof, bid = t[keep], roof[keep], bid[keep]
     vbid = np.zeros(len(v), np.int64); vbid[t.ravel()] = np.repeat(bid, 3)
     v[:, 1] += lift[vbid]
     np.savez_compressed(outp, v=v.astype(np.float32), t=t, roof=roof, bid=bid)
