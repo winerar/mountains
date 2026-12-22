@@ -10,6 +10,11 @@ Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  
   --thin N (every Nth ray and ring of the ground: a look on a machine with little memory)
   --probe X,Y[;X,Y...] (no frame: where the camera's rays through these pixels meet the scene,
   in the renderer's metres, to check the scene against the renderer)
+  --moon SHARE (its light as a share of the sun's, as the renderer's ?moon=, once the sun is 6
+  degrees down)  --lights 0..1 (windows lit, as ?lights=)  --tsnow 1 (fresh snow on the trees)
+  --key K (the frame's mean brightness: lower for dusk and night)
+  --depth D.png (no frame: the app's depth map, as the renderer's ?depth=1 draws it)
+  --transparent (no sky in the frame: its alpha, to lay over another sky; the sky still lights it)
 The frame is linear light written as OpenEXR beside OUT.png and tone mapped here, in numpy: the
 same on every machine, whatever colour management Blender has."""
 import argparse, math, os, sys
@@ -26,6 +31,9 @@ def args():
     a.add_argument('--haze', type=float, default=.6); a.add_argument('--samples', type=int, default=256)
     a.add_argument('--scale', type=int, default=100); a.add_argument('--crop'); a.add_argument('--exposure', type=float, default=0)
     a.add_argument('--blend'); a.add_argument('--thin', type=int, default=1); a.add_argument('--probe')
+    a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
+    a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
+    a.add_argument('--depth'); a.add_argument('--transparent', action='store_true')
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()
@@ -128,13 +136,28 @@ def air(nt, surface):
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
     out = new(nt, 'ShaderNodeOutputMaterial'); link(nt, mix.outputs[0], out.inputs['Surface'])
 
-def snow_bsdf(nt):
+def snow_bsdf(nt, normal=None):
+    """snow as it is: grains of ice that pass the light deep into it, bluer the deeper (soft and a
+    little bluish in the shade), bright at a grazing look, and the odd grain a mirror turned just so
+    that the sun flashes in it: the sparkle, a few grains in each square centimetre, each its own"""
     b = new(nt, 'ShaderNodeBsdfPrincipled')
-    b.inputs['Base Color'].default_value = (.86, .89, .93, 1)
-    b.inputs['Roughness'].default_value = .65
-    b.inputs['Subsurface Weight'].default_value = .25
-    b.inputs['Subsurface Radius'].default_value = (.6, .8, 1.)
-    b.inputs['Subsurface Scale'].default_value = .02
+    b.inputs['Base Color'].default_value = (.88, .91, .95, 1)
+    b.inputs['Roughness'].default_value = .6
+    b.inputs['Subsurface Weight'].default_value = .6
+    b.inputs['Subsurface Radius'].default_value = (.5, .8, 1.4)
+    b.inputs['Subsurface Scale'].default_value = .03
+    b.inputs['Sheen Weight'].default_value = .25; b.inputs['Sheen Roughness'].default_value = .4
+    geo = new(nt, 'ShaderNodeNewGeometry')
+    n = normal if normal is not None else geo.outputs['Normal']
+    if normal is not None: link(nt, normal, b.inputs['Normal'])
+    vor = new(nt, 'ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 90.; vor.inputs['Randomness'].default_value = 1.
+    link(nt, geo.outputs['Position'], vor.inputs['Vector'])
+    grain = math_node(nt, 'LESS_THAN', vor.outputs['Distance'], .12)
+    tilt = vmath(nt, 'SUBTRACT', vor.outputs['Color'], (.5, .5, .5))
+    facet = vmath(nt, 'NORMALIZE', vmath(nt, 'ADD', n, vmath(nt, 'MULTIPLY', tilt, (1.6, 1.6, 1.6))))
+    b.inputs['Coat IOR'].default_value = 1.31; b.inputs['Coat Roughness'].default_value = .01
+    link(nt, math_node(nt, 'MULTIPLY', grain, .9), b.inputs['Coat Weight'])
+    link(nt, facet, b.inputs['Coat Normal'])
     return b
 
 def image(path, color=True):
@@ -357,6 +380,21 @@ def wall_material():
     link(nt, bump.outputs['Normal'], wall.inputs['Normal'])
     glass = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, wt.outputs['Color'], glass.inputs['Base Color'])
     glass.inputs['Roughness'].default_value = .05; glass.inputs['Specular IOR Level'].default_value = 1.
+    if A.lights > 0:
+        # lit rooms, some of them, each window its own: mostly lamplight, now and then a screen's blue
+        fl = math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9))
+        wh = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'ADD',
+             math_node(nt, 'MULTIPLY', bay, 12.9898), math_node(nt, 'MULTIPLY', fl, 39.346)), math_node(nt, 'MULTIPLY', tint, 78.233))), 43758.5453))
+        lit = math_node(nt, 'GREATER_THAN', wh, 1. - .7 * A.lights)
+        # each room its own lamp: amber, gold, a warm white, a curtain's orange or rose, now and then a screen's blue
+        pal = new(nt, 'ShaderNodeValToRGB'); link(nt, math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', wh, 7.)), pal.inputs['Fac'])
+        el = pal.color_ramp.elements; pal.color_ramp.interpolation = 'CONSTANT'
+        el[0].position = 0.; el[0].color = (1., .5, .16, 1); el[1].position = .35; el[1].color = (1., .64, .26, 1)
+        for pos, c in ((.62, (1., .76, .42, 1)), (.8, (1., .42, .14, 1)), (.9, (1., .5, .36, 1)), (.97, (.5, .62, 1., 1))):
+            e = el.new(pos); e.color = c
+        link(nt, pal.outputs['Color'], glass.inputs['Emission Color'])
+        link(nt, math_node(nt, 'MULTIPLY', lit, math_node(nt, 'ADD', 6., math_node(nt, 'MULTIPLY', math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', wh, 13.)), 9.))),
+             glass.inputs['Emission Strength'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, win, mix.inputs[0])
     link(nt, wall.outputs[0], mix.inputs[1]); link(nt, glass.outputs[0], mix.inputs[2])
     air(nt, mix.outputs[0])
@@ -385,6 +423,17 @@ def balcony_material():
     b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, mx.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .85
     up = new(nt, 'ShaderNodeMapRange'); link(nt, sep.outputs[2], up.inputs['Value'])
     up.inputs['From Min'].default_value = .6; up.inputs['From Max'].default_value = .8
+    if A.lights > 0:
+        # the lamps set under the balconies and eaves, as the chalets have them: warm light down the
+        # boards and onto the snow below, on most houses of an evening
+        down = new(nt, 'ShaderNodeMapRange'); link(nt, sep.outputs[2], down.inputs['Value'])
+        down.inputs['From Min'].default_value = -.6; down.inputs['From Max'].default_value = -.9
+        # a house's lamps on or off together: the balcony's own place, hashed
+        px = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Position'], px.inputs[0])
+        cell = math_node(nt, 'ADD', math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', px.outputs[0], 12.)), math_node(nt, 'MULTIPLY', math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', px.outputs[1], 12.)), 57.))
+        on = math_node(nt, 'GREATER_THAN', math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', cell), 43758.5453)), .4)
+        b.inputs['Emission Color'].default_value = (1., .58, .24, 1)
+        link(nt, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', down.outputs['Result'], on), 4. * A.lights), b.inputs['Emission Strength'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, up.outputs['Result'], mix.inputs[0])
     link(nt, b.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
     air(nt, mix.outputs[0])
@@ -468,6 +517,8 @@ def tree_material(name, needles, bare=False):
     # the boughs' tops slope a little: the snow lies on them in pads, the drooping tips and the
     # hanging twigs stay dark; a larch's twigs hold only a little in their forks
     f.inputs['From Min'].default_value = .84 if not bare else .95; f.inputs['From Max'].default_value = 1. if not bare else 1.1
+    # fresh snow lies on more of them, down the boughs' slopes and in a larch's twigs
+    if A.tsnow: f.inputs['From Min'].default_value -= .22; f.inputs['From Max'].default_value -= .12
     # each tree its own green: younger lighter, some with the winter's bronze
     tint = new(nt, 'ShaderNodeHueSaturation'); tint.inputs['Color'].default_value = (*needles, 1)
     link(nt, math_node(nt, 'ADD', .47, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .06)), tint.inputs['Hue'])
@@ -689,6 +740,34 @@ def sky():
     w = bpy.data.worlds.new('sky'); bpy.context.scene.world = w; nt = nodes(w)
     s = sky_node(nt); bg = new(nt, 'ShaderNodeBackground'); out = new(nt, 'ShaderNodeOutputWorld')
     link(nt, s.outputs[0], bg.inputs['Color']); link(nt, bg.outputs[0], out.inputs['Surface'])
+    if A.sunel < -3:
+        # the sky's own light once the sun's has gone: airglow and the towns' far glow low down, deep blue
+        # overhead, and the stars, a few bright and many faint; the sky texture has none of them
+        tc = new(nt, 'ShaderNodeTexCoord'); sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, tc.outputs['Generated'], sep.inputs[0])
+        up = math_node(nt, 'MAXIMUM', sep.outputs[2], 0.)
+        k = min(1., (-3 - A.sunel) / 9.)
+        glow = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, math_node(nt, 'POWER', up, .5), glow.inputs['Factor'])
+        glow.inputs['A'].default_value = (.04 * k, .05 * k, .085 * k, 1); glow.inputs['B'].default_value = (.007 * k, .013 * k, .038 * k, 1)
+        vor = new(nt, 'ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 900.; vor.inputs['Randomness'].default_value = 1.
+        link(nt, tc.outputs['Generated'], vor.inputs['Vector'])
+        star = math_node(nt, 'LESS_THAN', vor.outputs['Distance'], .035)
+        sep2 = new(nt, 'ShaderNodeSeparateColor'); link(nt, vor.outputs['Color'], sep2.inputs[0])
+        bright = math_node(nt, 'POWER', sep2.outputs[0], 14.)
+        sv = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', star, bright), math_node(nt, 'GREATER_THAN', up, .02)), .6 * k)
+        stars = new(nt, 'ShaderNodeCombineColor'); [link(nt, sv, stars.inputs[i]) for i in range(3)]
+        add = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add.inputs['Factor'].default_value = 1.
+        link(nt, glow.outputs['Result'], add.inputs['A']); link(nt, stars.outputs[0], add.inputs['B'])
+        add2 = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add2.inputs['Factor'].default_value = 1.
+        link(nt, s.outputs[0], add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
+        link(nt, add2.outputs['Result'], bg.inputs['Color'])
+    if A.sunel < -6 and A.moon > 0:
+        # the moon high opposite the sun, as the renderer has it; its strength a share of the sun's
+        az = math.radians(A.sunaz)
+        d = Vector((-math.sin(az), -math.cos(az), .8)).normalized()   # towards the moon, in Blender's axes (y north)
+        lamp = bpy.data.lights.new('moon', 'SUN'); lamp.energy = 2. * A.moon / .0025
+        lamp.angle = math.radians(.5); lamp.color = (.8, .87, 1.)
+        ob = bpy.data.objects.new('moon', lamp); bpy.context.scene.collection.objects.link(ob)
+        ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
 
 def camera():
     sc = bpy.context.scene
@@ -724,7 +803,7 @@ def render():
     sc.cycles.samples = A.samples; sc.cycles.use_denoising = True
     sc.cycles.denoiser = 'OPTIX' if kind == 'OPTIX' else 'OPENIMAGEDENOISE'
     sc.cycles.max_bounces = 6; sc.cycles.diffuse_bounces = 3; sc.cycles.glossy_bounces = 2; sc.cycles.transmission_bounces = 2
-    sc.render.film_transparent = False
+    sc.render.film_transparent = A.transparent
     sc.view_settings.view_transform = 'Standard' if 'Standard' in [e.identifier for e in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else sc.view_settings.view_transform
     exr = os.path.splitext(A.out)[0] + '.exr'
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
@@ -732,18 +811,34 @@ def render():
     bpy.ops.render.render(write_still=True)
     tone(exr, A.out)
 
+def blur(a, r):
+    """a soft spread of r pixels: three box passes each way, near enough a Gaussian"""
+    for axis in (0, 1):
+        for _ in range(3):
+            c = np.cumsum(np.pad(a, [(r + 1, r) if k == axis else (0, 0) for k in range(a.ndim)], mode='edge'), axis)
+            a = (np.take(c, range(2 * r + 1, c.shape[axis]), axis) - np.take(c, range(0, c.shape[axis] - 2 * r - 1), axis)) / (2 * r + 1)
+    return a
+
 def tone(exr, png):
-    """linear light to the frame: an exposure set by the scene's own brightness, and a filmic
-    shoulder so sunlit snow keeps its shape"""
+    """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
+    puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape"""
     im = bpy.data.images.load(os.path.abspath(exr)); w, h = im.size
-    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)[..., :3]
+    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
+    alpha = px[..., 3:4] if A.transparent else np.ones((h, w, 1), np.float32)
+    px = px[..., :3]
     lum = px @ np.array([.2126, .7152, .0722], np.float32)
-    key = np.exp(np.mean(np.log(np.clip(lum, 1e-4, None))))
-    c = px * (.18 / key) * 2 ** A.exposure
+    seen = alpha[..., 0] > .5
+    key = np.exp(np.mean(np.log(np.clip(lum[seen], 1e-4, None))))
+    c = px * (A.key / key) * 2 ** A.exposure
+    # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger
+    hot = np.clip(c - 1.5, 0, None)
+    s = max(1, round(w / 1440 * 3))
+    c = c + .08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)
     c = c * (1 + c / 4.) / (1 + c)                      # Reinhard, white at 2
     c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055)
-    out = bpy.data.images.new('frame', w, h, alpha=False)
-    rgba = np.concatenate([np.clip(c, 0, 1), np.ones((h, w, 1), np.float32)], 2)
+    out = bpy.data.images.new('frame', w, h, alpha=A.transparent)
+    # straight alpha, as a PNG holds it: the edge pixel's own colour, and how much of it there is
+    rgba = np.concatenate([np.clip(c / np.maximum(alpha, 1e-3), 0, 1), alpha], 2)
     out.pixels.foreach_set(rgba.ravel()); out.filepath_raw = os.path.abspath(png); out.file_format = 'PNG'; out.save()
     print('key', key)
 
@@ -759,6 +854,36 @@ def probe():
         print('probe', xy, ob.name if hit else 'sky', None if not hit else
               (round(loc.x + EYE[0], 1), round(loc.z + EYE[1], 1), round(EYE[2] - loc.y, 1), round(loc.length, 1)))
 
+def depth():
+    """the app's depth map: disparity, 1 at 10 m and 0 for the sky, 16 bits over red and green. Drawn
+    as the length of the camera's ray to the first thing it meets, one ray through each pixel's
+    middle, as the renderer's depth pass: an edge pixel is the one or the other, never a blend"""
+    sc = bpy.context.scene; device()
+    m = bpy.data.materials.new('distance'); nt = nodes(m)
+    cam = new(nt, 'ShaderNodeCameraData'); em = new(nt, 'ShaderNodeEmission'); out = new(nt, 'ShaderNodeOutputMaterial')
+    link(nt, cam.outputs['View Distance'], em.inputs['Color']); link(nt, em.outputs[0], out.inputs['Surface'])
+    sc.view_layers[0].material_override = m
+    w = sc.world; w.node_tree.nodes.clear(); o = w.node_tree.nodes.new('ShaderNodeOutputWorld')
+    for ob in sc.objects:
+        if ob.type == 'LIGHT': ob.hide_render = True
+    sc.cycles.samples = 1; sc.cycles.use_denoising = False; sc.cycles.max_bounces = 0
+    sc.cycles.pixel_filter_type = 'BOX'; sc.cycles.filter_width = .01; sc.cycles.seed = 0
+    sc.view_settings.view_transform = 'Standard'
+    exr = os.path.splitext(A.depth)[0] + '.exr'
+    sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
+    sc.render.filepath = os.path.abspath(exr)
+    bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(os.path.abspath(exr)); W, H = im.size
+    px = np.empty(W * H * 4, np.float32); im.pixels.foreach_get(px); t = px.reshape(H, W, 4)[..., 0]
+    v = np.where(t > 0, 10. / np.maximum(t, 10.), 0.)
+    q = np.floor(v * 65535. + .5)
+    rgb = np.stack([np.floor(q / 256.), q % 256., np.zeros_like(q)], -1) / 255.
+    img = bpy.data.images.new('depth', W, H, alpha=False); img.colorspace_settings.name = 'Non-Color'
+    img.pixels.foreach_set(np.concatenate([rgb, np.ones((H, W, 1))], 2).astype(np.float32).ravel())
+    img.filepath_raw = os.path.abspath(A.depth); img.file_format = 'PNG'; img.save()
+    print('sky share', float((t <= 0).mean()))
+
 if A.blend: bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(A.blend))
 if A.probe: probe()
+elif A.depth: depth()
 else: render()

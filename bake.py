@@ -10,9 +10,14 @@ Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers 
   --workers  browsers at once (default 2, with --gpu 1); SwiftShader takes some 3 GB each, so more than two rarely fit
   --web, --config, --out  another renderer folder (under this one), bake.json and frames folder
 
+A place whose bake.json has "blender" gets its depth and colour frames from Blender's path tracer
+(blender/prep.py, then blender/scene.py), its keys passed on: "samples", and "key" by time of day,
+the frame's mean brightness; the cloud plans still come from the renderer.
+  --blender-exe  Blender (default: the newest under Program Files, or BLENDER, or blender on the path)
+
 Renders go to data/bake/PLACE/. A frame whose query and renderer are the same as when it was rendered is kept, so
 a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more."""
-import argparse, hashlib, json, os, queue, subprocess, sys, threading, time
+import argparse, glob, hashlib, json, os, queue, re, shutil, subprocess, sys, threading, time
 import numpy as np
 from PIL import Image
 
@@ -90,6 +95,54 @@ def render(port, out, query):
         log('lost', os.path.basename(out), '' if attempt == 2 else '- once more')
     return False
 
+BLENDER_SRC = os.path.join(HERE, 'blender')
+
+def blender_exe():
+    if os.environ.get('BLENDER'): return os.environ['BLENDER']
+    found = sorted(glob.glob(r'C:\Program Files\Blender Foundation\Blender *\blender.exe'),
+                   key=lambda p: [int(n) for n in re.findall(r'\d+', os.path.basename(os.path.dirname(p)))])
+    return found[-1] if found else shutil.which('blender')
+
+def scripts_key():
+    h = hashlib.sha256()
+    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py'))):
+        with open(f, 'rb') as fh: h.update(fh.read())
+    return h.hexdigest()[:16]
+
+def blender_args(cfg, n):
+    """scene.py's options for frame n (depth, day, day-snowy, ...), from the place's times"""
+    t = n.split('-')[0]
+    q = dict(kv.split('=', 1) for kv in cfg['times']['day' if n == 'depth' else t].split('&') if '=' in kv)
+    b = cfg['blender']
+    a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
+         '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025')]
+    if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18)), '--transparent']
+    if n.endswith('-snowy'): a += ['--tsnow', '1']
+    return a
+
+def render_blender(exe, prep, cfg, out, n, draft):
+    """one frame (or the depth map) by Blender, unless the same one is already there"""
+    dem = dict(kv.split('=', 1) for kv in cfg['view'].split('&'))['dem']
+    data = os.path.join(HERE, 'data')
+    a = blender_args(cfg, n) + ['--data', data, '--tex', os.path.join(HERE, WEB, 'tex'), '--dem', dem]
+    if draft: a += ['--scale', '50']
+    sb3 = os.path.join(data, dem + '-sb3.npz')
+    if os.path.exists(sb3): a += ['--buildings', sb3]
+    if n == 'depth': a += ['--depth', out]
+    qf = out + '.query'
+    key = ' '.join(a) + '\n' + scripts_key() + data_key('dem=' + dem) + '\n' + cfg['view']
+    if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
+    t = time.time()
+    r = subprocess.run([exe, '-b', '--factory-startup', '-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a],
+                       capture_output=True, text=True, timeout=3 * 3600)
+    text = '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('Fra:'))
+    open(out + '.log', 'w').write(text)
+    if r.returncode or not os.path.exists(out):
+        log('blender failed', n, text[-1500:]); return False
+    open(qf, 'w').write(key)
+    log(f'blender {n} in {time.time() - t:.0f} s')
+    return True
+
 def serve(ports):
     # one server per browser: a page and its dozens of textures from one port are slow to share
     return [subprocess.Popen([sys.executable, '-m', 'http.server', str(p), '--bind', '127.0.0.1', '--directory', HERE],
@@ -122,9 +175,11 @@ def main():
     ap.add_argument('--gpu', action='store_true')
     ap.add_argument('--web', default='web'); ap.add_argument('--config', default=os.path.join(HERE, 'bake.json'))
     ap.add_argument('--out', default=os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames'))
+    ap.add_argument('--blender-exe', default=''); ap.add_argument('--blender-src', default='')
     a = ap.parse_args()
-    global GPU, WEB
+    global GPU, WEB, BLENDER_SRC
     GPU, WEB = a.gpu, a.web
+    if a.blender_src: BLENDER_SRC = a.blender_src
     a.workers = a.workers or (1 if a.gpu else 2)
     cfg = json.load(open(a.config))[a.place]
     # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
@@ -134,10 +189,29 @@ def main():
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
     todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
+    if cfg.get('blender'):
+        # the ground, the houses and the trees by the path tracer, one frame after another on the card;
+        # the clouds' plans are the sky's alone and stay the renderer's
+        exe = a.blender_exe or blender_exe()
+        if not exe: sys.exit('no Blender: install it, or set BLENDER')
+        prep = os.path.join(out, 'scene.npz')
+        t = time.time()
+        r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'prep.py'), os.path.join(HERE, 'data'), a.place, a.config, prep],
+                           capture_output=True, text=True, timeout=3600)
+        if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
+        log(f'prep in {time.time() - t:.0f} s')
+        for n, _ in todo:
+            if plan(n): continue
+            if not render_blender(exe, prep, cfg, os.path.join(out, n + '.png'), n, a.draft): sys.exit('blender failed: ' + n)
+        # the sky's own frame from the renderer, its sunset colours and its stars, for each time: Blender's
+        # frames leave the sky out and are laid over it by their alpha, so no rim of another sky stays
+        todo_shader = [j for j in todo if plan(j[0])] + [(n + '.sky', q) for n, q in todo if n in TIMES]
+    else:
+        todo_shader = todo
 
     ports = [8765 + i for i in range(a.workers)]
     servers = serve(ports); time.sleep(2)
-    q = queue.Queue(); [q.put(j) for j in todo]
+    q = queue.Queue(); [q.put(j) for j in todo_shader]
     failed = []
     def work(port):
         while True:
@@ -151,10 +225,18 @@ def main():
 
     try:
         if failed: sys.exit('lost twice: ' + ', '.join(failed))
+        if cfg.get('blender'):
+            for n, _ in todo:
+                if n == 'depth' or plan(n): continue
+                f = np.asarray(Image.open(os.path.join(out, n + '.png')).convert('RGBA'), np.float32) / 255.
+                sky = np.asarray(Image.open(os.path.join(out, n.split('-')[0] + '.sky.png')).convert('RGB'), np.float32) / 255.
+                al = f[..., 3:]
+                c = f[..., :3] * al + sky * (1 - al)
+                Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(out, n + '.lay.png'))
         # the sunset sky, then the look, frame by frame
         for n, _ in todo:
             if n == 'depth' or plan(n): continue
-            src = n + '.png'
+            src = n + ('.lay.png' if cfg.get('blender') else '.png')
             if n.startswith('evening') and cfg.get('dusk'):
                 subprocess.run([sys.executable, '-I', os.path.join(HERE, 'dusk.py'), os.path.join(out, src),
                                 os.path.join(out, 'depth.png'), os.path.join(out, n + '.dusk.png'), str(cfg['dusk'])], check=True)

@@ -44,6 +44,36 @@ def grid(g, eye, r, a, surface):
     y[inside] = f(x[inside], z[inside]) - curve(r[:, None].repeat(len(a), 1)[inside])
     return y
 
+def eave_drifts(data, dem, x, z, step=.5):
+    """the snow slid off the roofs: a bank along each house under the edge of its roof, highest at
+    the drip line and dying away a couple of metres out, a house's bank its own height. From the
+    roofs of NAME-sb3.npz (blender/sb3.py) where there is one; nothing elsewhere"""
+    p = os.path.join(data, dem + '-sb3.npz')
+    if not os.path.exists(p): return np.zeros(x.shape, np.float32)
+    from PIL import ImageDraw
+    from scipy import ndimage
+    d = np.load(p); v = d['v'].astype(np.float64); tri = d['t'][d['roof']]; bid = d['bid'][d['roof']]
+    x0, z0 = v[:, 0].min() - 10, v[:, 2].min() - 10
+    W = int((v[:, 0].max() + 10 - x0) / step); H = int((v[:, 2].max() + 10 - z0) / step)
+    img = Image.new('L', (W, H), 0); dr = ImageDraw.Draw(img)
+    for t in tri:
+        dr.polygon([((v[k, 0] - x0) / step, (v[k, 2] - z0) / step) for k in t], fill=1)
+    under = np.asarray(img, bool)
+    dist, (iy, ix) = ndimage.distance_transform_edt(~under, return_indices=True)
+    dist *= step
+    # each house's bank its own: some roofs shed it all, some hold it, some were cleared
+    hb = np.zeros((H, W), np.float32)
+    idx = np.zeros((H, W), np.int32)
+    for t, b in zip(tri, bid):
+        c = ((v[t, 0].mean() - x0) / step, (v[t, 2].mean() - z0) / step)
+        idx[min(H - 1, max(0, int(c[1]))), min(W - 1, max(0, int(c[0])))] = b + 1
+    near_b = idx[iy, ix]
+    amp = .35 + .75 * ((np.sin(near_b * 12.9898) * 43758.5453) % 1.)
+    bank = np.where(under, 0., amp * np.exp(-(dist / 1.7) ** 2) * (dist > 0)).astype(np.float32)
+    i = np.clip(((x - x0) / step).astype(int), 0, W - 1); j = np.clip(((z - z0) / step).astype(int), 0, H - 1)
+    inside = (x > x0) & (z > z0) & (x < x0 + W * step) & (z < z0 + H * step)
+    return np.where(inside, bank[j, i], 0.).astype(np.float32)
+
 def main():
     data, place, cfg, outp = sys.argv[1:5]
     conf = json.load(open(cfg))[place]
@@ -64,6 +94,8 @@ def main():
     fa = np.arange(head - half, head + half + da / 2, da)
     fr = rings(1., far, da, NEAREST)
     fy = grid(g, eye, fr, fa, True)
+    fx = eye[0] + fr[:, None] * np.sin(fa)[None, :]; fz = eye[2] - fr[:, None] * np.cos(fa)[None, :]
+    fy = fy + eave_drifts(data, q['dem'], fx, fz)
     wa_all = np.arange(0, 2 * math.pi, math.radians(.5))
     off = (wa_all - head + math.pi) % (2 * math.pi) - math.pi
     wa = wa_all[np.abs(off) > half - math.radians(.5)]

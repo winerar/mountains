@@ -15,7 +15,7 @@ or frames with their own queries, each saved as it comes from the renderer:
 or frames of a place drawn by Blender's path tracer (blender/: prep.py, then scene.py in Blender),
 at a time of day of bake.json, with a few of scene.py's options:
   {"id": "3", "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day",
-   "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0}]}}
+   "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0, "key": 0.18, "tsnow": 1}]}}
 Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are the
 branch's blender/, as the renderer is its web/: run here, with this computer's rights.
 
@@ -74,7 +74,9 @@ def run_bake(b, log):
     if only and not FRAMES.match(only): raise ValueError('bad frame list')
     cmd = [sys.executable, '-I', os.path.join(HERE, 'bake.py'), place, *(['--gpu'] if bake.GPU else []),
            '--web', os.path.relpath(os.path.join(SRC, 'web'), HERE), '--config', os.path.join(SRC, 'bake.json'),
-           '--out', os.path.join(OUT, 'frames')]
+           '--out', os.path.join(OUT, 'frames'), '--blender-src', os.path.join(SRC, 'blender')]
+    exe = blender_exe()
+    if exe: cmd += ['--blender-exe', exe]
     if b.get('draft'): cmd.append('--draft')
     if only: cmd += ['--only', only]
     r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=4 * 3600)
@@ -140,7 +142,9 @@ def run_blender(b, log):
                '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
         if os.path.exists(sb3): cmd += ['--buildings', sb3]
-        for k, kind in (('samples', int), ('scale', int), ('exposure', float)):
+        for k, kind in (('lights', float), ('moon', float)):
+            if k in tq: cmd += ['--' + k, str(kind(tq[k]))]
+        for k, kind in (('samples', int), ('scale', int), ('exposure', float), ('key', float), ('tsnow', int)):
             if k in f: cmd += ['--' + k, str(kind(f[k]))]
         if 'crop' in f:
             if not re.match(r'^\d+,\d+,\d+,\d+$', str(f['crop'])): raise ValueError('bad crop')
