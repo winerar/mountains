@@ -9,6 +9,9 @@ PLACE is a view in bake.json (its dem, near, w, h, fov, view, look...). Writes O
       or so, and rings as far apart as the rays, but never nearer than the survey's half metre
   wide_r, wide_a, wide_y: the same, coarse, all round outside the view: it only casts shadows
   trees (N, 4): x, y, z of the foot and the height, every tree of the lidar's canopy map
+  relief_box (x0, z0, width, depth in metres), relief_lo, relief_range: OUT-relief.png, the ground's
+      heights at the detailed survey's spacing (16 bits from lo over range), for the light: the
+      mesh far off is a few of its texels apart and smooth shaded, and the ribs and gullies were lost
 Heights are the drifted snow's top where drift.py laid it, else the bare ground; the earth's
 curve (with the air's refraction, as the renderer has it) is taken off them."""
 import json, math, os, sys
@@ -78,7 +81,20 @@ def main():
         # sunk a little: the foot stands in the snow, not on it
         ty = g.surface(tx, tz) - curve(r) - .3
         trees = np.stack([tx, ty, tz, th], 1).astype(np.float32)
-    np.savez_compressed(outp, eye=eye, target=target, fov=fov, w=w, h=h,
+    relief = {}
+    if g.det is not None:
+        mpp = g.m / g.detm['step']; W, H = g.detm['w'], g.detm['h']
+        x = g.detm['x0'] * g.m + (np.arange(W) + .5) * mpp
+        hm = np.zeros((H, W), np.float32)
+        for j0 in range(0, H, 256):
+            zz = g.detm['y0'] * g.m + (np.arange(j0, min(H, j0 + 256)) + .5) * mpp
+            X, Z = np.meshgrid(x, zz)
+            hm[j0:j0 + len(zz)] = g.surface(X.ravel(), Z.ravel()).reshape(X.shape)
+        lo, hi = float(hm.min()), float(hm.max())
+        Image.fromarray(np.round((hm - lo) / (hi - lo) * 65535).astype(np.uint16)).save(outp[:-4] + '-relief.png')
+        relief = dict(relief_box=np.array([g.detm['x0'] * g.m, g.detm['y0'] * g.m, W * mpp, H * mpp]),
+                      relief_lo=lo, relief_range=hi - lo)
+    np.savez_compressed(outp, eye=eye, target=target, fov=fov, w=w, h=h, **relief,
                         fine_r=fr.astype(np.float32), fine_a=fa.astype(np.float32), fine_y=fy,
                         wide_r=wr.astype(np.float32), wide_a=wa.astype(np.float32), wide_y=wy, trees=trees)
     print(f'view {fy.shape[0]} x {fy.shape[1]}, all round {wy.shape[0]} x {wy.shape[1]}, {len(trees)} trees')

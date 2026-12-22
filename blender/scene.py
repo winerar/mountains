@@ -173,34 +173,89 @@ def ground_material():
         ot = tex_at(nt, image(os.path.join(A.data, A.dem + '-ortho.png')), u, v)
         mix = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, ot.outputs['Alpha'], mix.inputs['Factor'])
         link(nt, base, mix.inputs['A']); link(nt, ot.outputs['Color'], mix.inputs['B']); base = mix.outputs['Result']
-    # the photos are of summer: their grass a winter's dun, a little darker
+    pos = geo.outputs['Position']
+    def noise(scale, detail, stretch=(1., 1., 1.), rough=.55):
+        m = new(nt, 'ShaderNodeMapping'); m.inputs['Scale'].default_value = stretch
+        link(nt, pos, m.inputs['Vector'])
+        n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = scale; n.inputs['Detail'].default_value = detail
+        n.inputs['Roughness'].default_value = rough; link(nt, m.outputs[0], n.inputs['Vector']); return n.outputs['Factor']
+    # the photos are of summer and, on the high faces, some 13 m a pixel: their grass a winter's dun,
+    # and the rock's grain drawn in: gneiss in bands, streaked down the cliffs by water, broken in
+    # blocks, at scales from tens of metres to a hand
     hsv = new(nt, 'ShaderNodeHueSaturation'); link(nt, base, hsv.inputs['Color'])
-    hsv.inputs['Saturation'].default_value = .45; hsv.inputs['Value'].default_value = .8
-    rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, hsv.outputs['Color'], rock.inputs['Base Color']); rock.inputs['Roughness'].default_value = .9
-    # the survey is a metre or two apart where it is finest: the cracks and lumps below that, as bump
-    rough = new(nt, 'ShaderNodeTexNoise'); rough.inputs['Scale'].default_value = .6; rough.inputs['Detail'].default_value = 8.
-    link(nt, geo.outputs['Position'], rough.inputs['Vector'])
-    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .5; bump.inputs['Distance'].default_value = .6
-    link(nt, rough.outputs['Factor'], bump.inputs['Height']); link(nt, bump.outputs['Normal'], rock.inputs['Normal'])
-    # snow where the ground is not too steep to hold it, its edge ragged
-    sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sep.inputs[0])
-    # in patches where the slope is middling: blown off the ribs, kept in the hollows, by noise
-    # at two scales, the gullies' and the stones'
-    noise = new(nt, 'ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = .05; noise.inputs['Detail'].default_value = 6.
-    link(nt, geo.outputs['Position'], noise.inputs['Vector'])
-    fine = new(nt, 'ShaderNodeTexNoise'); fine.inputs['Scale'].default_value = .7; fine.inputs['Detail'].default_value = 4.
-    link(nt, geo.outputs['Position'], fine.inputs['Vector'])
-    jit = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise.outputs['Factor'], .5), .6),
-                    math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', fine.outputs['Factor'], .5), .6))
+    hsv.inputs['Saturation'].default_value = .45; hsv.inputs['Value'].default_value = .62
+    bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
+    streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
+    vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
+    link(nt, pos, vor.inputs['Vector'])
+    blocks = math_node(nt, 'MINIMUM', math_node(nt, 'MULTIPLY', vor.outputs['Distance'], 6.), 1.)
+    grain = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bands, .5), math_node(nt, 'MULTIPLY', streaks, .5))
+    shade = math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', .35, math_node(nt, 'MULTIPLY', grain, 1.3)),
+                      math_node(nt, 'ADD', .65, math_node(nt, 'MULTIPLY', blocks, .35)))
+    sh3 = new(nt, 'ShaderNodeCombineXYZ')
+    for i in range(3): link(nt, shade, sh3.inputs[i])
+    rc = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); rc.inputs['Factor'].default_value = 1.
+    link(nt, hsv.outputs['Color'], rc.inputs['A']); link(nt, sh3.outputs[0], rc.inputs['B'])
+    rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, rc.outputs['Result'], rock.inputs['Base Color']); rock.inputs['Roughness'].default_value = .9
+    # the survey's own ribs and gullies, from its heights over the mesh's: the mesh far off is a few
+    # of its texels apart, smooth shaded, and the faces looked melted
+    survey = None
+    rp = os.path.splitext(A.prep)[0] + '-relief.png'
+    if 'relief_box' in P and os.path.exists(rp):
+        bx = P['relief_box']
+        ru = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2]))
+        rv = math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))
+        rt = tex_at(nt, image(rp, color=False), ru, rv, ext='EXTEND')
+        hgt = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', rt.outputs['Color'], float(P['relief_range'])), float(P['relief_lo']))
+        sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, sp.inputs[0])
+        resid = math_node(nt, 'SUBTRACT', hgt, math_node(nt, 'ADD', sp.outputs[2], float(EYE[1])))
+        # faded out at the map's edge, where its heights stop
+        edge = math_node(nt, 'MINIMUM', math_node(nt, 'MINIMUM', ru, rv), math_node(nt, 'MINIMUM', math_node(nt, 'SUBTRACT', 1., ru), math_node(nt, 'SUBTRACT', 1., rv)))
+        fade = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, edge, fade.inputs['Value'])
+        fade.inputs['From Min'].default_value = 0.; fade.inputs['From Max'].default_value = .04
+        survey = math_node(nt, 'MULTIPLY', resid, fade.outputs['Result'])
+    relief = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', grain, 2.), math_node(nt, 'MULTIPLY', blocks, .8))
+    relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', noise(1.5, 6.), .25))
+    # the survey's relief turns the snow too; the rock's own grain only its light: by the grain the
+    # snow flickered from pixel to pixel, a grey salt over the slopes
+    landN = geo.outputs['Normal']
+    if survey is not None:
+        sbump = new(nt, 'ShaderNodeBump'); sbump.inputs['Distance'].default_value = 1.
+        link(nt, survey, sbump.inputs['Height']); landN = sbump.outputs['Normal']
+    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .6; bump.inputs['Distance'].default_value = 1.
+    link(nt, relief, bump.inputs['Height']); link(nt, landN, bump.inputs['Normal']); link(nt, bump.outputs['Normal'], rock.inputs['Normal'])
+    # snow where the ground is not too steep to hold it, blown off the ribs, kept in the hollows and
+    # on the bands' ledges, its edge ragged
+    sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, landN, sep.inputs[0])
+    coarse = noise(.05, 6.); fine = noise(.7, 4.)
+    jit = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', coarse, .5), .35),
+                    math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', fine, .5), .3))
+    jit = math_node(nt, 'ADD', jit, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', bands, .5), .25))
     ny = math_node(nt, 'ADD', sep.outputs[2], jit)
     held = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, ny, held.inputs['Value'])
-    # bare from some 45 degrees, whole below 33: the rock bands and cliffs stand out of it
-    held.inputs['From Min'].default_value = .7; held.inputs['From Max'].default_value = .84
-    mixs = new(nt, 'ShaderNodeMixShader'); link(nt, held.outputs['Result'], mixs.inputs[0])
+    # bare from some 42 degrees, whole below 30: the rock bands and cliffs stand out of it
+    held.inputs['From Min'].default_value = .74; held.inputs['From Max'].default_value = .87
+    # and on the steep faces, in the ledges and gullies a few metres apart: from afar a face speckled
+    # white, as the Matterhorn's in winter
+    lm = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, noise(.08, 5., (1., 1., 3.5)), lm.inputs['Value'])
+    lm.inputs['From Min'].default_value = .55; lm.inputs['From Max'].default_value = .62
+    steep = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, sep.outputs[2], steep.inputs['Value'])
+    steep.inputs['From Min'].default_value = .3; steep.inputs['From Max'].default_value = .55
+    ledges = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', lm.outputs['Result'], steep.outputs['Result']), .75)
+    hold = math_node(nt, 'MAXIMUM', held.outputs['Result'], ledges)
+    mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)
-    # the wind's ripples and the lumps of what lies under it
-    sb = new(nt, 'ShaderNodeBump'); sb.inputs['Strength'].default_value = .25; sb.inputs['Distance'].default_value = .3
-    link(nt, fine.outputs['Factor'], sb.inputs['Height']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
+    # wind packed and fresh snow a shade apart, in drifts
+    drift = noise(.15, 4., (1., .25, 1.))
+    sc = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, drift, sc.inputs['Factor'])
+    sc.inputs['A'].default_value = (.80, .84, .89, 1); sc.inputs['B'].default_value = (.9, .92, .95, 1)
+    link(nt, sc.outputs['Result'], sn.inputs['Base Color'])
+    # the wind's ripples, long across it, and the lumps of the stones under it
+    ripple = noise(2.5, 3., (1., .15, 1.))
+    sr = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', ripple, .3), math_node(nt, 'MULTIPLY', fine, 1.))
+    sb = new(nt, 'ShaderNodeBump'); sb.inputs['Strength'].default_value = .3; sb.inputs['Distance'].default_value = .4
+    link(nt, sr, sb.inputs['Height']); link(nt, landN, sb.inputs['Normal'])
+    link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
     link(nt, rock.outputs[0], mixs.inputs[1]); link(nt, sn.outputs[0], mixs.inputs[2])
     air(nt, mixs.outputs[0])
     return mat
@@ -211,43 +266,173 @@ def snow_material():
     return mat
 
 def wall_material():
-    """the four walls of web/tex, one per house by its number, and windows a storey apart"""
+    """Zermatt's walls as the renderer draws them from photographs: old larch burnt near black, the
+    new houses' honey boards, on a storey or two of whitewash or dry laid stone; the hotels rendered
+    in white, cream, ochre or salmon up to a wooden top floor. Each house with its own shade, its
+    windows' spacing and size, shutters on some"""
     mat = bpy.data.materials.new('walls'); nt = nodes(mat)
     uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'wall'
-    attr = new(nt, 'ShaderNodeAttribute'); attr.attribute_name = 'kind'
+    def at(name):
+        n = new(nt, 'ShaderNodeAttribute'); n.attribute_name = name; return n.outputs['Fac']
+    kind, tint, pitch, eave, plinth, wfrom = at('kind'), at('tint'), at('pitch'), at('eave'), at('plinth'), at('wfrom')
+    def hashed(k): return math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', tint, k))
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, uv.outputs[0], sep.inputs[0])
-    u, v = sep.outputs[0], sep.outputs[1]
-    def tiled(name, w, h):
+    # each house's boards and stones start somewhere of their own
+    u = math_node(nt, 'ADD', sep.outputs[0], math_node(nt, 'MULTIPLY', tint, 17.)); v = sep.outputs[1]
+    def photo(name, w, h):
         c = new(nt, 'ShaderNodeCombineXYZ')
         link(nt, math_node(nt, 'DIVIDE', u, w), c.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, h), c.inputs[1])
         t = new(nt, 'ShaderNodeTexImage'); t.image = image(os.path.join(A.tex, name)); t.extension = 'REPEAT'
         link(nt, c.outputs[0], t.inputs['Vector']); return t.outputs['Color']
-    kinds = [tiled('logs.png', 2.4, 2.4), tiled('planks.png', 2.4, 2.4), tiled('stone.png', 2.4, 2.4), None]
-    plaster = new(nt, 'ShaderNodeRGB'); plaster.outputs[0].default_value = (.62, .58, .52, 1)
-    kinds[3] = plaster.outputs[0]
-    col = kinds[0]
-    for k in (1, 2, 3):
-        f = math_node(nt, 'GREATER_THAN', attr.outputs['Fac'], k - .5)
+    def grey(c, mean):
+        g = new(nt, 'ShaderNodeRGBToBW'); link(nt, c, g.inputs[0]); return math_node(nt, 'DIVIDE', g.outputs[0], mean)
+    def rgb(c):
+        n = new(nt, 'ShaderNodeRGB'); n.outputs[0].default_value = (*c, 1); return n.outputs[0]
+    def pick(f, a, b):
         mx = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, f, mx.inputs['Factor'])
-        link(nt, col, mx.inputs['A']); link(nt, kinds[k], mx.inputs['B']); col = mx.outputs['Result']
-    # a window 1.1 m wide and 1.3 m tall every 3 m along and 2.9 m up, from a metre over the foot
-    fu = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', u, 3.)); fv = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9))
-    inu = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fu, .32), math_node(nt, 'LESS_THAN', fu, .68))
+        link(nt, a, mx.inputs['A']); link(nt, b, mx.inputs['B']); return mx.outputs['Result']
+    def scale(c, f):
+        mx = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); mx.inputs['Factor'].default_value = 1.
+        link(nt, c, mx.inputs['A'])
+        cc = new(nt, 'ShaderNodeCombineXYZ')
+        for i in range(3): link(nt, f, cc.inputs[i])
+        link(nt, cc.outputs[0], mx.inputs['B']); return mx.outputs['Result']
+    def is_kind(k): return math_node(nt, 'COMPARE', kind, float(k))
+    tone = hashed(7.31)
+    # the photographs' grain, their colour that of the house's larch (the renderer's albedos)
+    dark = scale(pick(tone, rgb((.045, .027, .016)), rgb((.095, .056, .033))), grey(photo('logs.png', 4.5, 2.), .129))
+    honey = scale(pick(tone, rgb((.15, .066, .027)), rgb((.27, .125, .048))), grey(photo('planks.png', 1.6, 1.6), .115))
+    # some boards silvered by the weather
+    silver = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', hashed(41.), .75), .6)
+    dark = pick(silver, dark, scale(rgb((.075, .07, .065)), grey(photo('logs.png', 4.5, 2.), .129)))
+    olddark = math_node(nt, 'MAXIMUM', is_kind(0), math_node(nt, 'MULTIPLY', is_kind(2), math_node(nt, 'GREATER_THAN', hashed(19.), .5)))
+    wood = pick(olddark, honey, dark)
+    stone = photo('stone.png', 2.4, 1.1)
+    ramp = new(nt, 'ShaderNodeValToRGB'); link(nt, hashed(23.1), ramp.inputs['Fac'])
+    el = ramp.color_ramp.elements; ramp.color_ramp.interpolation = 'CONSTANT'
+    el[0].position = 0.; el[0].color = (.78, .77, .74, 1); el[1].position = .45; el[1].color = (.80, .72, .58, 1)
+    for pos, c in ((.7, (.80, .64, .44, 1)), (.85, (.82, .66, .60, 1))):
+        e = el.new(pos); e.color = c
+    # render greyed and streaked under the windows and the eaves
+    stain = new(nt, 'ShaderNodeTexNoise'); stain.inputs['Scale'].default_value = 1.; stain.inputs['Detail'].default_value = 5.
+    sc3 = new(nt, 'ShaderNodeCombineXYZ'); link(nt, math_node(nt, 'DIVIDE', u, .6), sc3.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, 4.), sc3.inputs[1])
+    link(nt, sc3.outputs[0], stain.inputs['Vector'])
+    plaster = scale(ramp.outputs['Color'], math_node(nt, 'SUBTRACT', 1., math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', stain.outputs['Factor'], .5), 0.), .4)))
+    base = pick(plinth, stone, plaster)
+    col = pick(math_node(nt, 'LESS_THAN', v, wfrom), wood, base)
+    col = pick(is_kind(3), col, stone)
+    # windows: the house's own spacing along, its size by the spacing, a storey of 2.9 m from a metre
+    # over the foot; shutters beside them on some houses, green or the boards' brown
+    fu = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', u, pitch))
+    fv = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9))
+    half = math_node(nt, 'DIVIDE', math_node(nt, 'ADD', .45, math_node(nt, 'MULTIPLY', hashed(5.), .3)), pitch)
+    du = math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', fu, .5))
+    inu = math_node(nt, 'LESS_THAN', du, half)
     inv = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .2), math_node(nt, 'LESS_THAN', fv, .65))
-    above = math_node(nt, 'GREATER_THAN', v, 1.)
-    win = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', inu, inv), above)
+    floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), math_node(nt, 'LESS_THAN', v, math_node(nt, 'SUBTRACT', eave, .6)))
+    win = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', inu, inv), floors)
+    shut = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'LESS_THAN', du, math_node(nt, 'MULTIPLY', half, 1.9)), inv), floors)
+    shut = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', shut, win), math_node(nt, 'GREATER_THAN', hashed(3.), .55))
+    shc = pick(math_node(nt, 'GREATER_THAN', hashed(11.), .5), rgb((.03, .07, .035)), rgb((.07, .035, .018)))
+    slat = math_node(nt, 'GREATER_THAN', math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', v, 12.)), .3)
+    col = pick(math_node(nt, 'MULTIPLY', shut, math_node(nt, 'ADD', .75, math_node(nt, 'MULTIPLY', slat, .25))), col, shc)
+    # the frame white on the whitewashed and rendered houses, the larch's on the wooden
+    frame = math_node(nt, 'MULTIPLY', math_node(nt, 'LESS_THAN', du, math_node(nt, 'ADD', half, .03)),
+                      math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .18), math_node(nt, 'LESS_THAN', fv, .67)))
+    frame = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', math_node(nt, 'MULTIPLY', frame, floors), win), 1.)
+    col = pick(frame, col, rgb((.7, .69, .66)))
     wc = new(nt, 'ShaderNodeCombineXYZ')
-    link(nt, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fu, .32), .36), wc.inputs[0])
+    link(nt, math_node(nt, 'ADD', .5, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fu, .5), math_node(nt, 'MULTIPLY', half, 2.))), wc.inputs[0])
     link(nt, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fv, .2), .45), wc.inputs[1])
     wt = new(nt, 'ShaderNodeTexImage'); wt.image = image(os.path.join(A.tex, 'window.png')); wt.extension = 'EXTEND'
     link(nt, wc.outputs[0], wt.inputs['Vector'])
     wall = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, col, wall.inputs['Base Color']); wall.inputs['Roughness'].default_value = .85
+    # the logs' and stones' relief
+    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .4; bump.inputs['Distance'].default_value = .02
+    g = new(nt, 'ShaderNodeRGBToBW'); link(nt, col, g.inputs[0]); link(nt, g.outputs[0], bump.inputs['Height'])
+    link(nt, bump.outputs['Normal'], wall.inputs['Normal'])
     glass = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, wt.outputs['Color'], glass.inputs['Base Color'])
-    glass.inputs['Roughness'].default_value = .08; glass.inputs['Specular IOR Level'].default_value = 1.
+    glass.inputs['Roughness'].default_value = .05; glass.inputs['Specular IOR Level'].default_value = 1.
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, win, mix.inputs[0])
     link(nt, wall.outputs[0], mix.inputs[1]); link(nt, glass.outputs[0], mix.inputs[2])
     air(nt, mix.outputs[0])
     return mat
+
+def balcony_material():
+    """balusters of sawn larch a hand wide with gaps, the dark old larch's or the honey's; a hotel's
+    parapet of dark stained boards; snow on what faces up"""
+    mat = bpy.data.materials.new('balconies'); nt = nodes(mat)
+    geo = new(nt, 'ShaderNodeNewGeometry')
+    sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sep.inputs[0])
+    uvn = new(nt, 'ShaderNodeUVMap'); uvn.uv_map = 'rail'
+    m = new(nt, 'ShaderNodeMapping'); m.inputs['Scale'].default_value = (1 / 1.5, 1., 1.)
+    link(nt, uvn.outputs[0], m.inputs['Vector'])
+    wood = new(nt, 'ShaderNodeTexImage'); wood.image = image(os.path.join(A.tex, 'rail.png')); wood.extension = 'REPEAT'
+    link(nt, m.outputs[0], wood.inputs['Vector'])
+    dk = new(nt, 'ShaderNodeAttribute'); dk.attribute_name = 'dark'
+    # the photo's grain in the colour of the house's larch, as its walls
+    tone = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, dk.outputs['Fac'], tone.inputs['Factor'])
+    tone.inputs['A'].default_value = (.2, .095, .037, 1); tone.inputs['B'].default_value = (.06, .036, .021, 1)
+    g = new(nt, 'ShaderNodeRGBToBW'); link(nt, wood.outputs['Color'], g.inputs[0])
+    gv = new(nt, 'ShaderNodeCombineXYZ')
+    for i in range(3): link(nt, math_node(nt, 'DIVIDE', g.outputs[0], .111), gv.inputs[i])
+    mx = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); mx.inputs['Factor'].default_value = 1.
+    link(nt, tone.outputs['Result'], mx.inputs['A']); link(nt, gv.outputs[0], mx.inputs['B'])
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, mx.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .85
+    up = new(nt, 'ShaderNodeMapRange'); link(nt, sep.outputs[2], up.inputs['Value'])
+    up.inputs['From Min'].default_value = .6; up.inputs['From Max'].default_value = .8
+    mix = new(nt, 'ShaderNodeMixShader'); link(nt, up.outputs['Result'], mix.inputs[0])
+    link(nt, b.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
+    air(nt, mix.outputs[0])
+    return mat
+
+def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
+    """a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
+    it and a rail of boards; the old houses one bay in the middle, the hotels' all along"""
+    walls = ~roof; tw = t[walls]; bw = bid[walls]; pw = v[tw]
+    centre = np.zeros((bid.max() + 1, 2)); cnt = np.zeros(bid.max() + 1)
+    np.add.at(centre, bw, pw[:, :, :2].mean(1)); np.add.at(cnt, bw, 1); centre /= np.maximum(cnt, 1)[:, None]
+    boxes = []
+    for i in range(3):
+        a, b = pw[:, i], pw[:, (i + 1) % 3]
+        on = (np.abs(a[:, 2] - foot[bw]) < .3) & (np.abs(b[:, 2] - foot[bw]) < .3)
+        for p, q, h in zip(a[on], b[on], bw[on]):
+            if kind[h] == 3: continue                             # stone clad: none
+            L = np.linalg.norm(q[:2] - p[:2])
+            if L < 6: continue
+            d = (q[:2] - p[:2]) / L; n = np.array([d[1], -d[0]])
+            if np.dot((p[:2] + q[:2]) / 2 - centre[h], n) < 0: n = -n
+            hotel = kind[h] == 2
+            if not hotel and (np.sin(h * 78.233) * 43758.5453) % 1 < .3: continue
+            lo, hi = (.06, .94) if hotel or L < 9 else (.25, .75)
+            z0 = foot[h] + max(wfrom[h], 2.9) + 1. if not hotel else foot[h] + 3.9
+            for z in np.arange(z0, foot[h] + eave[h] - 2.2, 2.9):
+                boxes.append((p[:2] + d * L * lo, p[:2] + d * L * hi, n, z, dark[h]))
+    if not boxes: return
+    verts, faces, uvs, dk = [], [], [], []
+    def box(c0, c1, n, z0, z1, out0, out1, zf, dval):
+        k = len(verts); d = (c1 - c0) / max(np.linalg.norm(c1 - c0), 1e-6)
+        for zz in (z0, z1):
+            for o in (out0, out1):
+                for c in (c0, c1): verts.append((*(c + n * o), zz))
+        # corners: index = z*4 + out*2 + end
+        for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+            faces.append([k + i for i in f]); dk.append(dval)
+            for i in f:
+                p = np.array(verts[k + i])
+                uvs.append((np.dot(p[:2], d) + np.dot(p[:2], n), 1. - np.clip(p[2] - zf, 0, 1)))
+    for c0, c1, n, z, dval in boxes:
+        d = (c1 - c0) / np.linalg.norm(c1 - c0)
+        box(c0, c1, n, z - .16, z, 0., 1.2, z, dval)              # the floor
+        box(c0, c1, n, z, z + 1., 1.12, 1.2, z, dval)             # the rail
+        box(c0, c0 + d * .08, n, z, z + 1., 0., 1.2, z, dval)     # its ends
+        box(c1 - d * .08, c1, n, z, z + 1., 0., 1.2, z, dval)
+    faces = np.array(faces)
+    ob = mesh('balconies', np.array(verts), faces.ravel(), np.full(len(faces), 4))
+    lay = ob.data.uv_layers.new(name='rail'); lay.data.foreach_set('uv', np.array(uvs, np.float32).ravel())
+    at = ob.data.attributes.new('dark', 'FLOAT', 'FACE'); at.data.foreach_set('value', np.array(dk, np.float32))
+    ob.data.materials.append(balcony_material())
+    print(len(boxes), 'balconies')
 
 def roof_material():
     mat = bpy.data.materials.new('roof'); nt = nodes(mat)
@@ -255,22 +440,108 @@ def roof_material():
     air(nt, b.outputs[0])
     return mat
 
-def tree_material():
-    """dark needles, the snow on what faces up"""
-    mat = bpy.data.materials.new('spruce'); nt = nodes(mat)
-    geo = new(nt, 'ShaderNodeNewGeometry')
+def tree_material(name, needles, bare=False):
+    """needles (or a larch's bare twigs) a shade apart from tree to tree, the snow on what faces up"""
+    mat = bpy.data.materials.new(name); nt = nodes(mat)
+    geo = new(nt, 'ShaderNodeNewGeometry'); oi = new(nt, 'ShaderNodeObjectInfo')
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sep.inputs[0])
-    noise = new(nt, 'ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 1.5
+    noise = new(nt, 'ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 2.; noise.inputs['Detail'].default_value = 4.
     link(nt, geo.outputs['Position'], noise.inputs['Vector'])
     f = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
-    link(nt, math_node(nt, 'ADD', sep.outputs[2], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise.outputs['Factor'], .5), .9)), f.inputs['Value'])
-    # the skirts slope at some 30 degrees: only their flattest tops and a patch here and there hold it
-    f.inputs['From Min'].default_value = .88; f.inputs['From Max'].default_value = 1.05
-    needles = new(nt, 'ShaderNodeBsdfPrincipled'); needles.inputs['Base Color'].default_value = (.018, .035, .022, 1); needles.inputs['Roughness'].default_value = .75
+    link(nt, math_node(nt, 'ADD', sep.outputs[2], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise.outputs['Factor'], .5), .8)), f.inputs['Value'])
+    # the boughs' tops slope a little: the snow lies on them in pads, the drooping tips and the
+    # hanging twigs stay dark; a larch's twigs hold only a little in their forks
+    f.inputs['From Min'].default_value = .84 if not bare else .95; f.inputs['From Max'].default_value = 1. if not bare else 1.1
+    # each tree its own green: younger lighter, some with the winter's bronze
+    tint = new(nt, 'ShaderNodeHueSaturation'); tint.inputs['Color'].default_value = (*needles, 1)
+    link(nt, math_node(nt, 'ADD', .47, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .06)), tint.inputs['Hue'])
+    link(nt, math_node(nt, 'ADD', .75, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .5)), tint.inputs['Value'])
+    nb = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, tint.outputs['Color'], nb.inputs['Base Color']); nb.inputs['Roughness'].default_value = .8
+    # light through the needles, faint
+    nb.inputs['Transmission Weight'].default_value = 0. if bare else .05
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, f.outputs['Result'], mix.inputs[0])
-    link(nt, needles.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
+    link(nt, nb.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
     air(nt, mix.outputs[0])
     return mat
+
+def tree_kinds():
+    """one metre tall trees, six spruces, three stone pines and three larches of their own shapes,
+    in a hidden collection for the forest to pick from (t00..t11, in that order)"""
+    import bmesh
+    col = bpy.data.collections.new('tree-kinds')
+    spruce_m = tree_material('spruce', (.016, .032, .02))
+    pine_m = tree_material('pine', (.02, .036, .018))
+    larch_m = tree_material('larch', (.13, .085, .055), bare=True)
+    def bough(bm, rng, z, a, L, droop, up, width, fringe):
+        """a bough from the trunk: a strip ridged along its middle, its edges ragged, drooping and
+        its tip turned up; under it the hanging twigs"""
+        d = np.array([math.cos(a), math.sin(a), 0.]); side = np.array([-d[1], d[0], 0.])
+        ts = (0., .35, .7, 1.)
+        rows = []
+        for t in ts:
+            c = d * L * t + np.array([0, 0, z + L * (up * t - droop * t * t)])
+            w = L * width * max(.12, (4 * t * (1 - t)) ** .6) * rng.uniform(.7, 1.2)
+            ridge = c + np.array([0, 0, w * .18])
+            rows.append([bm.verts.new(c - side * w + np.array([0, 0, -w * .1])), bm.verts.new(ridge),
+                         bm.verts.new(c + side * w + np.array([0, 0, -w * .1]))])
+            if fringe: rows[-1].append(bm.verts.new(c - np.array([0, 0, w * fringe])))
+        for r0, r1 in zip(rows, rows[1:]):
+            bm.faces.new((r0[0], r1[0], r1[1], r0[1])); bm.faces.new((r0[1], r1[1], r1[2], r0[2]))
+            if fringe: bm.faces.new((r0[1], r0[3], r1[3], r1[1]))
+    def finish(name, bm, mat):
+        trunk = bmesh.ops.create_cone(bm, segments=6, radius1=.02, radius2=.004, depth=1.)
+        bmesh.ops.translate(bm, verts=trunk['verts'], vec=(0, 0, .5))
+        me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.materials.append(mat)
+        ob = bpy.data.objects.new(name, me); col.objects.link(ob)
+    k = 0
+    for v in range(6):
+        # a Norway spruce: a narrow spire, its boughs in whorls a hand or two apart, drooping more
+        # down the tree, and a dark core the light hardly gets into
+        rng = np.random.default_rng(100 + v); bm = bmesh.new()
+        R = rng.uniform(.15, .21); whorls = int(rng.integers(20, 27)); bare_foot = rng.uniform(.03, .15)
+        for i in range(whorls):
+            t = i / (whorls - 1); z = bare_foot + (.97 - bare_foot) * t
+            L = R * (1 - t) ** .95 + .015
+            for j in range(int(rng.integers(5, 8))):
+                bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.7, 1.15),
+                      droop=.35 + .3 * (1 - t), up=.05, width=.42, fringe=.35)
+        core = bmesh.ops.create_cone(bm, segments=8, radius1=R * .45, radius2=.005, depth=.92 - bare_foot, cap_ends=False)
+        bmesh.ops.translate(bm, verts=core['verts'], vec=(0, 0, bare_foot + (.92 - bare_foot) / 2))
+        finish(f't{k:02d}', bm, spruce_m); k += 1
+    for v in range(3):
+        # a stone pine of the tree line: a dense, rounded crown, its boughs rising, often blunt
+        rng = np.random.default_rng(200 + v); bm = bmesh.new()
+        R = rng.uniform(.2, .26); whorls = 16
+        for i in range(whorls):
+            t = i / (whorls - 1); z = .15 + .8 * t
+            L = R * math.sqrt(max(0., 1 - ((t - .45) / .6) ** 2)) + .02
+            for j in range(int(rng.integers(6, 9))):
+                bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.75, 1.1),
+                      droop=.1, up=.3, width=.5, fringe=.15)
+        core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=R * .6)
+        bmesh.ops.scale(bm, vec=(1, 1, 1.4), verts=core['verts']); bmesh.ops.translate(bm, verts=core['verts'], vec=(0, 0, .55))
+        finish(f't{k:02d}', bm, pine_m); k += 1
+    for v in range(3):
+        # a larch in winter: bare, its boughs level and turned up at the tips, thin twigs
+        rng = np.random.default_rng(300 + v); bm = bmesh.new()
+        R = rng.uniform(.16, .2); whorls = 18
+        for i in range(whorls):
+            t = i / (whorls - 1); z = .12 + .86 * t
+            L = R * (1 - t) ** .9 + .01
+            for j in range(int(rng.integers(4, 7))):
+                bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.7, 1.2),
+                      droop=-.05, up=.12, width=.06, fringe=0)
+        finish(f't{k:02d}', bm, larch_m); k += 1
+    return col
+
+def tree_kind(T):
+    """the kind of each tree, as the renderer's treeKind: some 28 in a hundred larches, stone pines
+    for up to four in ten from 1800 m up to 2200, the rest spruce; then one of its shapes"""
+    i = np.arange(len(T))
+    k = (np.sin(i * 12.9898 + 4.1) * 43758.5453) % 1; s = (np.sin(i * 78.233 + 1.3) * 24634.6345) % 1
+    alt = T[:, 1]
+    pine = k > 1 - .4 * np.clip((alt - 1800) / 400, 0, 1)
+    return np.where(k < .28, 9 + (s * 3).astype(int), np.where(pine, 6 + (s * 3).astype(int), (s * 6).astype(int)))
 
 # ---- the scene
 
@@ -303,11 +574,26 @@ def buildings():
     uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bid[walls]][:, None]], 2)
     me = mesh('walls', pw.reshape(-1, 3), np.arange(len(tw) * 3), np.full(len(tw), 3))
     lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
-    # the kind of wall: a hash of the house's number, mostly old logs and boards as in Zermatt
-    h = (np.sin(bid[walls] * 12.9898) * 43758.5453) % 1
-    kind = np.select([h < .4, h < .65, h < .75], [0, 1, 2], 3).astype(np.float32)
-    at = me.data.attributes.new('kind', 'FLOAT', 'FACE'); at.data.foreach_set('value', kind)
+    # each house's look by a hash of its number: its kind, mostly old logs and boards as in Zermatt
+    # and render on the tall ones, its shade, its windows' spacing
+    nb = bid.max() + 1; ids = np.arange(nb)
+    eave = np.full(nb, 1e9); np.minimum.at(eave, bid[roof], v[t[roof]][:, :, 2].min(1)); eave -= foot
+    eave = np.where(eave > 1e8, 6., eave)
+    h1 = (np.sin(ids * 12.9898) * 43758.5453) % 1; h2 = (np.sin(ids * 39.3468) * 24634.6345) % 1
+    h3 = (np.sin(ids * 93.9898) * 47453.5453) % 1
+    tall = eave > 11
+    # 0 an old chalet of dark logs, 1 a new one of honey boards, 2 a hotel rendered to its wooden top
+    # floor, 3 a modern block clad in stone
+    kind = np.where(tall, np.select([h1 < .55, h1 < .8, h1 < .92], [2, 1, 0], 3),
+                    np.select([h1 < .5, h1 < .92], [0, 1], 3))
+    plinth = (h3 < .7).astype(float)                    # whitewashed, else dry laid stone
+    wfrom = np.where(kind == 2, eave - 2.8, np.where(tall & (h3 % .1 > .04), 5.8, 2.9) + .3 * h2)
+    dark = ((kind == 0) | ((kind == 2) & ((h2 * 19) % 1 > .5))).astype(float)
+    pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
+    for name, val in (('kind', kind), ('tint', h2), ('pitch', pitch), ('eave', eave), ('plinth', plinth), ('wfrom', wfrom)):
+        at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val[bid[walls]].astype(np.float32))
     me.data.materials.append(wall_material())
+    balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark)
     tr = t[roof]
     ro = mesh('roofs', v[tr].reshape(-1, 3), np.arange(len(tr) * 3), np.full(len(tr), 3))
     ro.data.materials.append(roof_material())
@@ -324,45 +610,32 @@ def buildings():
     sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .45; sol.offset = 1.; sol.use_even_offset = True
     sn.data.materials.append(snow_material())
 
-def spruce():
-    """a spruce one metre tall: a trunk and tiers of drooping, ragged skirts"""
-    import bmesh
-    bm = bmesh.new(); rng = np.random.default_rng(7)
-    # a Norway spruce's crown is narrow, about a sixth of its height across at the foot, and ragged:
-    # each tier's branches of their own lengths and droop
-    tiers = 16
-    for k in range(tiers):
-        top = 1. - k * .055; bottom = top - .11; rad = .015 + .17 * ((k + 1) / tiers) ** .9
-        n = 11; apex = bm.verts.new((0, 0, top)); rim = []
-        for i in range(n):
-            a = 2 * math.pi * (i + rng.uniform(-.35, .35)) / n; r = rad * rng.uniform(.55, 1.15)
-            rim.append(bm.verts.new((r * math.cos(a), r * math.sin(a), bottom - rng.uniform(0, .05))))
-        for i in range(n): bm.faces.new((apex, rim[i], rim[(i + 1) % n]))
-    trunk = bmesh.ops.create_cone(bm, segments=6, radius1=.025, radius2=.01, depth=.3)
-    bmesh.ops.translate(bm, verts=trunk['verts'], vec=(0, 0, .15))
-    me = bpy.data.meshes.new('spruce'); bm.to_mesh(me); bm.free()
-    ob = bpy.data.objects.new('spruce', me); me.materials.append(tree_material())
-    return ob
-
 def trees():
     T = P['trees']
     if not len(T): return
     p = local(T[:, 0].astype(np.float64), T[:, 1].astype(np.float64), T[:, 2].astype(np.float64))
     me = bpy.data.meshes.new('tree-feet'); me.vertices.add(len(p)); me.vertices.foreach_set('co', p.astype(np.float32).ravel())
-    hh = me.attributes.new('h', 'FLOAT', 'POINT'); hh.data.foreach_set('value', T[:, 3])
+    i = np.arange(len(T))
+    wide = .85 + .3 * ((np.sin(i * 45.164) * 31758.5453) % 1)
+    scale = np.stack([T[:, 3] * wide, T[:, 3] * wide, T[:, 3]], 1).astype(np.float32)
+    sc = me.attributes.new('scale', 'FLOAT_VECTOR', 'POINT'); sc.data.foreach_set('vector', scale.ravel())
+    kd = me.attributes.new('kind', 'INT', 'POINT'); kd.data.foreach_set('value', tree_kind(T).astype(np.int32))
     ob = bpy.data.objects.new('trees', me); bpy.context.scene.collection.objects.link(ob)
-    proto = spruce()
+    kinds = tree_kinds()
     gn = bpy.data.node_groups.new('forest', 'GeometryNodeTree')
     gn.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
     gn.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     gi = gn.nodes.new('NodeGroupInput'); go = gn.nodes.new('NodeGroupOutput')
     m2p = gn.nodes.new('GeometryNodeMeshToPoints')
-    inst = gn.nodes.new('GeometryNodeInstanceOnPoints')
-    oi = gn.nodes.new('GeometryNodeObjectInfo'); oi.inputs['Object'].default_value = proto
-    na = gn.nodes.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT'; na.inputs['Name'].default_value = 'h'
+    inst = gn.nodes.new('GeometryNodeInstanceOnPoints'); inst.inputs['Pick Instance'].default_value = True
+    ci = gn.nodes.new('GeometryNodeCollectionInfo'); ci.inputs['Collection'].default_value = kinds
+    ci.inputs['Separate Children'].default_value = True; ci.inputs['Reset Children'].default_value = True
+    na = gn.nodes.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT_VECTOR'; na.inputs['Name'].default_value = 'scale'
+    nk = gn.nodes.new('GeometryNodeInputNamedAttribute'); nk.data_type = 'INT'; nk.inputs['Name'].default_value = 'kind'
     rnd = gn.nodes.new('FunctionNodeRandomValue'); rnd.data_type = 'FLOAT'; rnd.inputs['Max'].default_value = 6.2832
     gn.links.new(gi.outputs[0], m2p.inputs['Mesh']); gn.links.new(m2p.outputs[0], inst.inputs['Points'])
-    gn.links.new(oi.outputs['Geometry'], inst.inputs['Instance']); gn.links.new(na.outputs['Attribute'], inst.inputs['Scale'])
+    gn.links.new(ci.outputs[0], inst.inputs['Instance']); gn.links.new(na.outputs['Attribute'], inst.inputs['Scale'])
+    gn.links.new(nk.outputs['Attribute'], inst.inputs['Instance Index'])
     ce = gn.nodes.new('ShaderNodeCombineXYZ'); gn.links.new(rnd.outputs['Value'], ce.inputs['Z'])
     gn.links.new(ce.outputs[0], inst.inputs['Rotation'])
     gn.links.new(inst.outputs[0], go.inputs[0])
