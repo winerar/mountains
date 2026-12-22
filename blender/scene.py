@@ -352,15 +352,22 @@ def wall_material():
     du = math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', fu, .5))
     inu = math_node(nt, 'LESS_THAN', du, half)
     inv = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .2), math_node(nt, 'LESS_THAN', fv, .65))
-    # a storey's window only where the wall rises a hand over its head, right there: under a gable's
-    # slope or a lower roof's eave the row stops, never into the roof
-    rm = new(nt, 'ShaderNodeAttribute'); rm.attribute_name = 'room'
-    head = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9)), 2.9), 1. + .67 * 2.9)
-    floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), math_node(nt, 'GREATER_THAN', math_node(nt, 'SUBTRACT', math_node(nt, 'ADD', rm.outputs['Fac'], v), head), .45))
+    # a storey's window only where the whole of it is under the wall's top, settled per bay
+    # (window_bays): under a gable's slope or a lower roof the row stops, never into the roof
+    storey = math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9))
+    bit = math_node(nt, 'FLOORED_MODULO', math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', at('mask'), math_node(nt, 'POWER', 2., storey))), 2.)
+    floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), bit)
     # not every bay has a window: a stair, a bathroom, a chimney breast, the house's own
     bay = math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', u, pitch))
     bh = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bay, 12.9898), math_node(nt, 'MULTIPLY', tint, 78.233))), 43758.5453))
     floors = math_node(nt, 'MULTIPLY', floors, math_node(nt, 'GREATER_THAN', bh, math_node(nt, 'MULTIPLY', hashed(29.), .35)))
+    # and only a bay the wall holds whole, its shutters too: at a corner or the end of a wall the
+    # frame was cut, a white stroke left standing on the boards
+    span = math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', .45, math_node(nt, 'MULTIPLY', hashed(5.), .3)), 1.9)
+    cu = math_node(nt, 'SUBTRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', bay, .5), pitch), math_node(nt, 'MULTIPLY', tint, 17.))
+    whole = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', math_node(nt, 'SUBTRACT', cu, span), math_node(nt, 'ADD', at('amin'), .2)),
+                      math_node(nt, 'LESS_THAN', math_node(nt, 'ADD', cu, span), math_node(nt, 'SUBTRACT', at('amax'), .2)))
+    floors = math_node(nt, 'MULTIPLY', floors, whole)
     win = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', inu, inv), floors)
     shut = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'LESS_THAN', du, math_node(nt, 'MULTIPLY', half, 1.9)), inv), floors)
     shut = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', shut, win), math_node(nt, 'GREATER_THAN', hashed(3.), .55))
@@ -631,37 +638,50 @@ def ground():
         ob.data.materials.append(mat)
 
 def wall_planes(pw, along, bw):
+    """each wall triangle's wall: same house, same facing, and in line, the offsets clustered with
+    a gap of 40 cm between walls; rounded to a grid instead, the survey's few centimetres of noise
+    split one wall in two along the grid's lines"""
     nx = np.round(along[:, 1] * 20).astype(np.int64); ny = np.round(-along[:, 0] * 20).astype(np.int64)
-    off = np.round((pw[:, 0, :2] * np.stack([along[:, 1], -along[:, 0]], 1)).sum(1) / .5).astype(np.int64)
-    _, plane = np.unique(np.stack([bw, nx, ny, off], 1), axis=0, return_inverse=True)
-    return plane.ravel()
+    off = (pw[:, :, :2].mean(1) * np.stack([along[:, 1], -along[:, 0]], 1)).sum(1)
+    _, face = np.unique(np.stack([bw, nx, ny], 1), axis=0, return_inverse=True); face = face.ravel()
+    order = np.lexsort((off, face))
+    new = np.ones(len(order), bool)
+    new[1:] = (face[order][1:] != face[order][:-1]) | (np.diff(off[order]) > .4)
+    plane = np.empty(len(order), np.int64); plane[order] = np.cumsum(new) - 1
+    return plane
 
 def wall_profiles(pw, along, plane):
-    """each wall plane's top, half a metre at a time along it: (start, tops) per plane"""
+    """each wall plane's top, half a metre at a time along it: (start, tops) per plane. The top of
+    every triangle across each half metre, from its edges: the corners alone left dips where a bin
+    held only low ones of the survey's slivers"""
     al = (pw[:, :, :2] * along[:, None, :]).sum(2)
-    order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
+    z = pw[:, :, 2]
+    b0 = np.ceil(al.min(1) / .5 - 1e-6).astype(np.int64); b1 = np.floor(al.max(1) / .5 + 1e-6).astype(np.int64)
+    # a sliver between two bins still counts, at its nearer one
+    thin = b1 < b0; b0[thin] = b1[thin] = np.round(al[thin].mean(1) / .5).astype(np.int64)
+    n = b1 - b0 + 1
+    ti = np.repeat(np.arange(len(pw)), n)
+    bins = np.repeat(b0, n) + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))
+    x = np.clip(bins * .5, al[ti].min(1), al[ti].max(1))
+    top = np.full(len(ti), -1e9)
+    for e in range(3):
+        a0, a1 = al[ti, e], al[ti, (e + 1) % 3]; z0, z1 = z[ti, e], z[ti, (e + 1) % 3]
+        lo, hi = np.minimum(a0, a1), np.maximum(a0, a1)
+        on = (x >= lo - 1e-6) & (x <= hi + 1e-6)
+        w = np.where(hi - lo > 1e-6, (x - a0) / np.where(np.abs(a1 - a0) > 1e-6, a1 - a0, 1.), 0.)
+        top = np.where(on, np.maximum(top, np.where(hi - lo > 1e-6, z0 + (z1 - z0) * w, np.maximum(z0, z1))), top)
+    pl = plane[ti]
     prof = {}
-    for k in range(plane.max() + 1):
-        f = order[bounds[k]:bounds[k + 1]]
-        if not len(f): continue
-        a, zz = al[f].ravel(), pw[f][:, :, 2].ravel()
-        b0 = np.round(a / .5).astype(np.int64); lo = b0.min(); b0 -= lo
-        top = np.full(b0.max() + 1, -1e9); np.maximum.at(top, b0, zz)
-        ok = top > -1e8; top = np.interp(np.arange(len(top)), np.nonzero(ok)[0], top[ok])
-        prof[k] = (lo, top)
+    order = np.lexsort((bins, pl)); pl, bins, top = pl[order], bins[order], top[order]
+    cut = np.nonzero(np.diff(pl))[0] + 1
+    for p_, bb, tt in zip(np.split(pl, cut), np.split(bins, cut), np.split(top, cut)):
+        lo = bb.min(); t = np.full(bb.max() - lo + 1, -1e9); np.maximum.at(t, bb - lo, tt)
+        ok = t > -1e8; t = np.interp(np.arange(len(t)), np.nonzero(ok)[0], t[ok])
+        prof[p_[0]] = (lo, t)
     return al, prof
 
-def split_at_kinks(pw, along, bw):
-    """walls cut upright where their top bends, under a gable's ridge or at a lower roof's end: then the
-    room left above each corner is a straight function across every triangle, and the windows can ask
-    it how far the wall still rises over them"""
-    plane = wall_planes(pw, along, bw)
-    al, prof = wall_profiles(pw, along, plane)
-    cuts = {}
-    for k, (lo, top) in prof.items():
-        if len(top) < 3: continue
-        d2 = np.abs(top[:-2] - 2 * top[1:-1] + top[2:])
-        cuts[k] = (np.nonzero(d2 > .3)[0] + 1 + lo) * .5
+def split_at(pw, along, bw, plane, al, cuts):
+    """each wall triangle cut upright at its plane's cuts (places along it)"""
     out_p, out_a, out_b = [], [], []
     for i in range(len(pw)):
         tris = [pw[i]]
@@ -678,6 +698,43 @@ def split_at_kinks(pw, along, bw):
         for T in tris:
             out_p.append(T); out_a.append(along[i]); out_b.append(bw[i])
     return np.array(out_p), np.array(out_a), np.array(out_b)
+
+def window_bays(pw, along, bw, foot, pitch, tint):
+    """which storeys of each bay get a window, settled here for the bay as a whole: the window and its
+    shutters inside the wall's ends and wholly under its top. Asked point by point in the shader, the
+    answer changed partway across a window under a gable or at a lower roof's end, and half a window
+    was left. Walls whose top is not level are cut at their bays' edges, so each triangle lies in one
+    bay; each gets a bit per storey (mask), and its wall's ends (amin, amax) for the shader's own
+    test, which is the same all across a bay"""
+    plane = wall_planes(pw, along, bw)
+    al, prof = wall_profiles(pw, along, plane)
+    first = {}
+    for i, k in enumerate(plane): first.setdefault(k, i)
+    cuts = {}
+    for k, (lo, top) in prof.items():
+        if np.ptp(top) < .3: continue
+        b = bw[first[k]]; off = -17. * tint[b]
+        a0, a1 = lo * .5, (lo + len(top) - 1) * .5
+        cuts[k] = off + pitch[b] * np.arange(np.floor((a0 - off) / pitch[b]), np.ceil((a1 - off) / pitch[b]) + 1)
+    pw, along, bw = split_at(pw, along, bw, plane, al, cuts)
+    plane = wall_planes(pw, along, bw)
+    al, prof = wall_profiles(pw, along, plane)
+    mask = np.zeros(len(pw)); amin = np.zeros(len(pw)); amax = np.zeros(len(pw))
+    order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
+    heads = np.arange(16) * 2.9 + 1. + .67 * 2.9
+    for k, (lo, top) in prof.items():
+        f = order[bounds[k]:bounds[k + 1]]
+        xs = (lo + np.arange(len(top))) * .5
+        amin[f] = xs[0]; amax[f] = xs[-1]
+        for i in f:
+            b = bw[i]; off = -17. * tint[b]
+            bay = np.floor((al[i].mean() - off) / pitch[b])
+            cu = (bay + .5) * pitch[b] + off
+            span = 1.9 * (.45 + .3 * ((tint[b] * 5.) % 1.))
+            sel = (xs >= cu - span) & (xs <= cu + span)
+            lowest = (top[sel].min() if sel.any() else np.interp(cu, xs, top)) - foot[b]
+            mask[i] = sum(1 << n for n, h in enumerate(heads) if lowest - h > .45)
+    return pw, along, bw, mask, amin, amax
 
 def clip_tri(T, s):
     """a triangle cut by the line where s (its corners' signed distances) is nought, into three"""
@@ -702,11 +759,14 @@ def buildings():
     tw = t[walls]; pw = v[tw]                                   # (n, 3, 3)
     nrm = np.cross(pw[:, 1] - pw[:, 0], pw[:, 2] - pw[:, 0])
     along = np.stack([-nrm[:, 1], nrm[:, 0]], 1); along /= np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
+    # the survey winds a wall's triangles either way: each turned to face out of its house, or the
+    # boards ran backwards on every other triangle of one wall, a seam along each of their edges
+    bw_ = bid[walls]; nb_ = bid.max() + 1
+    centre = np.zeros((nb_, 2)); cnt = np.zeros(nb_)
+    np.add.at(centre, bw_, pw[:, :, :2].mean(1)); np.add.at(cnt, bw_, 1); centre /= np.maximum(cnt, 1)[:, None]
+    outn = np.stack([along[:, 1], -along[:, 0]], 1)
+    along[((pw[:, :, :2].mean(1) - centre[bw_]) * outn).sum(1) < 0] *= -1
     foot = np.full(bid.max() + 1, 1e9); np.minimum.at(foot, bid[walls], pw[:, :, 2].min(1))
-    pw, along, bw0 = split_at_kinks(pw, along, bid[walls])
-    uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bw0][:, None]], 2)
-    me = mesh('walls', pw.reshape(-1, 3), np.arange(len(pw) * 3), np.full(len(pw), 3))
-    lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
     # each house's look by a hash of its number: its kind, mostly old logs and boards as in Zermatt
     # and render on the tall ones, its shade, its windows' spacing
     nb = bid.max() + 1; ids = np.arange(nb)
@@ -715,6 +775,11 @@ def buildings():
     h1 = (np.sin(ids * 12.9898) * 43758.5453) % 1; h2 = (np.sin(ids * 39.3468) * 24634.6345) % 1
     h3 = (np.sin(ids * 93.9898) * 47453.5453) % 1
     tall = eave > 11
+    pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
+    pw, along, bw0, mask, amin, amax = window_bays(pw, along, bid[walls], foot, pitch, h2)
+    uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bw0][:, None]], 2)
+    me = mesh('walls', pw.reshape(-1, 3), np.arange(len(pw) * 3), np.full(len(pw), 3))
+    lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
     # 0 an old chalet of dark logs, 1 a new one of honey boards, 2 a hotel rendered to its wooden top
     # floor, 3 a modern block clad in stone
     kind = np.where(tall, np.select([h1 < .55, h1 < .8, h1 < .92], [2, 1, 0], 3),
@@ -722,7 +787,6 @@ def buildings():
     plinth = (h3 < .7).astype(float)                    # whitewashed, else dry laid stone
     wfrom = np.where(kind == 2, eave - 2.8, np.where(tall & (h3 % .1 > .04), 5.8, 2.9) + .3 * h2)
     dark = ((kind == 0) | ((kind == 2) & ((h2 * 19) % 1 > .5))).astype(float)
-    pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
     # each wall's own top over the foot: by the lowest roof of the house, a big one with a low annex
     # had windows in its two lowest storeys and blank wall above
     bw = bw0
@@ -733,19 +797,19 @@ def buildings():
     # the roof
     weave = wtop.copy()
     al, prof = wall_profiles(pw, along, plane)
-    # and the wall still standing over each corner: under a gable's slope or a lower roof no window may
-    # rise into it. Straight across each triangle, as they are cut at the top's bends
-    room = np.zeros((len(pw), 3))
     order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
     for k, (lo, top) in prof.items():
         f = order[bounds[k]:bounds[k + 1]]
-        room[f] = np.interp(al[f], (lo + np.arange(len(top))) * .5, top) - pw[f][:, :, 2]
         e = top.min() - foot[bw[f[0]]]
         if len(f) > 1 and e > 2.5: weave[f] = min(e, wtop[f[0]])
-    wfrom_f = np.where(kind[bw] == 2, weave - 2.8, wfrom[bw])
-    for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('plinth', plinth[bw]), ('wfrom', wfrom_f)):
+    # one house, one line between its render and its boards, all round it: wall by wall it stepped,
+    # a white wedge cut into the wood where the survey split a wall in two. A hotel's wooden top floor
+    # under its main eave
+    main = np.zeros(nb); np.maximum.at(main, bw, np.where(weave < wtop + 1e-6, weave, 0.))
+    wfrom = np.where(kind == 2, np.maximum(main - 2.8, 2.9), wfrom)
+    wfrom_f = wfrom[bw]
+    for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('plinth', plinth[bw]), ('wfrom', wfrom_f), ('amin', amin), ('amax', amax), ('mask', mask)):
         at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val.astype(np.float32))
-    at = me.data.attributes.new('room', 'FLOAT', 'CORNER'); at.data.foreach_set('value', room.ravel().astype(np.float32))
     me.data.materials.append(wall_material())
     from mathutils.bvhtree import BVHTree
     balconies(pw, bw, kind, foot, weave, wfrom_f, dark,
