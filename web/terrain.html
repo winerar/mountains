@@ -110,6 +110,7 @@ uniform int cloudTex;                // 1: the deck's plan, for the phone (see m
 uniform vec2 cloudQ;                 // the plan's rows: the deck's height over the eye per metre ahead, at its bottom and top
 uniform vec3 satSun;
 uniform float wind, beds;   // beds: 1 layered rock (the Alps), 0 massive granite
+uniform int dbgStep;   // TEMP: 1 shows the roofs' steps as the renderer reads them
 uniform int hstyle;         // houses: 0 the first look, 1 Valais chalets, 2 chalets and, by real height, hotels, 3 the chalets as photographed, 4 four kinds from photographed walls (old logs, honey boards, plaster, stone) with solid eaves and balconies
 uniform int ZERO;          // never set, so 0; the compiler cannot know it, and loops counted with it stay loops instead of a copy of the body per turn
 uniform float zone;        // metres the belts (larch to pine, grass, lichen) sit above the Alps'
@@ -1308,6 +1309,8 @@ float crust(vec2 p) {
   return r * r * .7 + noise(p / .18) * .3;
 }
 vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
+  if (dbgStep == 1) { specMask = 0.; float s, hh, hl; bool v = roofStep(pos.xz, s, hh, hl);
+    return vec3(clamp(stepS(pos.xz) * .125 + .5, 0., 1.), v ? 1. : 0., clamp(-bldSdf(pos.xz) * .25, 0., 1.)) * 20.; }
   float lod = LOD;
   if (HIT == 1) { specMask = 0.; return shadeTree(vec3(pos.x, pos.y - curvature(t), pos.z), rd); }
   if (HIT >= 2) { specMask = 0.; return shadeBuilt(vec3(pos.x, pos.y - curvature(t), pos.z), rd, HIT); }
@@ -2196,7 +2199,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform1f(u("cirrus"), +(q.get("cirrus") || 0)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
   gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
-  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
+  gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1i(u("dbgStep"), +(q.get("dbgstep") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
   // a pixel read back after each strip: the browser's finish() does not wait, so without it the strips
   // reach the graphics card as one long piece of work, and on the sunlit frames the system resets the card
