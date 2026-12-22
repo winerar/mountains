@@ -478,10 +478,39 @@ float bldH(sampler2D tx, vec2 xz) {
   return mix(mix(bldDec(texelFetch(tx, i, 0)), bldDec(texelFetch(tx, i + ivec2(1, 0), 0)), f.x),
              mix(bldDec(texelFetch(tx, i + ivec2(0, 1), 0)), bldDec(texelFetch(tx, i + ivec2(1, 1), 0)), f.x), f.y);
 }
+// where two houses stand wall to wall, one taller, the outline holds both and its distance knows no
+// wall between: the A channel is the distance to that step in the roofs, < 0 on the taller side
+float stepS(vec2 xz) { return (texture(bld, (xz - bldOrigin) / (bldStep * bldSize)).a * 255. - 128.) / 32.; }
+// near a step: its signed distance, and the two roofs a metre either side of it. The sign can turn
+// where no step is, between two steps; only a real drop across it counts
+bool roofStep(vec2 xz, out float s, out float hHi, out float hLo) {
+  s = stepS(xz); hHi = hLo = 0.;
+  if (abs(s) > 1.5) return false;
+  const float e = .4;
+  vec2 g = vec2(stepS(xz + vec2(e, 0)) - stepS(xz - vec2(e, 0)), stepS(xz + vec2(0, e)) - stepS(xz - vec2(0, e)));
+  if (dot(g, g) < 1e-4) return false;
+  g = normalize(g);   // towards the lower roof
+  hHi = bldH(bld, xz - g * (s + 1.)); hLo = bldH(bld, xz + g * (1. - s));
+  return hHi - hLo > 1.5;
+}
+// the distance to the nearest wall, a step's wall too: outside a step is over the lower roof
+float wallSdf(vec2 xz) {
+  float sd = bldSdf(xz), s, hh, hl;
+  if (sd < 0. && roofStep(xz, s, hh, hl)) return s < 0. ? max(sd, s) : (-sd < s ? sd : s);
+  return sd;
+}
 // the winter's snow on the roofs, 40 to 60 cm, drifted a little; the survey's roofs are bare
 float roofSnow(vec2 xz) { return hstyle >= 4 ? .4 + .2 * noise(xz / 7.) : 0.; }
 // it thins to nothing at the walls, where the eave's snow lies over the roof's edge
-float realTop(vec2 xz) { float sd = bldSdf(xz); return sd > 0. ? -1e5 : bldH(bld, xz) + roofSnow(xz) * smoothstep(-.2, -1.4, sd); }
+// at a step each side keeps its own roof up to the step, a plumb wall; filtered, the two roofs'
+// texels made a staircase of it, its treads lit in stripes
+float realTop(vec2 xz) {
+  float sd = bldSdf(xz);
+  if (sd > 0.) return -1e5;
+  float h = bldH(bld, xz), s, hh, hl;
+  if (roofStep(xz, s, hh, hl)) { h = s < 0. ? hh : hl; if (s < 0.) sd = max(sd, s); }
+  return h + roofSnow(xz) * smoothstep(-.2, -1.4, sd);
+}
 float laneAt(vec2 xz) { return texture(laneTex, (xz - bldOrigin) / (bldStep * bldSize)).r; }
 vec2 BLD_T = vec2(1, 0);   // along the wall last found by houseWall
 // houses on the map's built-up ground: one plot per 20 m cell, some empty. Each house stands on a
@@ -526,7 +555,7 @@ float houseTop(vec2 xz) {
 // couple of centimetres. (Half the walls do not follow their building's recorded way.)
 vec3 wallAxis(vec2 xz) {
   const float e = 1.5;
-  vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+  vec2 g = vec2(wallSdf(xz + vec2(e, 0)) - wallSdf(xz - vec2(e, 0)), wallSdf(xz + vec2(0, e)) - wallSdf(xz - vec2(0, e)));
   vec2 m = normalize(g + vec2(1e-6, 0)), T = vec2(-m.y, m.x);
   return vec3(T, dot(xz - floor(xz / 64.) * 64., T));
 }
@@ -538,9 +567,9 @@ vec4 houseWall(vec2 xz, out float wlen) {
   if (inBld(xz)) {
     // a real wall: its way from the distance's slope, its house, foot and eaves just inside it
     const float e = .4;
-    vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+    vec2 g = vec2(wallSdf(xz + vec2(e, 0)) - wallSdf(xz - vec2(e, 0)), wallSdf(xz + vec2(0, e)) - wallSdf(xz - vec2(0, e)));
     vec2 n = normalize(g + vec2(1e-6, 0));
-    vec2 in_ = xz - n * (.6 + max(bldSdf(xz), 0.));
+    vec2 in_ = xz - n * (.6 + max(wallSdf(xz), 0.));
     float foot = bldH(bld2, in_), top = bldH(bld, in_);
     float way = (texelFetch(bld2, ivec2((in_ - bldOrigin) / bldStep), 0).b * 255. - 1.) / 254. * 1.5708;
     vec3 ax = wallAxis(xz); BLD_T = ax.xy;
@@ -582,7 +611,7 @@ float box3(vec3 d) { return length(max(d, 0.)) + min(max(d.x, max(d.y, d.z)), 0.
 // the way out of the nearest wall, and a point half a metre inside the building
 void wallFrame(vec2 xz, float sd, out vec2 n, out vec2 in_) {
   const float e = .4;
-  vec2 g = vec2(bldSdf(xz + vec2(e, 0)) - bldSdf(xz - vec2(e, 0)), bldSdf(xz + vec2(0, e)) - bldSdf(xz - vec2(0, e)));
+  vec2 g = vec2(wallSdf(xz + vec2(e, 0)) - wallSdf(xz - vec2(e, 0)), wallSdf(xz + vec2(0, e)) - wallSdf(xz - vec2(0, e)));
   n = normalize(g + vec2(1e-6, 0)); in_ = xz - n * (.5 + max(sd, 0.));
 }
 // the eave: a slab of rafters under the roof's cushion of snow, which runs on past the rafters in
@@ -590,7 +619,7 @@ void wallFrame(vec2 xz, float sd, out vec2 n, out vec2 in_) {
 float EAVE_PART = 0.;   // 0 the rafters, 1 the snow, 2 ice
 float eaveD(vec3 q) {
   if (hstyle < 4 || LOD > 1.2 || !inBld(q.xz)) return 1e5;
-  float sd = bldSdf(q.xz);
+  float sd = wallSdf(q.xz);   // a step's too: the taller roof's eave over the lower one
   if (sd > OV + 2. || sd < -2.) return 1e5;
   vec2 n, in_; wallFrame(q.xz, sd, n, in_);
   float t0 = bldH(bld, in_);
@@ -629,6 +658,7 @@ float balcD(vec3 q) {
   if (hstyle < 4 || LOD > 1. || !inBld(q.xz)) return 1e5;
   float sd = bldSdf(q.xz);
   if (sd > 2.2 || sd < -.6) return 1e5;
+  if (abs(wallSdf(q.xz) - sd) > .05) return .4;   // none over a neighbour's roof, from a step's wall
   vec2 n, in_; wallFrame(q.xz, sd, n, in_);
   float foot = bldH(bld2, in_), top = bldH(bld, in_), H = max(top - foot, 3.);
   if (q.y > top + .5 || q.y < foot + 2.) return max(min(abs(q.y - top), abs(q.y - foot - 2.)), .5);
@@ -1300,15 +1330,6 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     fa *= k; fb.xy *= k; fb.z = bwR;
     if (rest <= 1e-3) fb.x += 1. - bwR;
   }
-  // two buildings of different heights wall to wall are one outline on the map, the step between
-  // their roofs inside it: a staircase on the grid, its treads lit in stripes. It is a plumb wall,
-  // its way across the step over 3 m
-  float innerW = 0.;
-  if (real && bsd < -.3 && n.y < .5) {
-    const float E = 1.5;
-    vec2 gb = vec2(bldH(bld, pos.xz + vec2(E, 0)) - bldH(bld, pos.xz - vec2(E, 0)), bldH(bld, pos.xz + vec2(0, E)) - bldH(bld, pos.xz - vec2(0, E)));
-    if (length(gb) > .5) { n = normalize(vec3(-gb.x, 0., -gb.y)); innerW = 1.; }
-  }
   // ice cannot cling to a wall: where the map says glacier on near-vertical rock, it is rock
   { float cling = smoothstep(0.55, 0.8, n.y); fa.z += fb.x * (1. - cling); fb.x *= cling; }
   // the map's water on a slope is ice or wet rock: water lies only where the data is level
@@ -1412,6 +1433,10 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     float holds = runnel + cav * 0.8 + ledge;
     snow *= mix(1., smoothstep(0.5, 0.62, holds), steepS);
   }
+  // in the village the half metre survey holds the winter's heaps (drift.py): at the eaves, where the
+  // streets were cleared, steeper than snow lies on a slope, and they are snow all the same. Not the
+  // houses' walls, nor below the snow line
+  if (real) snow = max(snow, nearWeight(pos.xz) * smoothstep(.3, .8, bsd) * smoothstep(.25, .45, n.y) * smoothstep(snowAlt - 100., snowAlt + 100., alt));
   // on the moraine the wind scours the knolls' crowns, and snow keeps only to the boulders' tops
   // bare only where h() drew a boulder, none at the camera's feet; there the half metre survey's own
   // boulders are lumps smeared over a cell, and rock shown on their slope was a blurred brown stain.
@@ -1451,14 +1476,11 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       snow = max(snow, rg.y * smoothstep(0.2, 0.5, n.y + 0.3 * noise(pos.xz / 3.)));   // rime clings even to steep ice
     }
   }
-  snow = max(snow, roofS) * (1. - innerW);
+  snow = max(snow, roofS);
   // the bank under the 2 m survey's water weight, where the half metre survey and drift.py's snow give
   // way to the 2 m one, bare, its rock the satellite's smear: in winter a bank of snow all the same
   if (hasNear) snow = max(snow, smoothstep(.02, .15, detLake(pos.xz).y));
   alb = mix(alb, snowC, snow);
-  // that wall between two roofs: a gable's plaster, its patches broad. Its way along it wavers on the
-  // staircase, and a fine noise across it drew rings like wood grain
-  if (innerW > 0.) alb = vec3(.6, .58, .54) * (.9 + .2 * grain);
   // streets through the village
   if (fb.z > 0.2 && n.y > 0.8) {
     float mainSt; float st;
@@ -1481,7 +1503,8 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   }
   // house walls: old dark larch
   // a surveyed wall is a wall whatever the land cover map says there
-  float hwall = smoothstep(0.7, 0.45, n.y) * (real ? 1. - smoothstep(.5, 1.2, abs(bsd)) : smoothstep(0.35, 0.65, fb.z));
+  float wsd = real ? wallSdf(pos.xz) : 99.;   // a step between two roofs is a wall too
+  float hwall = smoothstep(0.7, 0.45, n.y) * (real ? 1. - smoothstep(.5, 1.2, abs(wsd)) : smoothstep(0.35, 0.65, fb.z));
   float hwin = 0.; vec2 winCell = vec2(0);
   float shut = 0., lobby = 0., curtain = 0.;   // for the night: shutters closed, a hotel's lit lobby, a curtain drawn
   if (hwall > 0.) {
@@ -1601,7 +1624,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
       sp = baySpacing(hw.y, H); wc = u / sp; wf = vec2(fract(wc), sf);
       vec2 pc = pos.xz + BLD_T * ((floor(wc) + .5) * sp - u);
       float reach = ww * sp + .7;
-      whole = step(abs(bldSdf(pc + BLD_T * reach)), .3) * step(abs(bldSdf(pc - BLD_T * reach)), .3)
+      whole = step(abs(wallSdf(pc + BLD_T * reach)), .3) * step(abs(wallSdf(pc - BLD_T * reach)), .3)
             * sameSquare(pc + BLD_T * reach, pos.xz) * sameSquare(pc - BLD_T * reach, pos.xz);
     }
     winCell = vec2(floor(wc) + hw.y * 97., floor(st));
@@ -1689,9 +1712,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
     alb = mix(alb, wallC, hwall);
   }
   // cracks and hollows hold shadow, crests catch light
-  // the wall between two roofs: its staircase's every tread a crease and a crest, stripes again in the
-  // sky's light. A plumb wall sees half the sky, evenly
-  float ao = innerW > 0. ? 1. : clamp(1. + cav * 0.35, 0.55, 1.15);
+  float ao = clamp(1. + cav * 0.35, 0.55, 1.15);
   // snow next to a house is in its lee: darker at the foot of the wall
   if (hwall < 0.5 && fb.z > 0.3 && lod < 1.5) {
     float occ = 0.;
@@ -1704,11 +1725,10 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
 
   // snow and rock keep to the shape as it is; on a wall, where that ran down in strips, the light
   // takes the normal over a few cells. With the wide one the snow lay down walls in white streaks
-  // the wall between two roofs keeps the plumb normal it was given: the terrain's, of the staircase, striped it
-  if (innerW == 0.) n = NLIT;
+  n = NLIT;
   vec3 nGeo = n;   // the shape's own normal, before the relief drawn only for the light
   // --- small relief for the light only: rock grain, snow crust, grass clumps
-  if (mid > 0. && innerW == 0.) {
+  if (mid > 0.) {
     float e = max(0.15, lod);
     vec2 q = pos.xz;
     float k1 = (1. - snow) * fa.z * 1.2 + snow * 0.25 * (1. - roofS) + fa.y * 0.5;   // a roof's cushion is smooth
@@ -1747,7 +1767,7 @@ vec3 shade(vec3 pos, vec3 rd, float t, out float specMask) {
   float shS = sun.y > -0.02 ? softShadow(pos + n * max(1.5, lod * 2.), sun, lod) * cloudShadow(pos) * ridgeLit(pos.y, sun) : 0.;
   float shM = nt > 0. ? softShadow(pos + n * max(1.5, lod * 2.), moon, lod) : 0.;
   LOD = lod;
-  float view = innerW > 0. ? .5 : skyView(pos, n);
+  float view = skyView(pos, n);
   // sky light from the table, gathered around the normal
   vec3 sky = vec3(0);
   vec3 t1 = normalize(cross(n, vec3(0, 0, 1))), t2 = cross(n, t1);
@@ -2061,7 +2081,10 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   if (nearTag && !nearImg) throw new Error("no near heights for " + nearTag);
   if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`));
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
-  const bldImg = bldMeta ? await image(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
+  // the roofs' distance to a step is in the alpha: read as it is, not through a premultiplied copy,
+  // which would round the heights in the same texel where the alpha is low
+  const raw = async src => { const i = await image(src); return i ? createImageBitmap(i, { premultiplyAlpha: "none", colorSpaceConversion: "none" }) : null; };
+  const bldImg = bldMeta ? await raw(name + "-bld.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
   const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
   const orthoMeta = q.get("ortho") === "0" ? null : await json(name + "-ortho.json"), orthoImg = orthoMeta ? await image(name + "-ortho.png") : null;
   const canopyMeta = q.get("canopy") === "0" ? null : await json(name + "-canopy.json"), canopyImg = canopyMeta ? await image(name + "-canopy.png") : null;

@@ -62,9 +62,10 @@ void main() {
   if (look == 0) {
     // realistic: what a good camera and a careful edit would give
     c += (c - blurL) * 0.22;                           // clarity
-    // a polariser: clear blue sky and its reflection go deep, the rest stays
+    // a polariser: clear blue sky goes deep, and a little its reflection; on the land the snow in shade
+    // is as blue, and taken as deep it was a saturated blue on every shaded roof
     float blue = smoothstep(0.03, 0.2, c.b - max(c.r, c.g * 0.92)) * smoothstep(0.25, 0.5, c.b);
-    c = mix(c, sat(c, 1.7) * vec3(0.82, 0.86, 0.95), blue * 0.75);
+    c = mix(c, sat(c, 1.7) * vec3(0.82, 0.86, 0.95), blue * (land(uv) ? 0.25 : 0.75));
     float vib = 0.12 * (1. - smoothstep(0.1, 0.5, length(c - luma(c))));
     c = sat(c, 1. + vib);
     c = srgb(lin(c) + glowS * 0.05);
