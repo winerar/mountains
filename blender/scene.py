@@ -297,7 +297,7 @@ def wall_material():
     uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'wall'
     def at(name):
         n = new(nt, 'ShaderNodeAttribute'); n.attribute_name = name; return n.outputs['Fac']
-    kind, tint, pitch, eave, plinth, wfrom = at('kind'), at('tint'), at('pitch'), at('eave'), at('plinth'), at('wfrom')
+    kind, tint, pitch, plinth, wfrom = at('kind'), at('tint'), at('pitch'), at('plinth'), at('wfrom')
     def hashed(k): return math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', tint, k))
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, uv.outputs[0], sep.inputs[0])
     # each house's boards and stones start somewhere of their own
@@ -352,7 +352,11 @@ def wall_material():
     du = math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', fu, .5))
     inu = math_node(nt, 'LESS_THAN', du, half)
     inv = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .2), math_node(nt, 'LESS_THAN', fv, .65))
-    floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), math_node(nt, 'LESS_THAN', v, math_node(nt, 'SUBTRACT', eave, .6)))
+    # a storey's window only where the wall rises a hand over its head, right there: under a gable's
+    # slope or a lower roof's eave the row stops, never into the roof
+    rm = new(nt, 'ShaderNodeAttribute'); rm.attribute_name = 'room'
+    head = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', v, 1.), 2.9)), 2.9), 1. + .67 * 2.9)
+    floors = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', v, 1.), math_node(nt, 'GREATER_THAN', math_node(nt, 'SUBTRACT', math_node(nt, 'ADD', rm.outputs['Fac'], v), head), .45))
     # not every bay has a window: a stair, a bathroom, a chimney breast, the house's own
     bay = math_node(nt, 'FLOOR', math_node(nt, 'DIVIDE', u, pitch))
     bh = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bay, 12.9898), math_node(nt, 'MULTIPLY', tint, 78.233))), 43758.5453))
@@ -439,11 +443,11 @@ def balcony_material():
     air(nt, mix.outputs[0])
     return mat
 
-def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
-    """eave and wfrom are each wall triangle's. a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
+def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
+    """pw the wall triangles' corners, bw, eave and wfrom each one's. a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
     it and a rail of boards; the old houses one bay in the middle, the hotels' all along"""
-    walls = ~roof; tw = t[walls]; bw = bid[walls]; pw = v[tw]
-    centre = np.zeros((bid.max() + 1, 2)); cnt = np.zeros(bid.max() + 1)
+    nb = len(kind)
+    centre = np.zeros((nb, 2)); cnt = np.zeros(nb)
     np.add.at(centre, bw, pw[:, :, :2].mean(1)); np.add.at(cnt, bw, 1); centre /= np.maximum(cnt, 1)[:, None]
     boxes = []
     for i in range(3):
@@ -464,7 +468,7 @@ def balconies(v, t, roof, bid, kind, foot, eave, wfrom, dark):
     # none where a roof lies in front: a main wall over an annex's roof had its balconies over it
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
-    rt = t[roof]; tree = BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in rt.tolist()])
+    tree = roof_tree
     def clear_in_front(c0, c1, n, z):
         for f in (.2, .5, .8):
             p = c0 + (c1 - c0) * f + n * .8
@@ -626,6 +630,64 @@ def ground():
         ob = ring_grid(key, P[key + '_r'][::k].astype(np.float64), P[key + '_a'][::k].astype(np.float64), P[key + '_y'][::k, ::k])
         ob.data.materials.append(mat)
 
+def wall_planes(pw, along, bw):
+    nx = np.round(along[:, 1] * 20).astype(np.int64); ny = np.round(-along[:, 0] * 20).astype(np.int64)
+    off = np.round((pw[:, 0, :2] * np.stack([along[:, 1], -along[:, 0]], 1)).sum(1) / .5).astype(np.int64)
+    _, plane = np.unique(np.stack([bw, nx, ny, off], 1), axis=0, return_inverse=True)
+    return plane.ravel()
+
+def wall_profiles(pw, along, plane):
+    """each wall plane's top, half a metre at a time along it: (start, tops) per plane"""
+    al = (pw[:, :, :2] * along[:, None, :]).sum(2)
+    order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
+    prof = {}
+    for k in range(plane.max() + 1):
+        f = order[bounds[k]:bounds[k + 1]]
+        if not len(f): continue
+        a, zz = al[f].ravel(), pw[f][:, :, 2].ravel()
+        b0 = np.round(a / .5).astype(np.int64); lo = b0.min(); b0 -= lo
+        top = np.full(b0.max() + 1, -1e9); np.maximum.at(top, b0, zz)
+        ok = top > -1e8; top = np.interp(np.arange(len(top)), np.nonzero(ok)[0], top[ok])
+        prof[k] = (lo, top)
+    return al, prof
+
+def split_at_kinks(pw, along, bw):
+    """walls cut upright where their top bends, under a gable's ridge or at a lower roof's end: then the
+    room left above each corner is a straight function across every triangle, and the windows can ask
+    it how far the wall still rises over them"""
+    plane = wall_planes(pw, along, bw)
+    al, prof = wall_profiles(pw, along, plane)
+    cuts = {}
+    for k, (lo, top) in prof.items():
+        if len(top) < 3: continue
+        d2 = np.abs(top[:-2] - 2 * top[1:-1] + top[2:])
+        cuts[k] = (np.nonzero(d2 > .3)[0] + 1 + lo) * .5
+    out_p, out_a, out_b = [], [], []
+    for i in range(len(pw)):
+        tris = [pw[i]]
+        c = cuts.get(plane[i])
+        if c is not None and len(c):
+            a = al[i]
+            for cv in c[(c > a.min() + .05) & (c < a.max() - .05)]:
+                nxt = []
+                for T in tris:
+                    s = (T[:, :2] * along[i]).sum(1) - cv
+                    if (s > 0).all() or (s < 0).all(): nxt.append(T); continue
+                    nxt += clip_tri(T, s)
+                tris = nxt
+        for T in tris:
+            out_p.append(T); out_a.append(along[i]); out_b.append(bw[i])
+    return np.array(out_p), np.array(out_a), np.array(out_b)
+
+def clip_tri(T, s):
+    """a triangle cut by the line where s (its corners' signed distances) is nought, into three"""
+    pos = [T[j] for j in range(3) if s[j] >= 0]; neg = [T[j] for j in range(3) if s[j] < 0]
+    sp = [s[j] for j in range(3) if s[j] >= 0]; sn_ = [s[j] for j in range(3) if s[j] < 0]
+    if len(pos) == 1: (a,), (sa,), bs, ss = pos, sp, neg, sn_
+    else: (a,), (sa,), bs, ss = neg, sn_, pos, sp
+    p1 = a + (bs[0] - a) * (sa / (sa - ss[0])); p2 = a + (bs[1] - a) * (sa / (sa - ss[1]))
+    return [np.array([a, p1, p2]), np.array([p1, bs[0], bs[1]]), np.array([p2, p1, bs[1]])]
+
 def buildings():
     if not A.buildings: return
     B = np.load(A.buildings)
@@ -641,8 +703,9 @@ def buildings():
     nrm = np.cross(pw[:, 1] - pw[:, 0], pw[:, 2] - pw[:, 0])
     along = np.stack([-nrm[:, 1], nrm[:, 0]], 1); along /= np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
     foot = np.full(bid.max() + 1, 1e9); np.minimum.at(foot, bid[walls], pw[:, :, 2].min(1))
-    uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bid[walls]][:, None]], 2)
-    me = mesh('walls', pw.reshape(-1, 3), np.arange(len(tw) * 3), np.full(len(tw), 3))
+    pw, along, bw0 = split_at_kinks(pw, along, bid[walls])
+    uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bw0][:, None]], 2)
+    me = mesh('walls', pw.reshape(-1, 3), np.arange(len(pw) * 3), np.full(len(pw), 3))
     lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
     # each house's look by a hash of its number: its kind, mostly old logs and boards as in Zermatt
     # and render on the tall ones, its shade, its windows' spacing
@@ -662,33 +725,32 @@ def buildings():
     pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
     # each wall's own top over the foot: by the lowest roof of the house, a big one with a low annex
     # had windows in its two lowest storeys and blank wall above
-    bw = bid[walls]
-    nx = np.round(along[:, 1] * 20).astype(np.int64); ny = np.round(-along[:, 0] * 20).astype(np.int64)
-    off = np.round((pw[:, 0, :2] * np.stack([along[:, 1], -along[:, 0]], 1)).sum(1) / .5).astype(np.int64)
-    _, plane = np.unique(np.stack([bw, nx, ny, off], 1), axis=0, return_inverse=True)
-    plane = plane.ravel()
+    bw = bw0
+    plane = wall_planes(pw, along, bw)
     ptop = np.full(plane.max() + 1, -1e9); np.maximum.at(ptop, plane, pw[:, :, 2].max(1))
     wtop = ptop[plane] - foot[bw]
-    # and its eave: the lowest of its upper corners; a gable's balconies went up to the ridge, through
+    # and its eave, the lowest point of its top edge: a gable's balconies went up to the ridge, through
     # the roof
-    # the lowest point of its top edge: the survey cuts walls into thin triangles, and the lowest of
-    # their tops was near the ground
     weave = wtop.copy()
-    al = (pw[:, :, :2] * along[:, None, :]).sum(2)                      # each corner's place along
+    al, prof = wall_profiles(pw, along, plane)
+    # and the wall still standing over each corner: under a gable's slope or a lower roof no window may
+    # rise into it. Straight across each triangle, as they are cut at the top's bends
+    room = np.zeros((len(pw), 3))
     order = np.argsort(plane, kind='stable'); bounds = np.searchsorted(plane[order], np.arange(plane.max() + 2))
-    for k in range(plane.max() + 1):
+    for k, (lo, top) in prof.items():
         f = order[bounds[k]:bounds[k + 1]]
-        if len(f) < 2: continue
-        a, zz = al[f].ravel(), pw[f][:, :, 2].ravel()
-        bins = np.round(a / .5).astype(np.int64); bins -= bins.min()
-        top = np.full(bins.max() + 1, -1e9); np.maximum.at(top, bins, zz)
-        e = top[top > -1e8].min() - foot[bw[f[0]]]
-        if e > 2.5: weave[f] = min(e, wtop[f[0]])
+        room[f] = np.interp(al[f], (lo + np.arange(len(top))) * .5, top) - pw[f][:, :, 2]
+        e = top.min() - foot[bw[f[0]]]
+        if len(f) > 1 and e > 2.5: weave[f] = min(e, wtop[f[0]])
     wfrom_f = np.where(kind[bw] == 2, weave - 2.8, wfrom[bw])
-    for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('eave', wtop), ('plinth', plinth[bw]), ('wfrom', wfrom_f)):
+    for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('plinth', plinth[bw]), ('wfrom', wfrom_f)):
         at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val.astype(np.float32))
+    at = me.data.attributes.new('room', 'FLOAT', 'CORNER'); at.data.foreach_set('value', room.ravel().astype(np.float32))
     me.data.materials.append(wall_material())
-    balconies(v, t, roof, bid, kind, foot, weave, wfrom_f, dark)
+    from mathutils.bvhtree import BVHTree
+    balconies(pw, bw, kind, foot, weave, wfrom_f, dark,
+              BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in t[roof].tolist()]))
+    chimneys(v, t, roof, bid, kind)
     tr = t[roof]
     ro = mesh('roofs', v[tr].reshape(-1, 3), np.arange(len(tr) * 3), np.full(len(tr), 3))
     ro.data.materials.append(roof_material())
@@ -701,9 +763,117 @@ def buildings():
     # none on a spire or a mansard's steep face: grown out along their normals, the slab stood off
     # them as a white fin
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < .5], context='FACES')
+    # fine enough to lie unevenly: no edge longer than a metre and a half
+    for _ in range(4):
+        long = [e for e in bm.edges if e.calc_length() > 1.5]
+        if not long: break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    # over the eaves the snow creeps out past the roof and curls down, a cornice a hand to a forearm
+    # long, longest where the roof is steep enough to push it; along a gable only a lip
+    from mathutils import noise
+    bm.verts.ensure_lookup_table()
+    edge_out = {}
+    for e in [e for e in bm.edges if e.is_boundary]:
+        f = e.link_faces[0]; a, b = e.verts
+        mid = (a.co + b.co) / 2; out = mid - f.calc_center_median(); out.z = 0
+        if out.length < 1e-6: continue
+        out.normalize()
+        down = Vector((f.normal.x, f.normal.y, 0.))
+        eave = max(0., down.dot(out) / max(down.length, 1e-6)) if down.length > .05 else 0.
+        for v in (a, b):
+            o, k = edge_out.get(v, (Vector((0, 0, 0)), 0.)); edge_out[v] = (o + out, max(k, eave))
+    rim = {}
+    for v, (o, k) in edge_out.items():
+        if o.length < 1e-6: continue
+        o.normalize()
+        n = .5 + .5 * noise.noise(v.co * .35)
+        reach = .12 + k * (.25 + .45 * n)
+        v1 = bm.verts.new(v.co + o * reach * .6 + Vector((0, 0, .1)))
+        v2 = bm.verts.new(v.co + o * reach - Vector((0, 0, .1 + k * (.2 + .35 * n))))
+        rim[v] = (v1, v2)
+    for e in [e for e in bm.edges if e.is_boundary]:
+        a, b = e.verts
+        if a in rim and b in rim:
+            try:
+                bm.faces.new((a, b, rim[b][0], rim[a][0])); bm.faces.new((rim[a][0], rim[b][0], rim[b][1], rim[a][1]))
+            except ValueError: pass
+    bm.normal_update()
+    for f in bm.faces:
+        if f.normal.z < -.2: f.normal_flip()
     bm.to_mesh(sn.data); bm.free()
-    sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .45; sol.offset = 1.; sol.use_even_offset = True
+    # pillows and hollows: the slab half as deep in one place as in the next, a few metres apart,
+    # deeper in the lee of the ridge; thinner on the cornice
+    me = sn.data; vg = sn.vertex_groups.new(name='depth')
+    for v in me.vertices:
+        w = .55 + .45 * (.5 + .5 * noise.noise(v.co * .28)) * (.75 + .25 * (.5 + .5 * noise.noise(v.co * 1.3 + Vector((7, 3, 1)))))
+        vg.add([v.index], min(1., w), 'REPLACE')
+    # even thickness blew up where a round roof's sliver triangles meet, into a pole of snow
+    sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .6; sol.offset = 1.; sol.use_even_offset = False; sol.use_quality_normals = True
+    sol.vertex_group = 'depth'; sol.thickness_vertex_group = .5
+    sm = sn.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 2
+    sn.data.shade_smooth()
     sn.data.materials.append(snow_material())
+
+def chimney_material():
+    """rendered stacks, whitewashed or grey, sooty up top, a slate cap and the snow on it"""
+    mat = bpy.data.materials.new('chimneys'); nt = nodes(mat)
+    geo = new(nt, 'ShaderNodeNewGeometry'); sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sep.inputs[0])
+    oi = new(nt, 'ShaderNodeObjectInfo'); sh = new(nt, 'ShaderNodeAttribute'); sh.attribute_name = 'shade'
+    soot = new(nt, 'ShaderNodeAttribute'); soot.attribute_name = 'soot'
+    c = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, sh.outputs['Fac'], c.inputs['Factor'])
+    c.inputs['A'].default_value = (.72, .7, .66, 1); c.inputs['B'].default_value = (.38, .37, .36, 1)
+    d = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, soot.outputs['Fac'], d.inputs['Factor'])
+    link(nt, c.outputs['Result'], d.inputs['A']); d.inputs['B'].default_value = (.06, .055, .05, 1)
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, d.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .9
+    up = new(nt, 'ShaderNodeMapRange'); link(nt, sep.outputs[2], up.inputs['Value'])
+    up.inputs['From Min'].default_value = .7; up.inputs['From Max'].default_value = .9
+    mix = new(nt, 'ShaderNodeMixShader'); link(nt, up.outputs['Result'], mix.inputs[0])
+    link(nt, b.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
+    air(nt, mix.outputs[0])
+    return mat
+
+def chimneys(v, t, roof, bid, kind):
+    """the survey has none: a stack or two near the ridge of every pitched roof, a hotel's three,
+    rising a metre or so out of the snow, square to the house, each with its cap"""
+    tr = t[roof]; br = bid[roof]; P = v[tr]
+    cen = P.mean(1)
+    e1 = P[:, 1] - P[:, 0]; e2 = P[:, 2] - P[:, 0]; n = np.cross(e1, e2)
+    area = np.abs(n[:, 2]) / 2; nz = np.abs(n[:, 2]) / np.maximum(np.linalg.norm(n, axis=1), 1e-9)
+    order = np.argsort(br, kind='stable'); bounds = np.searchsorted(br[order], np.arange(br.max() + 2))
+    verts, faces, shade, soot = [], [], [], []
+    def box(c, ax, w, z0, z1, k):
+        ay = np.array([-ax[1], ax[0], 0.]); ax3 = np.array([ax[0], ax[1], 0.])
+        base = len(verts) * 8
+        q = [c + sx * ax3[:2] * w / 2 + sy * ay[:2] * w / 2 for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        verts.append(np.array([[p[0], p[1], z0] for p in q] + [[p[0], p[1], z1] for p in q]))
+        for f in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)):
+            faces.append([base + i for i in f]); shade.append(k[0]); soot.append(k[1] if f != (3, 2, 1, 0) else 0.)
+    for b in range(br.max() + 1):
+        f = order[bounds[b]:bounds[b + 1]]
+        if not len(f): continue
+        zt = P[f][:, :, 2].max(); zl = P[f][:, :, 2].min()
+        if area[f].sum() < 35 or zt - zl < 1. or kind[b] == 3: continue
+        rng = np.random.default_rng(b)
+        near = f[(cen[f, 2] > zt - 2.) & (nz[f] > .3)]
+        if not len(near): continue
+        for _ in range(3 if kind[b] == 2 else 1 + (area[f].sum() > 250)):
+            k = rng.choice(near, p=area[near] / area[near].sum())
+            a, c2 = rng.random(2); a, c2 = (a, c2) if a + c2 <= 1 else (1 - a, 1 - c2)
+            p = P[k, 0] + a * e1[k] + c2 * e2[k]
+            dn = -n[k, :2] / max(np.linalg.norm(n[k, :2]), 1e-9)
+            w = .55 + .3 * rng.random()
+            top = max(p[2] + 1. + .5 * rng.random(), zt + .35)
+            sh, so = float(rng.random() < .35), .4 + .4 * rng.random()
+            box(p[:2], dn, w, p[2] - 1., top, (sh, 0.))
+            box(p[:2], dn, w + .14, top, top + .09, (1., so))
+    if not verts: return
+    vv = np.concatenate(verts); fc = np.array(faces)
+    ob = mesh('chimneys', vv, fc.ravel(), np.full(len(fc), 4))
+    for name, val in (('shade', shade), ('soot', soot)):
+        at = ob.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', np.array(val, np.float32))
+    ob.data.materials.append(chimney_material())
+    print(len(fc) // 12, 'chimneys')
 
 def trees():
     T = P['trees']

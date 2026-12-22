@@ -7,7 +7,9 @@ Its TINs and multipatches are plain text there; the Python bindings of GDAL read
 Writes OUT.npz: v (n, 3) float32 x, y, z in the renderer's metres (y up), t (m, 3) int32
 triangles, roof (m,) bool, bid (m,) int32 the building's number.
 Each building is moved up or down as one, so no corner of its walls' level foot floats above the
-renderer's bare ground: on a slope the uphill side goes into it, as a basement does. Roofs with no
+renderer's bare ground: on a slope the uphill side goes into it, as a basement does. Houses built
+against each other move together, by the most any of them needs: moved apart, one's roof went
+through the other's. Roofs with no
 walls are left out."""
 import csv, os, re, sys
 import numpy as np
@@ -75,6 +77,23 @@ def main():
         # the walls' foot is level and the ground slopes under it: sunk until no corner of it floats
         lo = k[v[k, 1] < v[k, 1].min() + .3]
         lift[b] = np.min(g.bare(v[lo, 0], v[lo, 2]) - v[lo, 1])
+    # houses wall to wall: their walls' corners in the same place, a few centimetres apart
+    parent = np.arange(len(ids))
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    w = t[~roof].ravel(); wb = np.repeat(bid[~roof], 3)
+    key = np.round(v[w][:, [0, 2]] / .3).astype(np.int64)
+    _, cell = np.unique(key, axis=0, return_inverse=True); cell = cell.ravel()
+    first = np.full(cell.max() + 1, -1)
+    for c, b in zip(cell, wb):
+        if first[c] < 0: first[c] = b
+        else:
+            ra, rb = find(first[c]), find(b)
+            if ra != rb: parent[ra] = rb
+    root = np.array([find(b) for b in range(len(ids))])
+    low = np.full(len(ids), np.inf); np.minimum.at(low, root, lift)
+    lift = low[root]
     # a roof with no walls in the survey is a car port's or a slip of the survey's: it hung in the air
     walled = np.zeros(len(ids), bool); walled[bid[~roof]] = True
     keep = walled[bid]; t, roof, bid = t[keep], roof[keep], bid[keep]
