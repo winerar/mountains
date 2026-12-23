@@ -374,13 +374,14 @@ vec4 ripple(vec2 p) {
   return vec4(shift, clamp(r1 / r0, .55, 1.7), min(.6 * f * lost, 24. * px));
 }
 
-void main() {
-  // this screen pixel, in frame pixels from the centre, y up
-  // a little over the full frame, so the camera's moves never bring its edge in
-  vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.1 - vec2(yaw * f * .01745, 0.);
+// what of the frame shows at q, a point of the screen in frame pixels: its place p and depth v there; the
+// nearest and farthest depths about; and in a gap the move has opened, the gap's filling and the depths
+// either side
+vec2 p, D; float v, lo, hi, rim, rimBack; bool hole; vec3 fill;
+void solve(vec2 q) {
   // the frame pixel that lands here: a point of depth v moves to q from q + D v; a few steps to solve
-  vec2 D = (f * T.xy - q * T.z) / 10.;
-  vec2 p = q; float v = 0., lo = 1., hi = 0.;
+  D = (f * T.xy - q * T.z) / 10.;
+  p = q; v = 0.; lo = 1.; hi = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
   // most pixels settle in two steps: the rest are not needed (on the lake each costs ten fetches)
   for (int i = 0; i < 5; i++) {
@@ -391,8 +392,7 @@ void main() {
     p = np;
     if (still) break;
   }
-  bool hole = false; float rim = 0., rimBack = 0.;
-  vec3 fill = vec3(0);
+  hole = false; rim = 0.; rimBack = 0.; fill = vec3(0);
   // a stone standing in the lake is a ridge before the water: it covers the water it moves over, and
   // bares some behind it; and so does its image, or the shore's, before the image of what is farther.
   // Water with no such edge near is left to the steps above
@@ -449,6 +449,25 @@ void main() {
         v = sa > 0. ? disp(at) : 0.; p = v > 0. || wet(at) ? at : q;
       }
     }
+  }
+}
+
+void main() {
+  // this screen pixel, in frame pixels from the centre, y up
+  // a little over the full frame, so the camera's moves never bring its edge in
+  vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.1 - vec2(yaw * f * .01745, 0.);
+  solve(q);
+  // ripples tilt the mirror: this pixel shows what a still lake would a little way off. Looked for anew
+  // from there, so that edges, clouds and fog in the water move with it, not the colour alone: a ridge's
+  // outline stood still in moving water. The waves lie on the lake itself, at its own distance
+  vec4 rp = vec4(0, 0, 1, 0);
+  vec2 still = q;
+  if (life > 0. && wet(p)) {
+    rp = ripple(q + D * min(10. * max(horizon * src.y - q.y, 0.) / ((eye > 0. ? eye : 2.) * f), .06));
+    // a ripple never reaches over the shore: toward it, the shift shrinks
+    q = still + rp.xy * life; solve(q);
+    if (!wet(p)) { q = still + rp.xy * .4 * life; solve(q); }
+    if (!wet(p)) { q = still; solve(q); }
   }
   // a farther mountain's last pixels before a nearer ridge have some of its colour in them, from the
   // render's soft edge and the jpeg: bared by the move, they were a pale line where the ridge had stood
@@ -546,8 +565,6 @@ void main() {
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
   if (water) v = disp(p);
-  // where the water's mirror shows this pixel, rippled when the water moves
-  vec2 mir = p;
   if (life > 0.) {
     vec3 c0 = colAt(p);
     // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
@@ -558,29 +575,23 @@ void main() {
       if (disp(p + vec2(cos(ak), sin(ak)) * 4. * px) > 0.) open = false;
     }
     if (water) {
-      // ripples shake the reflection
-      vec4 rp = ripple(p);
-      // a ripple never reaches over the shore: toward it, the shift shrinks
-      vec2 r = p + rp.xy;
-      if (!wet(r)) r = p + rp.xy * .5;
-      if (!wet(r)) r = p;
-      mir = r;
       // the unseen wavelets stretch the mirror up and down, as rough water does: each pixel takes the
       // reflection over a tall streak, a little to the sides too, at taps jittered from pixel to
       // pixel so a long streak is a smear and not a stack of copies. A bright light breaks up into
       // glints along its streak, each wavelet catching it for a moment
-      vec3 m = colAt(r) * 2.; float mw = 2.;
+      vec3 m = c * 2.; float mw = 2.;
       float j = hash(floor(p / px) + 3.7), gl = 0.;
       // a streak shorter than a pixel is no streak
       for (int k = 0; k < 6 && rp.w > .7 * px; k++) {
         float o = (float(k) + j) / 6. - .5;
-        vec2 t = r + vec2(o * .3, o * 2.) * rp.w;
+        vec2 t = p + vec2(o * .3, o * 2.) * rp.w;
         if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
       }
       vec3 mm = m / mw;
       float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
-      mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
-      c += (mm * mix(1., rp.z, .85) - c0) * life;
+      // by day there is no light in the water to break up, only snow
+      if (dot(sky, LUM) < .3) mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
+      c = mix(c, mm * mix(1., rp.z, .85), life);
     }
     // stars twinkle fast in a dark open sky, lit windows breathe slowly: a point brighter than its
     // neighbours. A gap of daylight between dark branches is no star, nor is a sunlit rock
@@ -727,7 +738,7 @@ void main() {
       c = mix(c, lit, a * (ls < .5 ? .92 : .85) * sk * clkOn) + lit * g * .25 * sk * clkOn;
     }
     if (water) {
-      vec2 m = vec2(mir.x, 2. * horizon * src.y - mir.y);
+      vec2 m = vec2(p.x, 2. * horizon * src.y - p.y);
       if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
     }
   }
@@ -748,7 +759,7 @@ void main() {
       bool disc = i == 0;
       float vl = disc ? 4. : i == 1 ? 1. : i == 2 ? .4 : i < 5 ? .14 : .0625;
       if (v > vl) continue;
-      vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
+      vec2 at = still * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
       float cs = (disc ? 46. : 6.5 + 30. * min(vl, 1.) + 5. * vl) * px;
       // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
       float sp = f * vl / 10.;

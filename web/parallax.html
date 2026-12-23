@@ -250,8 +250,9 @@ show(+(ask.get("scene") || 0)).then(() => {
     const ts = fixedTime ?? now / 1000, br = reduce ? 0 : knob("kBr") * eL;
     // the lock screen: the same frame closer about the summit, the camera aside and turned back onto it
     const aside = (scene.lockSide || 0) * (1 - e), back = aside * scene.peak / 10 / .017453292;
-    gl.uniform3f(U("T"), o * scene.side * e + aside + Math.sin(ts * .7) * .8 * br, -1.2 * e + Math.sin(ts * .5) * .4 * br,
-      scene.step * e - 25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br);
+    const reach = Math.min(1, scene.step / 15);
+    gl.uniform3f(U("T"), o * scene.side * e + aside + Math.sin(ts * .7) * .8 * br * reach, (-1.2 * e + Math.sin(ts * .5) * .4 * br) * reach,
+      scene.step * e + (-25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br) * reach);
     gl.uniform1f(U("yaw"), o * knob("kYaw") * e + back + Math.sin(ts * .29) * .08 * br);
     gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
     const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1];

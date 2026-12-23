@@ -66,6 +66,9 @@ private const val OFF_BACK = 25f
 /** How far the camera dips on unlocking, in metres. */
 private const val DIP = 1.2f
 
+/** The step in, in metres, that these moves were made for: a place with a smaller one has all of them smaller. */
+private const val FULL_STEP = 15f
+
 /** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows (Parallax's 1.1). */
 private const val YAW = 4.2f
 
@@ -145,6 +148,9 @@ class Motion(var look: Look) {
 		val s = stageAt(now)
 		val awake = min(1f, s)
 		val home = max(0f, s - 1f)
+		// the place's own measure: by a lake with a shore 60 m off, sways fit for a village kilometres away
+		// raised and sank the near ground's crest over what is behind it
+		val reach = min(1f, look.step / FULL_STEP)
 		// in doubles: after weeks without a restart a float of seconds steps the breathing visibly
 		val t = now / 1000.0
 		val br = if (look.breathing && !look.saving) awake else 0f
@@ -153,9 +159,9 @@ class Motion(var look: Look) {
 		val aside = look.lockSide * (1f - home)
 		val back = aside * look.peak / 10f / 0.017453292f
 		return Shot(
-			tx = page * look.side * home + aside + sin(t * 0.7).toFloat() * 0.8f * br,
-			ty = -DIP * home + sin(t * 0.5).toFloat() * 0.4f * br,
-			tz = look.step * home - OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br,
+			tx = page * look.side * home + aside + sin(t * 0.7).toFloat() * 0.8f * br * reach,
+			ty = (-DIP * home + sin(t * 0.5).toFloat() * 0.4f * br) * reach,
+			tz = look.step * home + (-OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br) * reach,
 			yaw = page * YAW * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
 			awake = awake,
 			bloom = BLOOM * awake,
