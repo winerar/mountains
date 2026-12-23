@@ -15,3 +15,7 @@ planks.png (sawn boards, with the relief of rough cast render in its alpha) is m
 
 Colour, normal (OpenGL) and roughness maps at 1k from [Poly Haven](https://polyhaven.com), CC0:
 weathered_plank_siding and rustic_stone_wall by Dimitrios Savva, planks_brown_10 and white_plaster_rough_01 by Rob Tuytel.
+
+Colour, roughness and displacement maps at 2k from [Poly Haven](https://polyhaven.com), CC0, for the ground
+near the camera and its boulders (blender/scene.py): snow_02 by Rob Tuytel, rock_face_03 by Dario Barresi
+and Rico Cilliers.

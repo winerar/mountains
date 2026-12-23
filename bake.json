@@ -21,13 +21,14 @@
     "dusk": 0.575,
     "deck": "cloudalt=5200&cloudthick=800&cloudq=0.015,0.6&clouds=0.5&cirrus=0.5",
     "snowyTrees": false,
+  "blender": {"samples": 256, "key": {"day": 0.085, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}},
     "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
     "times": {
-      "day": "sunaz=100&sunel=38&haze=0.5&exp=0.85",
-      "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3",
-      "evening": "sunaz=262&sunel=0.8&haze=1.8&exp=0.85",
-      "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
-      "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"
+      "day": "sunaz=100&sunel=38&haze=0.5&exp=0.85&skyonly=1",
+      "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&skyonly=1",
+      "evening": "sunaz=262&sunel=0.8&haze=1.8&exp=0.85&skyonly=1",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&skyonly=1",
+      "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006&skyonly=1"
     }
   }
 }
