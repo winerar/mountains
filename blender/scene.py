@@ -68,9 +68,11 @@ def ring_grid(name, r, a, y, attrs={}, faces=None):
     k = i * C + j
     # up from the ground: across the rays first, then out along them
     loops = np.stack([k, k + 1, k + C + 1, k + C], 1).ravel()
-    ob = mesh(name, v, loops, np.full(len(k), 4))
+    # only the points some face has
+    used = np.zeros(len(v), bool); used[loops] = True
+    ob = mesh(name, v[used], (np.cumsum(used) - 1)[loops], np.full(len(k), 4))
     for key, val in attrs.items():
-        ob.data.attributes.new(key, 'FLOAT', 'POINT').data.foreach_set('value', np.asarray(val, np.float32).ravel())
+        ob.data.attributes.new(key, 'FLOAT', 'POINT').data.foreach_set('value', np.asarray(val, np.float32).ravel()[used])
     ob.data.shade_smooth()
     return ob
 
@@ -739,6 +741,31 @@ def clear():
 def smooth(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t)
 
+def horizon(k=1):
+    """how high the ground seen so far stands along each ray of the view's grid, at each of its rings,
+    as a slope: from the camera, and from its image under the lake, which sees what the lake mirrors.
+    What stands lower is out of sight"""
+    r, y = P['fine_r'][::k].astype(np.float64)[:, None], P['fine_y'][::k, ::k].astype(np.float64)
+    g = np.where(np.isnan(y), -np.inf, (y - EYE[1]) / r)
+    out = [(EYE[1], np.maximum.accumulate(g, 0))]
+    if 'fine_sheet' in P and not np.isnan(P['fine_sheet']).all():
+        sheet, above = P['fine_sheet'][::k, ::k], P['fine_above'][::k, ::k]
+        L = float(np.nanmedian(sheet[np.nonzero(~np.isnan(sheet).all(1))[0][0]]))
+        # the camera's own shore and the lake's bed hide nothing from the mirror
+        wet = ~np.isnan(sheet) & (above < 0); past = np.maximum.accumulate(wet, 0) & ~wet
+        g = np.where(np.isnan(y) | ~past, -np.inf, (y - (2 * L - EYE[1])) / r)
+        out.append((2 * L - EYE[1], np.maximum.accumulate(g, 0)))
+    return out
+
+SIGHT = 2 * math.radians(float(P['fov'])) / float(P['h'])   # two pixels of slack, as a slope
+
+def in_sight(k):
+    """which points of the view's grid the camera or the lake's mirror sees"""
+    r, y = P['fine_r'][::k].astype(np.float64)[:, None], P['fine_y'][::k, ::k].astype(np.float64)
+    s = np.zeros(y.shape, bool)
+    for eye, top in horizon(k): s |= np.isfinite(top) & ((y - eye) / r >= top - SIGHT)
+    return s
+
 def ground():
     mat = ground_material()
     k = A.thin
@@ -758,17 +785,33 @@ def ground():
     n0 = min(int(np.argmax(seen[:n])) if seen[:n].any() else n, n)
     if n0 > 0:
         ob = ring_grid('under', r[:n0 + 1], a, y[:n0 + 1], {key: v[:n0 + 1] for key, v in attrs.items()}); ob.data.materials.append(mat)
-    # and not the lake's bed a little under the water, out of sight through it
+    from scipy.ndimage import binary_dilation
+    # and not the lake's bed a little under the water, out of sight through it, nor what lies behind a
+    # rise, but for the metre by its edge that the displaced relief may lift into sight
+    s = in_sight(k)
     ab = above[n0:n + 1]; deep = (ab[:-1, :-1] < -.4) & (ab[1:, :-1] < -.4) & (ab[:-1, 1:] < -.4) & (ab[1:, 1:] < -.4)
+    out = max(2, int(1. / np.median(np.diff(r[n0:n + 1])))); lit = binary_dilation(s[n0:n + 1], np.ones((2 * out + 1, 9), bool))
+    deep |= ~(lit[:-1, :-1] | lit[1:, :-1] | lit[:-1, 1:] | lit[1:, 1:])
     sub_attrs = {key: v[n0:n + 1] for key, v in attrs.items()}
     if deep.any():
         ob = ring_grid('bed', r[n0:n + 1], a, y[n0:n + 1], sub_attrs, faces=deep); ob.data.materials.append(mat)
     near = ring_grid('near', r[n0:n + 1], a, y[n0:n + 1], sub_attrs, faces=~deep)
-    print('near ground from', round(float(r[n0]), 1), 'm to', round(float(r[n]), 1), 'm')
+    print('near ground', round(float((~deep).mean()), 3), 'diced; from', round(float(r[n0]), 1), 'm to', round(float(r[n]), 1), 'm')
     near.data.materials.append(ground_material(near=True))
     sub = near.modifiers.new('dice', 'SUBSURF'); sub.subdivision_type = 'SIMPLE'; sub.use_adaptive_subdivision = True
     sub.adaptive_pixel_size = A.dice
-    ob = ring_grid('fine', r[n:], a, y[n:], {key: v[n:] for key, v in attrs.items()}); ob.data.materials.append(mat)
+    # farther off nine tenths of the ground are behind some ridge, and filled the card: there it only
+    # casts its shadow, and has every fourth ray and ring
+    b = 4; R, C = ((m - 1) // b for m in y[n:].shape)
+    s = s[n:]; keep = np.zeros((R, C), bool)
+    for i in range(b + 1):
+        for j in range(b + 1): keep |= s[i:i + R * b:b, j:j + C * b:b][:R, :C]
+    keep = binary_dilation(keep, np.ones((3, 3), bool), iterations=2)
+    faces = np.ones((len(r) - n - 1, len(a) - 1), bool); faces[:R * b, :C * b] = keep.repeat(b, 0).repeat(b, 1)
+    ob = ring_grid('fine', r[n:], a, y[n:], {key: v[n:] for key, v in attrs.items()}, faces=faces); ob.data.materials.append(mat)
+    cut = (slice(n, n + R * b + 1, b), slice(0, C * b + 1, b))
+    ob = ring_grid('hidden', r[cut[0]], a[cut[1]], y[cut], {key: v[cut] for key, v in attrs.items()}, faces=~keep); ob.data.materials.append(mat)
+    print('ground in sight', round(float(keep.mean()), 3))
     ob = ring_grid('wide', P['wide_r'].astype(np.float64), P['wide_a'].astype(np.float64), P['wide_y']); ob.data.materials.append(mat)
     water(); boulders()
 
@@ -1186,6 +1229,17 @@ def chimneys(v, t, roof, bid, kind):
 def trees():
     T = P['trees']
     if not len(T): return
+    # not the ones wholly behind a ridge or out of the frame, but for the near, whose shadows fall into it
+    k = A.thin; r, a = P['fine_r'][::k].astype(np.float64), P['fine_a'][::k].astype(np.float64)
+    dx, dz = T[:, 0] - EYE[0], EYE[2] - T[:, 2]; d = np.hypot(dx, dz); t = np.arctan2(dx, dz)
+    t = a[0] + (t - a[0]) % (2 * math.pi)
+    i = np.clip(np.searchsorted(r, d) - 1, 0, len(r) - 1); j = np.clip(np.searchsorted(a, t), 1, len(a) - 1)
+    seen = np.zeros(len(T), bool)
+    for eye, top in horizon(k):
+        lim = np.minimum(top[i, j], top[i, j - 1]); seen |= np.isfinite(lim) & ((T[:, 1] + 1.2 * T[:, 3] - eye) / d >= lim - SIGHT)
+    T = T[(seen & (t <= a[-1])) | (d < 1500)]
+    print('trees in sight', len(T), 'of', len(P['trees']))
+    if not len(T): return
     p = local(T[:, 0].astype(np.float64), T[:, 1].astype(np.float64), T[:, 2].astype(np.float64))
     me = bpy.data.meshes.new('tree-feet'); me.vertices.add(len(p)); me.vertices.foreach_set('co', p.astype(np.float32).ravel())
     i = np.arange(len(T))
@@ -1366,9 +1420,9 @@ def device():
             try: pr.compute_device_type = kind
             except TypeError: continue
             pr.get_devices()
-            gpus = [d for d in pr.devices if d.type != 'CPU']
+            gpus = [d for d in pr.devices if d.type == kind]
             if gpus:
-                for d in pr.devices: d.use = d.type != 'CPU'
+                for d in pr.devices: d.use = d.type == kind
                 sc.cycles.device = 'GPU'; print('device', kind, [d.name for d in gpus]); return kind
     except Exception as e: print('no GPU:', e)
     sc.cycles.device = 'CPU'; print('device CPU'); return 'CPU'
