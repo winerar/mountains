@@ -155,19 +155,6 @@ def lift(im):
     k = 1 + .1 * t * t * (3 - 2 * t)
     return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
 
-def seamless(im, k=160):
-    """A deck's plan as one that wraps round: the phone draws it drifting across, round and round, but
-    the render's two sides are two ends of the sky, and where they met a straight edge went by. Its
-    last k columns fade into its first, and it is stretched back to its width, round the circle."""
-    a = np.asarray(im.convert('RGB'), dtype=np.float32)
-    h, w, _ = a.shape
-    s = np.linspace(0., 1., k, endpoint=False) + .5 / k
-    s = (s * s * (3 - 2 * s))[None, :, None]
-    ring = np.concatenate([a[:, w - k:] * (1 - s) + a[:, :k] * s, a[:, k:w - k]], 1)
-    n = ring.shape[1]
-    three = Image.fromarray(np.clip(np.concatenate([ring] * 3, 1) + .5, 0, 255).astype(np.uint8))
-    return three.resize((3 * w, h), Image.LANCZOS).crop((w, 0, 2 * w, h))
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
@@ -184,8 +171,9 @@ def main():
     cfg = json.load(open(a.config))[a.place]
     # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
     size, aa = ((720, 1200), 1) if a.draft else ((1440, 2400), 6)
-    # the deck's plan, colour over opacity: a texel across about a frame pixel and a half at the top, three at the horizon
-    deck = (1024, 512) if a.draft else (2048, 1024)
+    # the deck's plan, colour over opacity: a texel is about a frame pixel and a half
+    # either way. It wraps round across by itself (terrain.html)
+    deck = (1024, 1024) if a.draft else (2048, 2048)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
     todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
@@ -253,7 +241,7 @@ def main():
     for n, _ in todo:
         if plan(n):
             # numbers, not a picture: no grading, and every channel at full resolution
-            seamless(Image.open(os.path.join(out, n + '.png'))).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=92, subsampling=0, optimize=True)
+            Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=95, subsampling=0, optimize=True)
     # the colour frames and the depth go together, all of them, whatever was baked now: the skyline's
     # edge pixels are taken apart from all the frames at once (matte.py)
     looks = {}

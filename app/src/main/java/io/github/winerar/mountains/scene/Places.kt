@@ -42,8 +42,7 @@ data class Place(
 	 * The middle of the clock's face, as [peakAt]: over the summit, low enough that the digits'
 	 * feet, a third of their height, stand behind it (the face's layout is Dial's).
 	 */
-	val clockAt: Pair<Float, Float> get() = peakAt.first to peakAt.second + 0.042f
-
+	val clockAt: Pair<Float, Float> get() = peakAt.first to peakAt.second + 0.035f
 
 	/**
 	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
@@ -68,7 +67,7 @@ data class Place(
 
 /** The rows of a cloud asset: the deck's height over the eye per metre ahead, at its bottom and top (bake.json's cloudq). */
 const val DECK_Q0 = 0.015f
-const val DECK_Q1 = 0.6f
+const val DECK_Q1 = 0.5f
 
 /** How far across a cloud asset reaches, in metres: the deck's pattern repeats so (CLOUD_P in web/terrain.html). */
 const val DECK_SPAN = 16_000f
@@ -81,7 +80,7 @@ const val DECK_SPAN = 16_000f
 data class Mist(val distance: Float, val y: Float, val height: Float, val amount: Float)
 
 /** The clock's face is this wide, as a share of the frame's height, and half as tall. */
-const val CLOCK_W = 0.36f
+const val CLOCK_W = 0.3f
 
 /** Every frame is baked with this vertical field of view, whatever its size. */
 const val VFOV_DEGREES = 43.3f

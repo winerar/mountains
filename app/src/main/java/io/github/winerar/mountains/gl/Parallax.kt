@@ -123,7 +123,13 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
 		// the clock stands in the sky over the summit, its digits' feet behind it
 		val (cx, cy) = place.clockAt
-		GLES30.glUniform4f(u.getValue("clkBox"), cx * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
+		// the first page looks aside, and the clock went over the screen's edge with it: it stays a margin
+		// in from it (the shader draws the frame a tenth larger, and the clock moves half as far as the sky)
+		val half = 0.5f * width / height / 1.1f
+		val drift = shot.yaw * 0.008727f * focal / srcH
+		val room = maxOf(half * 0.92f - CLOCK_W / 2f, 0f)
+		val inside = (cx + drift).coerceIn(-room, room) - drift
+		GLES30.glUniform4f(u.getValue("clkBox"), inside * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
 		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home * shot.first)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
 		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
@@ -598,34 +604,43 @@ void main() {
       float a = (w.x * w.x + w.z * w.z) / 1.272e7;
       float t = 2. * deck.y / (w.y + sqrt(w.y * w.y + 4. * a * deck.y));
       float turns = 1. + floor(weather.z * 3. + .5);
-      vec2 uv = vec2(w.x * t / deckQ.z + .5 - fract(time * turns / 3600.), 1. - (deck.y / max(w.z * t, 1.) - deckQ.x) / (deckQ.y - deckQ.x));
+      // across, less drawn in with distance than it is ahead: the plan's columns are seen straight on, and
+      // a true perspective would lean every cloud off the middle outward
+      float z = max(w.z * t, 1.), squash = sqrt(4. * deck.y / z);
+      vec2 uv = vec2(w.x * t * squash / deckQ.z + .5 - fract(time * turns / 3600.), 1. - (deck.y / z - deckQ.x) / (deckQ.y - deckQ.x));
       // far off, a pixel spans many texels across. The plan's top half is the deck's colour times its
-      // opacity (so the two blur alike far off), the bottom half the opacity
-      float lod = log2(max(t / f * float(textureSize(cld, 0).x) / deckQ.z, 1.));
+      // opacity (so the two blur alike far off), the bottom half the opacity, how deep in its cloud the
+      // place is, and the light of a heavy overcast's base
+      float lod = log2(max(t * squash / f * float(textureSize(cld, 0).x) / deckQ.z, 1.));
       float vy = clamp(uv.y, .002, .998) * .5;
       vec3 cc = mix(textureLod(cld, vec2(uv.x, vy), lod).rgb, textureLod(cldn, vec2(uv.x, vy), lod).rgb, fade);
-      float al = mix(textureLod(cld, vec2(uv.x, vy + .5), lod).r, textureLod(cldn, vec2(uv.x, vy + .5), lod).r, fade);
+      vec3 pl = mix(textureLod(cld, vec2(uv.x, vy + .5), lod).rgb, textureLod(cldn, vec2(uv.x, vy + .5), lod).rgb, fade);
+      float al = pl.r;
       // where the deck is all but clear its colour is the jpeg's noise over next to nothing: the overcast
       // sheet, which shows there too, would light it up into sparks
       cc = mix(vec3(lsk), min(cc / max(al, .04), vec3(1.)), smoothstep(.02, .08, al));
       al *= smoothstep(1., .97, uv.y);
-      // the deck is baked with a few clouds (.5); with fewer the thin ones go and the thick ones shrink
-      float kc = min(cl / .5, 1.), a2 = clamp((al - 1. + kc) / kc, 0., 1.);
-      // the overcast: a sheet at the deck's height, lumpy from below, its lumps as big as hills and
-      // closing up toward the horizon, where it is lightest. The wind carries it round a circle an
-      // hour long, so the hour's turn of the clock is seamless here too
-      float sh = over * smoothstep(-.02, .06, w.y);
+      // the deck is baked with a few clouds (.5); with fewer the shallow ones go and the deep ones shrink
+      // toward their hearts, still with an edge of their own; and so they do as the overcast closes over them
+      float few = max(.75 - 1.5 * cl, 1.15 * smoothstep(.35, 1., over)), a2 = al;
+      if (few > 0.) {
+        // a crease between two of its heaps is shallow too, and would open as a crack: closed by the
+        // depth round it
+        float wide = textureLod(cld, vec2(uv.x, vy + .5), max(lod, 4.)).g;
+        a2 *= smoothstep(few - .1, few + .1, max(mix(pl.g, wide, .6), wide));
+      }
+      // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
+      // lightest toward the horizon. It closes in patches, the thick ones first
+      float sh = over > 0. ? smoothstep(0., .4, over * 1.45 - pl.b) * smoothstep(-.02, .06, w.y) : 0.;
       if (over > 0.) {
-        float an = time * .0017453;
-        vec2 g = (w.xz * t + vec2(cos(an), sin(an)) * 4000.) / 2600.;
-        float far = smoothstep(4., 14., t / deck.y);
-        float lump = fbm(g + .7 * vec2(fbm(g * .7 + 3.1), fbm(g * .7 + 8.7)));
-        lump = mix(smoothstep(.2, .75, lump), .5, far);
-        vec3 sheet = grey * mix(.74 + .34 * lump, 1.12, smoothstep(.45, .05, w.y) * .6);
+        vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
+        // where it is thin, at a patch's edge, the light comes through
+        sheet *= 1. + .55 * (1. - sh) * (1. - .5 * pl.b);
+        // the low sun's colours come through it, faint
+        sheet *= mix(vec3(1.), back / max(dot(back, LUM), 1e-3), .45 * clamp((back.r - back.b) * 2., 0., 1.));
         c = mix(c, sheet, sh * sk * (water ? .85 : 1.));
-        // the deck's own clouds hang under it, as much as they are there, in its light
-        cc = mix(cc, grey * (.7 + .3 * smoothstep(0., .8, dot(cc, LUM))), over);
-        a2 *= 1. - .75 * over;
+        // the deck's own clouds stand before it while it closes, their sunny sides going grey
+        cc = mix(cc, grey * (.35 + .95 * dot(cc, LUM)), over * .8);
       }
       c = mix(c, cc, a2 * sk * (water ? .85 : .95));
       a2 = max(a2, sh);

@@ -78,7 +78,7 @@ const FRAG = "__FRAG__";
 const SCENES = "__SCENES__";
 const VFOV = 43.3, PAGES = 5;
 // as Places.kt: the cloud plans' rows (deck height per metre ahead, bottom and top) and span across, metres
-const DECK = [.015, .6, 16000];
+const DECK = [.015, .5, 16000];
 const $ = id => document.getElementById(id);
 const cv = $("cv"), scr = $("scr");
 // any failure is written on the phone's screen, so a black screen always says why
@@ -250,7 +250,11 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
     gl.uniform1i(U("grade"), grade);
     // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall
-    gl.uniform4f(U("clkBox"), pk[0] * srcH, (pk[1] + .042) * srcH, .18 * srcH, .09 * srcH); // only on the first home screen, as Motion.first: gone by the second
+    // and held a margin in from the screen's edge, as Parallax.draw
+    const drift = (o * knob("kYaw") * e + back) * .008727 * focal / srcH, room = Math.max(.5 * w / h / 1.1 * .92 - .15, 0);
+    const inside = Math.min(Math.max(pk[0] + drift, -room), room) - drift;
+    gl.uniform4f(U("clkBox"), inside * srcH, (pk[1] + .035) * srcH, .15 * srcH, .075 * srcH);
+    // only on the first home screen, as Motion.first: gone by the second
     const fp = Math.min(Math.max(page, 0), 1), ez = fp < .5 ? 4 * fp ** 3 : 1 - (2 - 2 * fp) ** 3 / 2;
     gl.uniform1f(U("clkOn"), e * (1 - ez));
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
