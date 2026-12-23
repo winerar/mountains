@@ -360,14 +360,16 @@ void main() {
   bool hole = false; float rim = 0., rimBack = 0.;
   vec3 fill = vec3(0);
   // a stone standing in the lake is a ridge before the water: it covers the water it moves over, and
-  // bares some behind it. Water with no land near enough to do so is left to the steps above
+  // bares some behind it; and so does its image, or the shore's, before the image of what is farther.
+  // Water with no such edge near is left to the steps above
   bool land = !wet(p) || !wet(q), beside = wet(p) || wet(q);
   for (int k = 1; k <= 4 && beside; k++) {
     vec2 t = q + D * .015 * float(k);
     float s = min(disp(t), .06);
-    if (!wet(t)) { land = true; hi = max(hi, s); }
-    lo = min(lo, s);
+    if (!wet(t)) land = true;
+    hi = max(hi, s); lo = min(lo, s);
   }
+  land = land || hi > 2. * lo + .005;
   if (land) {
     v = disp(p);
     float vc = min(v, .06), len = length(D);
@@ -411,11 +413,6 @@ void main() {
         if (disp(at) > (sa + sb) * .5) at = edge;
         hole = true; rim = sb; rimBack = sa; fill = colAt(at);
         v = sa > 0. ? disp(at) : 0.; p = v > 0. || wet(at) ? at : q;
-      }
-      // open water after all: its depths smoothed, as the steps above have them
-      if (!hole && wet(p)) {
-        vec2 t = q + D * min(moveDisp(p), .06);
-        if (wet(t)) p = t;
       }
     }
   }
@@ -514,6 +511,7 @@ void main() {
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
+  if (water) v = disp(p);
   // where the water's mirror shows this pixel, rippled when the water moves
   vec2 mir = p;
   if (life > 0.) {
@@ -564,11 +562,12 @@ void main() {
     // snow nearby glitters: a crystal flashes when the sun, it and the eye line up, so as the camera moves
     float l0 = dot(c0, LUM);
     if (!water && v > .004 && l0 > .55) {
-      vec2 cell = floor(p / (1.5 * px));
+      vec2 cell = floor(p / (1.5 * px)), at = fract(p / (1.5 * px)) - .5;
       float h = hash(cell * 1.37 + .5), h2 = hash(cell + 17.1);
       if (h > .982) {
         float ang = dot(T.xy, vec2(2.1, 1.7)) + T.z * .25 + yaw * .7 + time * .2;
-        c += pow(max(sin(h2 * 80. + ang * (3. + h2 * 4.)), 0.), 40.) * 1.3 * l0 * life;
+        c += pow(max(sin(h2 * 80. + ang * (3. + h2 * 4.)), 0.), 40.) * 1.3 * l0 * life
+          * smoothstep(.5, .15, length(at)) * (1. - smoothstep(.45, .9, weather.x));
       }
     }
     // valley mist: a band of drifting wisps lying a couple of kilometres off, over what is farther;
