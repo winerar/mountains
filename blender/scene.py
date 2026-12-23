@@ -840,7 +840,7 @@ def boulder_material(tex):
     low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', sp.outputs[2], oa.outputs['Fac']), low.inputs['Value'])
     low.inputs['From Min'].default_value = .22; low.inputs['From Max'].default_value = .06
     wet = low.outputs['Result']
-    link(nt, math_node(nt, 'SUBTRACT', .85, math_node(nt, 'MULTIPLY', wet, .6)), rock.inputs['Roughness'])
+    link(nt, math_node(nt, 'SUBTRACT', .85, math_node(nt, 'MULTIPLY', wet, .35)), rock.inputs['Roughness'])
     dm = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); link(nt, math_node(nt, 'MULTIPLY', wet, .65), dm.inputs['Factor'])
     link(nt, rc, dm.inputs['A']); dm.inputs['B'].default_value = (.3, .3, .32, 1); link(nt, dm.outputs['Result'], rock.inputs['Base Color'])
     # snow on what faces up, its edge ragged, more on one rock than on another, none on the wet foot
