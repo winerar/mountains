@@ -17,6 +17,23 @@ CLEAN = 3       # pixels in from it, the mountain's and the sky's own colours
 MIN_A = .06     # less coverage than this is sky
 FULL = 127
 
+def clear_sky(c, sky):
+    """the sky's colour at given pixels without its points of light: the median of the sky round each.
+    A star a little further out, copied to every pixel of the sky beside the ridge that took its
+    colour from there, was a bright fleck on the crest"""
+    h, w = sky.shape
+    def at(y, x):
+        vals = []; ok = []
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                yy = np.clip(y + dy, 0, h - 1); xx = np.clip(x + dx, 0, w - 1)
+                vals.append(c[yy, xx]); ok.append(sky[yy, xx])
+        v = np.stack(vals, 1); k = np.stack(ok, 1)
+        v = np.where(k[..., None], v, np.nan)
+        m = np.nanmedian(v, 1)
+        return np.where(np.isnan(m), c[y, x], m)
+    return at
+
 def take_apart(depth, frames, coverage=None):
     """depth: H x W x 3 uint8, frames: {name: H x W x 3 float 0..1}; coverage: H x W 0..1, how much
     of each pixel the land covers where the renderer knows it (Blender's alpha), else guessed from
@@ -71,7 +88,8 @@ def take_apart(depth, frames, coverage=None):
     out = {}
     for n, c in frames.items():
         c = c.copy()
-        C = c[my, mx]; F = c[fy[my, mx], fx[my, mx]]; B = c[by[my, mx], bx[my, mx]]
+        clear = clear_sky(c, sky)
+        C = c[my, mx]; F = c[fy[my, mx], fx[my, mx]]; B = clear(by[my, mx], bx[my, mx])
         # the mountain's own colour under the blend, where there is enough of it to tell; else its neighbour's
         # and no further from it than the pixel itself or the mountain beside it: the sky behind is the
         # sky a little further out only nearly, and a star or a cloud's rim that is in the one and not
@@ -80,7 +98,7 @@ def take_apart(depth, frames, coverage=None):
         k = np.clip((am - .35) / .45, 0, 1)
         c[my, mx] = F + (Fh - F) * k
         # the sky beside it: the sky's own, from a little further out
-        c[sy, sx] = c[by[sy, sx], bx[sy, sx]]
+        c[sy, sx] = clear(by[sy, sx], bx[sy, sx])
         c[ly, lx] = c[ty, tx]
         out[n] = c
     return out_d, out
