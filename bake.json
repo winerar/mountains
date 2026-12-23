@@ -8,11 +8,11 @@
     "blender": {"samples": 256, "key": {"day": 0.085, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
-      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
-      "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
-      "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
-      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45",
-      "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
+      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85&skyonly=1",
+      "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&skyonly=1",
+      "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8&skyonly=1",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45&skyonly=1",
+      "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&skyonly=1"
     }
   },
   "riffelsee": {

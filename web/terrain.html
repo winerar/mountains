@@ -106,6 +106,7 @@ uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform float cloudThick, cirrus;
 uniform vec3 cloudFwd, cloudRight;   // the view's heading and its right, level: the deck's pattern is laid out along them
+uniform int skyOnly;   // 1: the sky alone, for a place drawn by Blender to be laid over (bake.py)
 uniform int cloudTex;                // 1: the deck's plan, for the phone (see main)
 uniform vec2 cloudQ;                 // the plan's rows: the deck's height over the eye per metre ahead, at its bottom and top
 uniform vec3 satSun;
@@ -1932,7 +1933,9 @@ void main() {
   vec2 uv = (gl_FragCoord.xy + shift + jitter - res * 0.5) / focal;
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
-  float t = march(eye, rd, 90000., pos);
+  // the sky behind Blender's land is the sky, not this renderer's own ridge: its ridge a pixel higher
+  // than Blender's stood along every skyline as a dark outline
+  float t = skyOnly == 1 ? -1. : march(eye, rd, 90000., pos);
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
     // still water is a mirror: what shows in it is as far as the reflected ray goes
@@ -2197,7 +2200,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   const level = v => norm([v[0], 0, v[2]]);
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform1f(u("cirrus"), +(q.get("cirrus") || 0)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
-  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
+  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform1i(u("skyOnly"), q.get("skyonly") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
   gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
