@@ -37,6 +37,8 @@ def build(out, plans=None, full=()):
     kt = open(os.path.join(HERE, 'app', 'src', 'main', 'java', 'io', 'github', 'winerar', 'mountains', 'gl', 'Parallax.kt')).read()
     i = kt.index('const val FRAGMENT = """') + len('const val FRAGMENT = """')
     frag = kt[i:kt.index('"""', i)]
+    i = kt.index('const val GLOW = """') + len('const val GLOW = """')
+    glow = kt[i:kt.index('"""', i)]
     scenes = []
     for place in ['riffelsee', 'zermatt']:
         dim = Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB')
@@ -52,7 +54,7 @@ def build(out, plans=None, full=()):
             color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize(dims, Image.LANCZOS)
             scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[dims], **p))
     src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
-    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
+    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
 
 SHOTS = r'''
 const { chromium } = require('playwright');

@@ -74,7 +74,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
 <script>
 {
 // filled in by the build: the phone's own fragment shader, and the baked scenes
-const FRAG = "__FRAG__";
+const FRAG = "__FRAG__", GLOW = "__GLOW__";
 const SCENES = "__SCENES__";
 const VFOV = 43.3, PAGES = 5;
 // as Places.kt: the cloud plans' rows (deck height per metre ahead, bottom and top) and span across, metres
@@ -96,10 +96,14 @@ if (!gl) throw new Error("нет WebGL2");
 const vs = `#version 300 es
 in vec2 p; out vec2 sp; void main(){ sp = p; gl_Position = vec4(p, 0., 1.); }`;
 function sh(t, s){ const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error("компиляция шейдера: " + gl.getShaderInfoLog(x)); return x; }
-const prog = gl.createProgram();
-gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("сборка шейдера: " + gl.getProgramInfoLog(prog));
+function link(frag){
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
+  gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error("сборка шейдера: " + gl.getProgramInfoLog(p));
+  return p;
+}
+const prog = link(FRAG), glowProg = link(GLOW);
 gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -113,6 +117,19 @@ function tex(unit, img, filter, wrap, mip){
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap || gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
   if (wrap || mip) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); }
+}
+// as Parallax.glow: the frame's glow, a quarter its size, on unit 6
+const glowTex = gl.createTexture(), fbo = gl.createFramebuffer();
+function drawGlow(w, h){
+  gl.activeTexture(gl.TEXTURE0 + 6); gl.bindTexture(gl.TEXTURE_2D, glowTex);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w >> 2, h >> 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glowTex, 0);
+  gl.viewport(0, 0, w >> 2, h >> 2); gl.useProgram(glowProg);
+  gl.uniform1i(gl.getUniformLocation(glowProg, "col"), 0); gl.uniform2f(gl.getUniformLocation(glowProg, "src"), w, h);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(prog);
 }
 // the images are data: URLs; some hosts forbid fetch() of them, so decode the base64 by hand
 const load = s => {
@@ -145,6 +162,7 @@ async function show(i){
   // the cloud deck's plan wraps round across, as its pattern does
   // mipmapped as in the app: the snowflakes are lit by the frame blurred
   tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
+  drawGlow(c.width, c.height);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
@@ -211,7 +229,7 @@ tick(); setInterval(tick, 10000);
 show(+(ask.get("scene") || 0)).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6);
   let faced = false;
   document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;

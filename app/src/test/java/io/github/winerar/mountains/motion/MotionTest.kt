@@ -132,4 +132,23 @@ class MotionTest {
 		assertEquals(1f, home.zoom, 1e-4f)
 		assertEquals(0f, home.yaw, 1e-4f)
 	}
+
+	@Test
+	fun savingTheBatteryStandsStillButStillAnswers() {
+		val m = Motion(still.copy(breathing = true, life = true, sky = Sky(clouds = 1f, fog = 1f, snow = 1f)))
+		m.go(Stage.Lock, 0, jump = true)
+		assertTrue(m.alive(10_000) && m.breathing(10_000) && m.snowing(10_000))
+		m.look = m.look.copy(saving = true)
+		assertFalse(m.alive(10_000) || m.breathing(10_000) || m.snowing(10_000))
+		val a = m.at(10_000)
+		val b = m.at(17_000)
+		assertEquals(a.tx, b.tx, 0f)
+		assertEquals(a.ty, b.ty, 0f)
+		assertEquals(a.tz, b.tz, 0f)
+		assertEquals(a.yaw, b.yaw, 0f)
+		assertEquals(0f, a.life, 0f)
+		assertEquals(0f, m.at(10_000).snow, 0f)
+		m.go(Stage.Home, 20_000)
+		assertTrue(m.moving(20_000 + (STAGE_MS / 2).toLong()))
+	}
 }

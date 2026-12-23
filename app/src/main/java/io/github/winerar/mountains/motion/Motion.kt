@@ -50,6 +50,8 @@ data class Look(
 	val lockSide: Float = 0f,
 	/** The summit's disparity: the side step turns the camera back onto it by this much. */
 	val peak: Float = 0f,
+	/** The phone saves its battery: the camera still answers the unlock and the pages, all else stands still. */
+	val saving: Boolean = false,
 )
 
 /** How long a move from one stage to the next takes, in ms. */
@@ -131,10 +133,13 @@ class Motion(var look: Look) {
 	fun moving(now: Long): Boolean = now - start < waking() + STAGE_MS * abs(to - awoken())
 
 	/** True while the camera breathes: slow frames are enough. */
-	fun breathing(now: Long): Boolean = look.breathing && stageAt(now) > 0f
+	fun breathing(now: Long): Boolean = look.breathing && !look.saving && stageAt(now) > 0f
 
 	/** True while water, clouds or snow move: frames come steadily, though not at the full rate. */
-	fun alive(now: Long): Boolean = (look.life || look.sky.moving) && stageAt(now) > 0f
+	fun alive(now: Long): Boolean = (look.life || look.sky.moving) && !look.saving && stageAt(now) > 0f
+
+	/** True while snow falls: it is the one thing alive that is quick. */
+	fun snowing(now: Long): Boolean = look.sky.snow > 0f && alive(now)
 
 	fun at(now: Long): Shot {
 		val s = stageAt(now)
@@ -142,7 +147,7 @@ class Motion(var look: Look) {
 		val home = max(0f, s - 1f)
 		// in doubles: after weeks without a restart a float of seconds steps the breathing visibly
 		val t = now / 1000.0
-		val br = if (look.breathing) awake else 0f
+		val br = if (look.breathing && !look.saving) awake else 0f
 		// the lock screen's camera, aside and turned back so the summit stays where it is: a move of
 		// T moves a point of disparity v by f T v / 10 pixels, a turn by f · degrees · π / 180
 		val aside = look.lockSide * (1f - home)
@@ -154,8 +159,9 @@ class Motion(var look: Look) {
 			yaw = page * YAW * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
 			awake = awake,
 			bloom = BLOOM * awake,
-			life = if (look.life) awake else 0f,
-			snow = look.sky.snow * awake,
+			life = if (look.life && !look.saving) awake else 0f,
+			// flakes hanging in the air would look broken
+			snow = if (look.saving) 0f else look.sky.snow * awake,
 			sky = look.sky,
 			grade = look.grade,
 			home = home,

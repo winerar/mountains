@@ -20,11 +20,14 @@ import kotlin.math.roundToInt
 /** Frames come at most this often while the camera moves, in ns. */
 private const val FAST_NS = 1_000_000_000L / 60 - 1_000_000L
 
-/** And this often while it only breathes: the breathing is slow enough for 20. */
+/** And this often while it breathes, or water and clouds drift: all slow enough for 20. */
 private const val SLOW_NS = 1_000_000_000L / 20 - 1_000_000L
 
-/** And this often while water, clouds or snow move. */
-private const val LIFE_NS = 1_000_000_000L / 30 - 1_000_000L
+/** And this often while snow falls. */
+private const val SNOW_NS = 1_000_000_000L / 30 - 1_000_000L
+
+/** How long before a slow frame is due the loop wakes to catch the screen's beat, in ms. */
+private const val WAKE_AHEAD_MS = 4L
 
 /** How long one frame fades into another, as when the hour turns sunrise into day. */
 private const val FADE_MS = 2500f
@@ -45,6 +48,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private var shown = false
 	private var asked = false
 	private var last = 0L
+	/** Asks for the next frame of a slow stretch when it is nearly due: a look at every one of the screen's 120 a second kept the processor awake. */
+	private val due = Runnable { frame() }
 
 	private var place: Place? = null
 	private var time: Time? = null
@@ -265,11 +270,13 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		// no surface: nothing to draw to until the next one comes, which starts the loop again
 		if (!shown || asked || !egl.ready) return
 		asked = true
+		gl.removeCallbacks(due)
 		Choreographer.getInstance().postFrameCallback(this)
 	}
 
 	private fun stopLoop() {
 		asked = false
+		gl.removeCallbacks(due)
 		Choreographer.getInstance().removeFrameCallback(this)
 	}
 
@@ -278,14 +285,14 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!shown || !egl.ready) return
 		val now = SystemClock.uptimeMillis()
 		val fast = motion.moving(now) || fadeStart >= 0
-		val alive = motion.alive(now)
-		val slow = alive || motion.breathing(now)
-		val gap = if (fast) FAST_NS else if (alive) LIFE_NS else SLOW_NS
+		val slow = motion.alive(now) || motion.breathing(now)
+		val gap = if (fast) FAST_NS else if (motion.snowing(now)) SNOW_NS else SLOW_NS
 		// the last frame of a move is always drawn, however soon after the one before
 		if (!(fast || slow) || frameTimeNanos - last >= gap) {
 			last = frameTimeNanos
 			drawNow()
 		}
-		if (fast || slow) frame()
+		if (fast) frame()
+		else if (slow) gl.postDelayed(due, ((last + gap - System.nanoTime()) / 1_000_000L - WAKE_AHEAD_MS).coerceAtLeast(0L))
 	}
 }

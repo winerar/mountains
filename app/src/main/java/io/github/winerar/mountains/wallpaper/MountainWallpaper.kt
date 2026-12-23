@@ -46,8 +46,7 @@ class MountainWallpaper : WallpaperService() {
 
 		/** The settings changed: once for a burst, as the weather writes six at a time. */
 		private val changed = Runnable {
-			val look = prefs.look()
-			painter.act { it.look = look }
+			look()
 			scene()
 			clock()
 			notifyColorsChanged()
@@ -73,6 +72,7 @@ class MountainWallpaper : WallpaperService() {
 					Intent.ACTION_USER_PRESENT -> { onHome = !isPreview; painter.act { it.go(Stage.Home, now) } }
 					// the clock set by hand or a new time zone: the face and the light now, not at the next minute
 					Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> { scene(); clock() }
+					PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> look()
 				}
 			}
 		}
@@ -85,6 +85,7 @@ class MountainWallpaper : WallpaperService() {
 				addAction(Intent.ACTION_USER_PRESENT)
 				addAction(Intent.ACTION_TIME_CHANGED)
 				addAction(Intent.ACTION_TIMEZONE_CHANGED)
+				addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
 			}
 			ContextCompat.registerReceiver(this@MountainWallpaper, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 			unlisten = prefs.listen {
@@ -98,9 +99,15 @@ class MountainWallpaper : WallpaperService() {
 				else -> Stage.Off
 			}
 			val now = SystemClock.uptimeMillis()
+			look()
 			painter.act { it.go(stage, now, jump = true) }
 			scene()
 			clock()
+		}
+
+		private fun look() {
+			val look = prefs.look().copy(saving = power.isPowerSaveMode)
+			painter.act { it.look = look }
 		}
 
 		private fun scene() = painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
@@ -138,7 +145,7 @@ class MountainWallpaper : WallpaperService() {
 			if (visible) {
 				// the hour and the weather may have turned while hidden; and an unlock may have come unheard
 				sync.refresh()
-				painter.act { it.look = prefs.look() }
+				look()
 				clock()
 				if (!isPreview && !keyguard.isKeyguardLocked) {
 					onHome = true

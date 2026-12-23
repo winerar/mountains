@@ -26,7 +26,9 @@ import kotlin.math.tan
  */
 class Parallax {
 	private var program = 0
-	private val tex = IntArray(6)       // colour, the next colour while fading, depth, clouds, the next clouds, the clock
+	private var glowProgram = 0
+	private val fbo = IntArray(1)
+	private val tex = IntArray(8)       // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
@@ -37,8 +39,10 @@ class Parallax {
 
 	fun start() {
 		program = link(VERTEX, FRAGMENT)
-		GLES30.glGenTextures(6, tex, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn")) {
+		glowProgram = link(VERTEX, GLOW)
+		GLES30.glGenTextures(8, tex, 0)
+		GLES30.glGenFramebuffers(1, fbo, 0)
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "glow", "glown")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 	}
@@ -50,6 +54,7 @@ class Parallax {
 		upload(tex[0], color, GLES30.GL_LINEAR)
 		upload(tex[2], depth, GLES30.GL_NEAREST)
 		mipmaps(tex[0])
+		glow(tex[6], tex[0], color)
 		deck(tex[3], clouds)
 		hasNext = false
 	}
@@ -58,6 +63,7 @@ class Parallax {
 	fun next(color: Bitmap, clouds: Bitmap?) {
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
+		glow(tex[7], tex[1], color)
 		deck(tex[4], clouds)
 		hasNext = true
 	}
@@ -74,7 +80,37 @@ class Parallax {
 		if (!hasNext) return
 		var t = tex[0]; tex[0] = tex[1]; tex[1] = t
 		t = tex[3]; tex[3] = tex[4]; tex[4] = t
+		t = tex[6]; tex[6] = tex[7]; tex[7] = t
 		hasNext = false
+	}
+
+	/** Draws the glow of the frame in [of] into [id], a quarter its size: it is soft. */
+	private fun glow(id: Int, of: Int, frame: Bitmap) {
+		val w = frame.width / 4
+		val h = frame.height / 4
+		GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+		for ((k, v) in listOf(
+			GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR, GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
+			GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE, GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+		)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, k, v)
+		GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
+		GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, id, 0)
+		GLES30.glViewport(0, 0, w, h)
+		GLES30.glUseProgram(glowProgram)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, of)
+		GLES30.glUniform1i(GLES30.glGetUniformLocation(glowProgram, "col"), 0)
+		GLES30.glUniform2f(GLES30.glGetUniformLocation(glowProgram, "src"), frame.width.toFloat(), frame.height.toFloat())
+		quad()
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+	}
+
+	private fun quad() {
+		GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+		GLES30.glEnableVertexAttribArray(0)
+		GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quad)
+		GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 	}
 
 	/** A deck's plan wraps round across, as its pattern does; a missing one is a clear sky. */
@@ -92,6 +128,7 @@ class Parallax {
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
+		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown")
 		val focal = (srcH / 2f) / tan(Math.toRadians(VFOV_DEGREES / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -135,10 +172,7 @@ class Parallax {
 		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
-		GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-		GLES30.glEnableVertexAttribArray(0)
-		GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, quad)
-		GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+		quad()
 	}
 
 	private fun bind(unit: Int, id: Int, name: String) {
@@ -195,7 +229,7 @@ void main() { sp = p; gl_Position = vec4(p, 0., 1.); }
 		const val FRAGMENT = """#version 300 es
 precision highp float;
 in vec2 sp; out vec4 o;
-uniform sampler2D col, nxt, dep;
+uniform sampler2D col, nxt, dep, glow, glown;
 uniform vec2 src, view;
 uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
 uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, fade, px;
@@ -517,7 +551,8 @@ void main() {
   if (life > 0.) {
     vec3 c0 = colAt(p);
     // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
-    bool open = v == 0.;
+    // By day there are no stars to look for, and no lamp that is not warm
+    bool open = v == 0. && dot(sky, LUM) < .3, warm = v > 0. && c0.r > c0.b * 1.4;
     for (int k = 0; k < 6 && open; k++) {
       float ak = float(k) * 1.0472;
       if (disp(p + vec2(cos(ak), sin(ak)) * 4. * px) > 0.) open = false;
@@ -536,7 +571,8 @@ void main() {
       // glints along its streak, each wavelet catching it for a moment
       vec3 m = colAt(r) * 2.; float mw = 2.;
       float j = hash(floor(p / px) + 3.7), gl = 0.;
-      for (int k = 0; k < 6; k++) {
+      // a streak shorter than a pixel is no streak
+      for (int k = 0; k < 6 && rp.w > .7 * px; k++) {
         float o = (float(k) + j) / 6. - .5;
         vec2 t = r + vec2(o * .3, o * 2.) * rp.w;
         if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
@@ -548,9 +584,10 @@ void main() {
     }
     // stars twinkle fast in a dark open sky, lit windows breathe slowly: a point brighter than its
     // neighbours. A gap of daylight between dark branches is no star, nor is a sunlit rock
-    vec3 nb = (colAt(p + vec2(2. * px, 0)) + colAt(p - vec2(2. * px, 0)) + colAt(p + vec2(0, 2. * px)) + colAt(p - vec2(0, 2. * px))) * .25;
+    vec3 nb = c0;
+    if (open || warm) nb = (colAt(p + vec2(2. * px, 0)) + colAt(p - vec2(2. * px, 0)) + colAt(p + vec2(0, 2. * px)) + colAt(p - vec2(0, 2. * px))) * .25;
     bool star = open && dot(nb, LUM) < .12;
-    bool lamp = v > 0. && c0.r > c0.b * 1.4 && dot(nb, LUM) < .25;
+    bool lamp = warm && dot(nb, LUM) < .25;
     float spike = star || lamp ? smoothstep(.02, .08, dot(c0 - nb, LUM)) : 0.;
     if (spike > 0.) {
       float h = hash(floor(p / (2. * px)) + 5.3);
@@ -697,7 +734,9 @@ void main() {
   // falling snow, in five sheets 2.5, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
   // near ones fall faster across the screen, smear a little along their path in a frame's time and are
   // out of the lens's focus, which stays on the mountain: few large pale discs, soft at the rim.
-  // Flakes differ: small grains, and loose clumps of a few lumps that tumble as they fall
+  // Flakes differ: small grains, and loose clumps of a few lumps that tumble as they fall. Each is one
+  // in a cell of a grid, and rows of them showed: so every sheet's grid is turned its own way, a flake
+  // stands anywhere in its cell that holds it whole, and the two far sheets, the thickest, are two grids each
   if (snow > 0.) {
     float l0 = clamp(dot(grey, LUM) * 1.25 + .05, .12, .92);
     // white against a mountain, all but lost against the bright cloud it falls from; and lit by what is
@@ -705,28 +744,30 @@ void main() {
     vec3 amb = textureLod(col, clamp(uvOf(q), vec2(0), vec2(1)), 5.).rgb;
     float la = min(dot(amb, LUM) * 5., 1.) * (1. - smoothstep(.1, .25, lsk));
     vec3 flake = vec3(.97, .985, 1.) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
       bool disc = i == 0;
-      float vl = disc ? 4. : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : .0625;
+      float vl = disc ? 4. : i == 1 ? 1. : i == 2 ? .4 : i < 5 ? .14 : .0625;
       if (v > vl) continue;
       vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
       float cs = (disc ? 46. : 6.5 + 30. * min(vl, 1.) + 5. * vl) * px;
       // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
       float sp = f * vl / 10.;
-      vec2 g = (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
+      float turn = .5 + float(i) * .77, ct = cos(turn), st = sin(turn);
+      mat2 grid = mat2(ct, st, -st, ct);
+      vec2 g = grid * (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
       float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
-      if (h > (disc ? .4 : i < 3 ? .45 : .8) * snow) continue;
+      if (h > (disc || i > 2 ? .4 : .45) * snow) continue;
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;
-      // a disc is large in its cell, and is kept off its edges
-      vec2 ctr = ((vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04)) * (disc ? .55 : 1.);
       vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
-      vec2 l = (fr - ctr) * cs;
       // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
       float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
-      l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float r = disc ? (3.5 + 7. * h3 * h3) * px : (.4 + .75 * vl) * px * (.5 + .9 * h2 * h2 * h2 + .3 * h2);
+      float room = max(.5 - .12 - (r + px + len * .5) / cs, 0.);
+      vec2 ctr = (vec2(hash(id + 91.3), hash(id + 143.9)) * 2. - 1.) * room;
+      vec2 l = (fr - ctr) * grid * cs - vec2(sin(ph) * .12, sin(ph * .7) * .04) * cs;
+      l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float a;
       if (disc) {
         // the same light over a wider disc is paler
@@ -753,17 +794,12 @@ void main() {
       c = mix(c, flake * (.85 + .25 * h2), a * (.6 + .4 * h3) * min(snow * 1.3, 1.) * (v == 0. ? 1. - .4 * smoothstep(.1, .3, lsk) : 1.));
     }
   }
-  // a soft glow around the brightest light
+  // a soft glow around the brightest light, drawn once a frame of the day (GLOW)
   if (bloom > 0.) {
-    vec3 bl = vec3(0);
-    for (int i = 0; i < 12; i++) {
-      float a = float(i) * 2.39996, r = (4. + 22. * sqrt(float(i) / 12.)) * px;
-      // from the half size picture: four times fewer bytes to fetch for a glow that is soft anyway, and
-      // from this frame alone while the next fades in
-      vec2 uv = clamp(uvOf(p + vec2(cos(a), sin(a)) * r), vec2(0), vec2(1));
-      bl += max(textureLod(col, uv, 1.).rgb - .82, 0.) * (1. - r / (30. * px));
-    }
-    c += bloom * bl / 12. * 6. * vec3(1., .86, .72);
+    vec2 uv = uvOf(p);
+    vec3 bl = texture(glow, uv).rgb;
+    if (fade > 0.) bl = mix(bl, texture(glown, uv).rgb, fade);
+    c += bloom * bl;
   }
   if (grade > 0) c = graded(c);
   // screen off: a dim, cold silhouette
@@ -776,6 +812,26 @@ void main() {
     ? (noise(gl_FragCoord.xy / 1.3 + seed * 37.) - .5) * grain * 1.8
     : (hash(gl_FragCoord.xy + seed) - .5) * grain;
   o = vec4(c, 1.);
+}
+"""
+
+		// The glow a lens spreads round a frame's brightest light: twelve wide taps for every pixel, and the
+		// same as long as the frame is. So it is drawn once, small, as the frame loads
+		const val GLOW = """#version 300 es
+precision highp float;
+in vec2 sp; out vec4 o;
+uniform sampler2D col;
+uniform vec2 src;
+void main() {
+  // the frame's rows run down, and so do this picture's
+  vec2 uv = sp * .5 + .5;
+  float px = src.y / 900.;
+  vec3 bl = vec3(0);
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 2.39996, r = (4. + 22. * sqrt(float(i) / 12.)) * px;
+    bl += max(textureLod(col, clamp(uv + vec2(cos(a), -sin(a)) * r / src, vec2(0), vec2(1)), 1.).rgb - .82, 0.) * (1. - r / (30. * px));
+  }
+  o = vec4(bl / 12. * 6. * vec3(1., .86, .72), 1.);
 }
 """
 	}
