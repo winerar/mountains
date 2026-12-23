@@ -19,7 +19,7 @@ FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
 # where the summit is and how the lock screen sees it
 PLACES = {
     'zermatt': dict(peak=10 / 11500, step=15, side=15.5, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85], peakAt=[-.0009, .2925], lockZoom=1.8, lockY=.12, lockSide=-15, pitch=4.05, deckAbove=5200 - 1650),
-    'riffelsee': dict(peak=10 / 7300, step=2, side=3, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
+    'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
 }
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
 THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7}

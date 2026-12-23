@@ -359,12 +359,21 @@ void main() {
   }
   bool hole = false; float rim = 0., rimBack = 0.;
   vec3 fill = vec3(0);
-  if (!wet(p) && !wet(q)) {
+  // a stone standing in the lake is a ridge before the water: it covers the water it moves over, and
+  // bares some behind it. Water with no land near enough to do so is left to the steps above
+  bool land = !wet(p) || !wet(q), beside = wet(p) || wet(q);
+  for (int k = 1; k <= 4 && beside; k++) {
+    vec2 t = q + D * .015 * float(k);
+    float s = min(disp(t), .06);
+    if (!wet(t)) { land = true; hi = max(hi, s); }
+    lo = min(lo, s);
+  }
+  if (land) {
     v = disp(p);
     float vc = min(v, .06), len = length(D);
     lo = min(lo, vc); hi = max(hi, vc);
     // at a ridge the steps swing between it and what is behind and never settle
-    bool off = length(q + D * vc - p) > .3 * px;
+    bool off = beside || length(q + D * vc - p) > .3 * px;
     // or they settle behind a nearer ridge that has moved over this point
     for (int k = 0; k < 4 && len > 0.; k++) {
       float u = vc + exp2(float(k)) * 1.5 * px / len;
@@ -401,7 +410,12 @@ void main() {
         vec2 at = edge + in2 + (il > 0. ? in2 / il : vec2(0)) * 1.3 * px;
         if (disp(at) > (sa + sb) * .5) at = edge;
         hole = true; rim = sb; rimBack = sa; fill = colAt(at);
-        v = sa > 0. ? disp(at) : 0.; p = v > 0. ? at : q;
+        v = sa > 0. ? disp(at) : 0.; p = v > 0. || wet(at) ? at : q;
+      }
+      // open water after all: its depths smoothed, as the steps above have them
+      if (!hole && wet(p)) {
+        vec2 t = q + D * min(moveDisp(p), .06);
+        if (wet(t)) p = t;
       }
     }
   }
@@ -681,10 +695,10 @@ void main() {
       if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
     }
   }
-  // falling snow, in five sheets 4, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
-  // near ones fall faster across the screen, smear a little along their path in a frame's time and
-  // are blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few
-  // lumps that tumble as they fall
+  // falling snow, in five sheets 2.5, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
+  // near ones fall faster across the screen, smear a little along their path in a frame's time and are
+  // out of the lens's focus, which stays on the mountain: few large pale discs, soft at the rim.
+  // Flakes differ: small grains, and loose clumps of a few lumps that tumble as they fall
   if (snow > 0.) {
     float l0 = clamp(dot(grey, LUM) * 1.25 + .05, .12, .92);
     // white against a mountain, all but lost against the bright cloud it falls from; and lit by what is
@@ -693,27 +707,33 @@ void main() {
     float la = min(dot(amb, LUM) * 5., 1.) * (1. - smoothstep(.1, .25, lsk));
     vec3 flake = vec3(.97, .985, 1.) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
     for (int i = 0; i < 5; i++) {
-      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : .0625;
+      bool disc = i == 0;
+      float vl = disc ? 4. : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : .0625;
       if (v > vl) continue;
       vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
-      float cs = (6.5 + 30. * min(vl, 1.) + 5. * vl) * px;
+      float cs = (disc ? 46. : 6.5 + 30. * min(vl, 1.) + 5. * vl) * px;
       // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
       float sp = f * vl / 10.;
       vec2 g = (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
       float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
-      if (h > (i == 0 ? .3 : i < 3 ? .45 : .8) * snow) continue;
+      if (h > (disc ? .4 : i < 3 ? .45 : .8) * snow) continue;
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;
-      vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04);
+      // a disc is large in its cell, and is kept off its edges
+      vec2 ctr = ((vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04)) * (disc ? .55 : 1.);
       vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
       vec2 l = (fr - ctr) * cs;
       // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
       float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
       l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
-      float r = (.4 + (i == 0 ? 1. : .75) * vl) * px * (.5 + .9 * h2 * h2 * h2 + .3 * h2);
+      float r = disc ? (3.5 + 7. * h3 * h3) * px : (.4 + .75 * vl) * px * (.5 + .9 * h2 * h2 * h2 + .3 * h2);
       float a;
-      if (h3 < .55 || r < 1.5 * px) {
+      if (disc) {
+        // the same light over a wider disc is paler
+        float d = length(l) / r;
+        a = (1. - smoothstep(.55, 1., d)) * .8 * sqrt(3.5 * px / r);
+      } else if (h3 < .55 || r < 1.5 * px) {
         a = 1. - smoothstep(r * .45, r + px, length(l));
       } else {
         // a clump: lumps of different sizes round the middle, turning
@@ -731,8 +751,6 @@ void main() {
       }
       // the smear spreads a flake's light, it does not add to it
       a *= min(1., r / (r + len * .5) * 1.6);
-      // the nearest are out of focus: large, soft and half seen through
-      if (i == 0) a *= .5 * (1. - .6 * smoothstep(0., r, length(l)));
       c = mix(c, flake * (.85 + .25 * h2), a * (.6 + .4 * h3) * min(snow * 1.3, 1.) * (v == 0. ? 1. - .4 * smoothstep(.1, .3, lsk) : 1.));
     }
   }

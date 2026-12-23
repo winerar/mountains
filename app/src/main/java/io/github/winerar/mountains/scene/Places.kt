@@ -98,12 +98,12 @@ val PLACES = listOf(
 		lockZoom = 1.8f, lockY = 0.12f, lockSide = -15f,
 		pitch = 4.05f, deckAbove = 5_200f - 1_650f,
 	),
-	// the Riffelsee and its mirror: the shore is a few metres off, so the camera moves less;
+	// the Riffelsee and its mirror: stones stand in the lake 20 m off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 2f, side = 3f,
+		"riffelsee", listOf(Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 1.5f, side = 1.2f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
-		// the lake and the shore a few metres off stay at the foot of the lock screen: a step aside
+		// the lake and its stones stay at the foot of the lock screen: a step aside
 		// would tear them, so the camera only comes closer
 		peakAt = 0.0008f to 0.1956f, lockZoom = 1.5f, lockY = 0.14f, lockSide = 0f,
 		pitch = 3.18f, deckAbove = 5_200f - 2_758f,
