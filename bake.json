@@ -4,7 +4,7 @@
     "depth": "sunaz=165&sunel=20",
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": true,
-    "blender": {"samples": 256, "key": {"day": 0.085, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}},
+    "blender": {"samples": 256, "key": {"day": 0.085, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
       "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
@@ -19,7 +19,7 @@
     "depth": "sunaz=100&sunel=38",
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": false,
-  "blender": {"samples": 256, "key": {"day": 0.18, "sunrise": 0.14, "evening": 0.13, "twilight": 0.045, "night": 0.016}},
+  "blender": {"samples": 256, "key": {"day": 0.18, "sunrise": 0.14, "evening": 0.13, "twilight": 0.045, "night": 0.016}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.4, "twilight": 0.45, "night": 0.35}},
     "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
     "stones": [[1050, 22, 2.9, 0, 20], [890, 20.5, 1.0, 3, 80], [1190, 19.5, 0.6, 5, 200], [830, 24, 0.5, 2, 10]],
     "times": {

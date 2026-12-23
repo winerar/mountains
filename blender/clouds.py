@@ -1,6 +1,6 @@
 """The deck of clouds for the phone, by the path tracer: cumulus modelled as heaps on heaps of
 round billows, set about the sky over the view and lit by the same sky and sun as the frames. Drawn as
-the plan the phone's shader reads (Parallax.kt): across, one repeat of the deck, every column seen
+the plan the phone's shader reads (Parallax.kt; plan.py makes it out of this light): across, one repeat of the deck, every column seen
 straight on; up, the deck's height over the eye per metre ahead. Called by scene.py (--clouds)."""
 import math, os, sys
 import numpy as np
@@ -9,6 +9,7 @@ from mathutils import Vector
 
 SPAN, Q0, Q1 = 16000., .015, .5   # as in Places.kt and bake.json's cloudq
 BASE = 5200.                      # the deck's base, metres over the sea
+HIGH = 8500.                      # and the wisps of ice over it
 RE = 6371000.
 # the deck in three sheets by distance: from, to, metres a voxel. One volume for
 # all the clouds of a sheet: Cycles takes seconds to prepare each object's
@@ -114,32 +115,45 @@ def volume(vdb, name, dens, vox, mat):
     v = bpy.data.volumes.new(name); v.filepath = path; v.materials.append(mat)
     return v
 
-def place(eye, ahead, cover, seed):
-    """the clouds about the sky: near ones apart, as the view shows them one by one. Those at an edge of
-    the deck stand a repeat over too, past the other edge, for light and shade"""
-    import openvdb as vdb
+def spots(rng, up, cover):
+    """where the clouds stand: across, ahead, width, height, how torn, and how much the plan draws them out"""
     # width, height, how torn, how often
     kinds = np.array([(700, 200, 1.3, .2), (1000, 330, 1.15, .22), (1400, 520, 1.05, .2), (1900, 740, 1., .12), (2400, 950, .95, .05), (1500, 800, 1., .08), (500, 130, 1.5, .13)])
-    rng = np.random.default_rng(seed); up = BASE - eye; side = 1500.; turn = math.atan2(-ahead[0], ahead[1])
-    mat, mul = material(OPAQUE); taken, z0, z1 = [], SHEETS[0][0], SHEETS[-1][1]
-    # bytes: the fine sheet is nearly a billion voxels
-    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1500. / v)), np.uint8) for a, b, v in SHEETS]
-    drop = lambda d: d * d / (2 * RE)   # the earth curves away beneath
-    area, want = 0., cover * SPAN * (z1 - z0)
+    z0, z1 = SHEETS[0][0], SHEETS[-1][1]; got, area, want = [], 0., cover * SPAN * (z1 - z0)
     for _ in range(6000):
         if area > want: break
         x, z = rng.uniform(-SPAN / 2, SPAN / 2), z0 + (z1 - z0) * rng.uniform() ** 1.5
         # far off they stand one behind another: as many there would close into a wall along the horizon
         if rng.uniform() > (min(1., 14000. / z)) ** .8: continue
-        # patches of a few km with more, and clear lanes between them
+        # patches of a few km with more, and clearer lanes between them
         lane = math.sin(2 * math.pi * x / SPAN + z / 5200.) + math.sin(4 * math.pi * x / SPAN - z / 3100. + 2.)
-        if lane < rng.uniform(-1.4, 1.2): continue
+        if lane < rng.uniform(-2., 1.): continue
         w, h, torn, _ = kinds[rng.choice(len(kinds), p=kinds[:, 3])]; w *= rng.uniform(.8, 1.2); h *= rng.uniform(.8, 1.15)
         # the phone draws the plan in or out across by the distance (Parallax.kt, squash): the clouds are
         # drawn out as much, so they come out as they are
         wide = math.sqrt(4 * up / z); r = w / 2 * max(1., wide)
-        if any(math.hypot((x - a + SPAN / 2) % SPAN - SPAN / 2, (z - b) * .8) < r + c for a, b, c in taken): continue
-        taken.append((x, z, r)); area += math.pi * r * r * .7
+        if any(math.hypot((x - a + SPAN / 2) % SPAN - SPAN / 2, (z - b) * .8) < r + c for a, b, c, *_ in got): continue
+        got.append((x, z, r, w, h, torn, wide)); area += math.pi * r * r * .7
+    return got
+
+def empty(got):
+    """how bare the barest stretch of sky gets as the deck drifts by, against the whole: 0 as full, 1 bare"""
+    near = [(x, w * h * wide / z ** 2) for x, z, _, w, h, _, wide in got if SHEETS[0][0] + 1500 < z < 18000]
+    seen = [sum(a * max(0., 1 - abs((x - c + SPAN / 2) % SPAN - SPAN / 2) / 2500.) for x, a in near) for c in np.arange(64) / 64 * SPAN]
+    return 1 - min(seen) / max(np.mean(seen), 1e-9)
+
+def place(eye, ahead, cover, seed):
+    """the clouds about the sky: near ones apart, as the view shows them one by one. Those at an edge of
+    the deck stand a repeat over too, past the other edge, for light and shade"""
+    import openvdb as vdb
+    rng = np.random.default_rng(seed); up = BASE - eye; side = 1500.; turn = math.atan2(-ahead[0], ahead[1])
+    mat, mul = material(OPAQUE)
+    # bytes: the fine sheet is nearly a billion voxels
+    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1500. / v)), np.uint8) for a, b, v in SHEETS]
+    drop = lambda d: d * d / (2 * RE)   # the earth curves away beneath
+    # of many skies the one that never goes bare for long
+    sky = min((spots(np.random.default_rng([seed, k]), up, cover) for k in range(60)), key=empty)
+    for x, z, _, w, h, torn, wide in sky:
         n = [a <= z < b for a, b, _ in SHEETS].index(True); a, _, vox = SHEETS[n]
         got = heap(rng, w, h, torn, vox)
         if got is None: continue
@@ -158,14 +172,14 @@ def place(eye, ahead, cover, seed):
         x, z = -SPAN / 2 - side, a - side
         ob.rotation_mode = 'ZXY'; ob.rotation_euler = (-tilt, 0, turn)
         ob.location = (ahead[1] * x + ahead[0] * z, -ahead[0] * x + ahead[1] * z, up - drop(a) + side * math.tan(tilt) - 70.)
-    print('clouds', len(taken), 'near', sum(z < SHEETS[0][1] for _, z, _ in taken))
+    print('clouds', len(sky), 'near', sum(c[1] < SHEETS[0][1] for c in sky), 'empty', round(empty(sky), 2))
     return mul
 
 def ground(eye):
     """the snow far below, which lights the clouds' undersides"""
     me = bpy.data.meshes.new('snow'); r = 250000.
     me.from_pydata([(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0)], [], [(0, 1, 2, 3)])
-    ob = bpy.data.objects.new('snow', me); ob.location = (0, 0, 1800. - eye); bpy.context.scene.collection.objects.link(ob)
+    ob = bpy.data.objects.new('snow', me); ob.location = (0, 0, min(1800. - eye, -100.)); bpy.context.scene.collection.objects.link(ob)
     m = bpy.data.materials.new('snow'); m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (.5, .52, .56, 1); b.inputs['Roughness'].default_value = 1.
     me.materials.append(m)
@@ -181,9 +195,27 @@ def shoot(path, samples, w, h, bounces, denoise=True, clear=True):
     im = bpy.data.images.load(sc.render.filepath); px = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(px)
     return px.reshape(im.size[1], im.size[0], 4)
 
-def deck(out, eye, target, w, h, samples, cover, bounces, crop=None, seed=5):
-    """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, and the clear sky
-    behind, bottom row first"""
+def wisps(out, eye):
+    """the light of thin high ice by the height in the view: a layer of it so thin that the low sun gets
+    through, a crystal's glint at a time, averaged across"""
+    r, thick, tau = 240000., 300., .004
+    me = bpy.data.meshes.new('ice'); z0, z1 = HIGH - eye, HIGH - eye + thick
+    me.from_pydata([(x, y, z) for z in (z0, z1) for x, y in ((-r, -r), (r, -r), (r, r), (-r, r))], [],
+                   [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    ob = bpy.data.objects.new('ice', me); bpy.context.scene.collection.objects.link(ob)
+    m = bpy.data.materials.new('ice'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    sc = nt.nodes.new('ShaderNodeVolumeScatter'); sc.inputs['Color'].default_value = (1, 1, 1, 1); sc.inputs['Density'].default_value = tau / thick
+    sc.inputs['Anisotropy'].default_value = .75   # ice throws the light forward more than drops do
+    o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(sc.outputs[0], o.inputs['Volume']); me.materials.append(m)
+    px = shoot(out + '.ice.exr', 512, 128, 128, 1, False)
+    # over a dozen rows: the light changes slowly up the sky, and few rays met a crystal
+    soft = lambda v: np.stack([np.convolve(np.pad(c, 6, mode='edge'), np.ones(13) / 13, 'valid') for c in v.T], 1)
+    ob.hide_render = True
+    return soft(px[..., :3].sum(1)) / np.maximum(soft(px[..., 3:].sum(1)), 1e-6)
+
+def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5):
+    """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, the clear sky behind and
+    the high ice's light, bottom row first; and the view they are for"""
     ahead = np.array(target[:2]) / math.hypot(*target[:2])
     camera(ahead); ground(eye); r = bpy.context.scene.render
     if crop:   # a part of the plan, the rest left clear
@@ -192,11 +224,16 @@ def deck(out, eye, target, w, h, samples, cover, bounces, crop=None, seed=5):
     mul = place(eye, ahead, cover, seed)
     a = shoot(out + '.exr', samples, w, h, bounces)
     # how much cloud a ray goes through: the same clouds, so thin that few get opaque
-    mul.inputs[1].default_value = OPAQUE * .05
-    for l in bpy.data.lights: l.energy = 0.
+    mul.inputs[1].default_value = OPAQUE * .05; lamps = [(l, l.energy) for l in bpy.data.lights]
+    for l, _ in lamps: l.energy = 0.
     b = shoot(out + '.deep.exr', max(16, samples // 4), w, h, 0)
     r.use_border = False
+    for l, e in lamps: l.energy = e
+    for ob in bpy.data.objects:
+        if ob.type == 'VOLUME': ob.hide_render = True
+    ice = wisps(out, eye)
     for ob in bpy.data.objects:
         if ob.type != 'CAMERA': ob.hide_render = True
-    sky = shoot(out + '.sky.exr', 16, 8, h, 0, False, False)[..., :3].mean(1)
-    np.savez_compressed(out, light=a[..., :3], alpha=a[..., 3], deep=b[..., 3], sky=sky)
+    sky = np.median(shoot(out + '.sky.exr', 16, 32, 256, 0, False, False)[..., :3], 1)   # between the stars
+    np.savez_compressed(out, light=a[..., :3], alpha=a[..., 3], deep=b[..., 3], sky=sky, ice=ice, up=BASE - eye, high=HIGH - eye,
+                        fov=fov, pitch=math.atan2(target[2], math.hypot(*target[:2])))

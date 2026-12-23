@@ -12,7 +12,8 @@ Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers 
 
 A place whose bake.json has "blender" gets its depth and colour frames from Blender's path tracer
 (blender/prep.py, then blender/scene.py), its keys passed on: "samples", and "key" by time of day,
-the frame's mean brightness; the cloud plans still come from the renderer.
+the frame's mean brightness; and the cloud plans (blender/clouds.py, then blender/plan.py), "clouds" by
+time of day how bright against the frame.
   --blender-exe  Blender (default: the newest under Program Files, or BLENDER, or blender on the path)
 
 Renders go to data/bake/PLACE/. A frame whose query and renderer are the same as when it was rendered is kept, so
@@ -122,7 +123,8 @@ def blender_args(cfg, n):
     return a
 
 def render_blender(exe, prep, cfg, out, n, draft):
-    """one frame (or the depth map) by Blender, unless the same one is already there"""
+    """one frame, the depth map (depth) or a deck of clouds' light (OUT an .npz) by Blender, unless the
+    same one is already there"""
     dem = dict(kv.split('=', 1) for kv in cfg['view'].split('&'))['dem']
     data = os.path.join(HERE, 'data')
     a = blender_args(cfg, n) + ['--data', data, '--tex', os.path.join(HERE, WEB, 'tex'), '--dem', dem]
@@ -130,6 +132,7 @@ def render_blender(exe, prep, cfg, out, n, draft):
     sb3 = os.path.join(data, dem + '-sb3.npz')
     if os.path.exists(sb3): a += ['--buildings', sb3]
     if n == 'depth': a += ['--depth', out]
+    if plan(n): a += ['--clouds', out, '--plan', '2048x512' if draft else '4096x1024']
     qf = out + '.query'
     key = ' '.join(a) + '\n' + scripts_key() + data_key('dem=' + dem) + '\n' + cfg['view']
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
@@ -146,6 +149,14 @@ def render_blender(exe, prep, cfg, out, n, draft):
     open(qf, 'w').write(key)
     log(f'blender {n} in {time.time() - t:.0f} s')
     return True
+
+def compose(cfg, out, n, frame, depth, npz):
+    """the plan the phone reads, from the deck's light and the frame it goes over (blender/plan.py)"""
+    t = n.split('-')[0]; q = dict(kv.split('=', 1) for kv in cfg['times'][t].split('&'))
+    r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'plan.py'), npz, frame, depth, out, '--haze', q.get('haze', '0.6'),
+                        '--gain', str(cfg['blender'].get('clouds', {}).get(t, 1.25))], capture_output=True, text=True, timeout=1800)
+    log(n, (r.stdout + r.stderr).strip()[-1500:])
+    if r.returncode: sys.exit('plan failed: ' + n)
 
 def serve(ports):
     # one server per browser: a page and its dozens of textures from one port are slow to share
@@ -182,8 +193,7 @@ def main():
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
     todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
     if cfg.get('blender'):
-        # the ground, the houses and the trees by the path tracer, one frame after another on the card;
-        # the clouds' plans are the sky's alone and stay the renderer's
+        # by the path tracer, one frame after another on the card
         exe = a.blender_exe or blender_exe()
         if not exe: sys.exit('no Blender: install it, or set BLENDER')
         prep = os.path.join(out, 'scene.npz')
@@ -193,9 +203,8 @@ def main():
         if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
         log(f'prep in {time.time() - t:.0f} s')
         for n, _ in todo:
-            if plan(n): continue
-            if not render_blender(exe, prep, cfg, os.path.join(out, n + '.png'), n, a.draft): sys.exit('blender failed: ' + n)
-        todo_shader = [j for j in todo if plan(j[0])]
+            if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft): sys.exit('blender failed: ' + n)
+        todo_shader = []
     else:
         todo_shader = todo
 
@@ -222,6 +231,12 @@ def main():
             if n == 'depth' or plan(n): continue
             look.apply(os.path.join(out, n + '.png'), os.path.join(out, 'depth.png'), os.path.join(out, 'real', n + '.png'))
             log('graded', n)
+        for n, _ in todo:
+            if not (plan(n) and cfg.get('blender')): continue
+            # over the frame as the app shows it: this bake's, or the one it ships
+            t = n[:-len('-clouds')]; now = [j[0] for j in todo]; there = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames', a.place + '-')
+            compose(cfg, os.path.join(out, n + '.png'), n, os.path.join(out, 'real', t + '.png') if t in now else there + t + '.jpg',
+                    os.path.join(out, 'depth.png') if 'depth' in now else there + 'depth.png', os.path.join(out, n + '.npz'))
     finally:
         for s in servers: s.terminate()
 
@@ -231,6 +246,7 @@ def main():
         if plan(n):
             # numbers, not a picture: no grading, and every channel at full resolution
             Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=95, subsampling=0, optimize=True)
+    if all(plan(n) for n, _ in todo): log('into', frames + ':', ', '.join(n for n, _ in todo)); return
     # the colour frames and the depth go together, all of them, whatever was baked now: the skyline's
     # edge pixels are taken apart from all the frames at once (matte.py)
     looks = {}

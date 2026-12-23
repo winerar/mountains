@@ -36,7 +36,7 @@ def args():
     a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
-    a.add_argument('--clouds'); a.add_argument('--plan', default='2048x1024'); a.add_argument('--bounces', type=int, default=48); a.add_argument('--cover', type=float, default=.2)
+    a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=48); a.add_argument('--cover', type=float, default=.08)
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()
@@ -1553,7 +1553,7 @@ def tone(exr, png, back):
 if A.clouds:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import clouds
     clear(); sky(); device()
-    clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop)
+    clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], float(P['fov']), *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop)
     sys.stdout.flush(); os._exit(0)
 clear(); ground(); buildings(); trees(); sky(); far_ridge(); lamps(); camera()
 def probe():
