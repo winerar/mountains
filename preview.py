@@ -6,15 +6,15 @@ Usage: python3 -I preview.py OUT.html [--plans DIR] [--shots PREFIX [QUERY ...]]
            is one, instead of the app's
   --shots  also saves the phone's screen for each QUERY, to check a change in the shader without a
            phone: scene (0..9, the order of the scene buttons), stage (0 off, 1 lock, 2 home),
-           clouds, fog (0..1), snow, t (seconds on the shader's clock, so frames compare), e.g.
+           clouds, fog (0..1), snow, t (seconds on the shader's clock, so frames compare; always given), e.g.
            python3 -I preview.py data/p.html --shots data/clouds "scene=1&stage=2&clouds=0.35&t=100" "scene=2&stage=2&clouds=0.55&t=100"
 """
 import base64, io, json, os, subprocess, sys
+from urllib.parse import parse_qs
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
-W, H = 640, 1067
 # as in Places.kt: how far the camera steps and turns, where the horizon and the eye are, the valley mist,
 # where the summit is and how the lock screen sees it
 PLACES = {
@@ -30,21 +30,27 @@ def url(im, fmt, **kw):
     b = io.BytesIO(); im.save(b, fmt, **kw)
     return f'data:image/{fmt.lower()};base64,' + base64.b64encode(b.getvalue()).decode()
 
-def build(out, plans=None):
+def build(out, plans=None, full=()):
+    # a check sees what the phone does: at the page's small size an edge's few pixels were lost, and a
+    # halo with them. The page itself stays light
+    def size(i): return (1440, 2400) if i in full else (640, 1067)
     kt = open(os.path.join(HERE, 'app', 'src', 'main', 'java', 'io', 'github', 'winerar', 'mountains', 'gl', 'Parallax.kt')).read()
     i = kt.index('const val FRAGMENT = """') + len('const val FRAGMENT = """')
     frag = kt[i:kt.index('"""', i)]
     scenes = []
     for place in ['riffelsee', 'zermatt']:
-        depth = url(Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB').resize((W, H), Image.NEAREST), 'PNG', optimize=True)
+        dim = Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB')
+        depths = {}
         for t in ['sunrise', 'day', 'evening', 'twilight', 'night']:
             p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]
             cf = os.path.join(FRAMES, f'{place}-{t}-clouds.jpg')
             if plans and os.path.exists(os.path.join(plans, f'{place}-{t}-clouds.png')): cf = os.path.join(plans, f'{place}-{t}-clouds.png')
             # the deck's plan as it is: it is numbers, and a clear sky where there is none
             p['plan'] = url(Image.open(cf).convert('RGB') if os.path.exists(cf) else Image.new('RGB', (1, 1)), 'PNG')
-            color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize((W, H), Image.LANCZOS)
-            scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=82), depth=depth, **p))
+            dims = size(len(scenes))
+            if dims not in depths: depths[dims] = url(dim.resize(dims, Image.NEAREST), 'PNG', optimize=True)
+            color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize(dims, Image.LANCZOS)
+            scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[dims], **p))
     src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
     open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
 
@@ -53,11 +59,12 @@ const { chromium } = require('playwright');
 const [page, prefix, ...queries] = process.argv.slice(1);
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const p = await b.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 3 });
+  const p = await b.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 3.75 });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   for (const [i, q] of queries.entries()) {
-    await p.goto('file://' + page + '?' + q); await p.waitForTimeout(3500);
-    await p.locator('#cv').screenshot({ path: `${prefix}-${i}.png` });
+    await p.goto('file://' + page + '?' + q); await p.waitForFunction('window.shot', null, { timeout: 120000 });
+    const url = await p.evaluate(() => document.getElementById('cv').toDataURL('image/png'));
+    require('fs').writeFileSync(`${prefix}-${i}.png`, Buffer.from(url.split(',')[1], 'base64'));
   }
   if (errs.length) { console.log(errs.join('\n')); process.exit(1); }
   await b.close();
@@ -75,5 +82,6 @@ if __name__ == '__main__':
     out = os.path.abspath(a.pop(0))
     plans = None
     if a[:1] == ['--plans']: plans = a[1]; a = a[2:]
-    build(out, plans)
+    asked = a[2:] if a[:1] == ['--shots'] else []
+    build(out, plans, {int(parse_qs(q).get('scene', ['0'])[0]) for q in asked})
     if a[:1] == ['--shots']: shots(out, a[1], a[2:])

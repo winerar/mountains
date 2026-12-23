@@ -238,6 +238,9 @@ float fbm(vec2 x) {
 // how much of the pixel at q the mountain covers: the depth map's blue is 255 on water, 0 in the sky
 // and the coverage, out of 127, elsewhere
 float cover(vec2 q) { float b = depAt(q).b; return b > .5 ? 1. : min(b * 255. / 127., 1.); }
+// the same for a ridge nearer than thr: what is behind it, sky or a farther mountain, covers nothing
+float coverOver(vec2 q, float thr) { return disp(q) > thr ? cover(q) : 0.; }
+vec2 ring(int k) { float a = float(k) * .7854; return vec2(cos(a), sin(a)); }
 float clkAt(vec2 k, float lod) {
   vec2 uv = vec2((k.x - clkBox.x) / clkBox.z, (clkBox.y - k.y) / clkBox.w) * .5 + .5;
   return textureLod(clk, uv, lod).a;
@@ -335,54 +338,84 @@ void main() {
   // this screen pixel, in frame pixels from the centre, y up
   // a little over the full frame, so the camera's moves never bring its edge in
   vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.1 - vec2(yaw * f * .01745, 0.);
-  // the frame pixel that lands here: p' = (p - f T.xy v/10) / (1 - Tz v/10), a few steps to solve
-  vec2 p = q; float v = 0.;
+  // the frame pixel that lands here: a point of depth v moves to q from q + D v; a few steps to solve
+  vec2 D = (f * T.xy - q * T.z) / 10.;
+  vec2 p = q; float v = 0., lo = 1., hi = 0.;
   // ground nearer than about 170 m moves as if it were there: the step in would walk through it
   // most pixels settle in two steps: the rest are not needed (on the lake each costs ten fetches)
   for (int i = 0; i < 5; i++) {
     v = moveDisp(p); float vc = min(v, .06);
-    vec2 np = q * (1. - T.z * vc / 10.) + f * T.xy * vc / 10.;
+    lo = min(lo, vc); hi = max(hi, vc);
+    vec2 np = q + D * vc;
     bool still = dot(np - p, np - p) < .0025 * px * px;
     p = np;
     if (still) break;
   }
-  // sky the move has opened behind a ridge: no frame pixel lands here. The solve swings between the
-  // ridge and the sky and stops on either: on the sky, away from where that sky is (the clouds and the
-  // clock, drawn from p, tore along the ridge); on the ridge, its edge drawn again over the sky. The sky
-  // stays where it is, and where the frame has the ridge there, comes from the nearest sky round it
-  bool wp = wet(p);
-  if (!wp && disp(p) == 0.) v = 0.;
-  bool hole = v == 0.
-    ? disp(q) > 0. && !wet(q)
-    : !wp && length((p - f * T.xy * min(v, .06) / 10.) / (1. - T.z * min(v, .06) / 10.) - q) > .15 * px;
-  vec2 landed = p;
-  if (v == 0.) p = q;
-  vec3 c = colAt(p);
-  float cov = cover(p);
-  if (hole) {
-    bool found = false; vec2 at = q;
-    // what the move opened is what stands behind the ridge: the sky, or a farther mountain. Only the
-    // sky was looked for, and where a near ridge moved over a far one the gap took the ridge's own
-    // edge, a pale line along it on the lock screen
-    float behind = .8 * max(v == 0. ? disp(q) : v, disp(landed));
-    // the first of it round the gap is right at the ridge, in the jpeg's ringing round the edge: each
-    // pixel of the gap copied the edge from a little further on, echoes of the ridge. A few pixels
-    // on, the same way, it is clean. The gap is as wide as the ridge has moved: a near one moves far,
-    // and a look only a few pixels round left its far side the ridge's edge, a line over the sky
-    float step = max(2. * px, length(landed - q) / 3.);
-    for (int r = 1; r <= 4; r++)
-      for (int k = 0; k < 8; k++) {
-        vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854)), t = q + d * step * float(r);
-        if (!found && disp(t) < behind && !wet(t)) { vec2 o = t + d * 4. * px; at = disp(o) < behind ? o : t; found = true; }
+  bool hole = false; float rim = 0., rimBack = 0.;
+  vec3 fill = vec3(0);
+  if (!wet(p) && !wet(q)) {
+    v = disp(p);
+    float vc = min(v, .06), len = length(D);
+    lo = min(lo, vc); hi = max(hi, vc);
+    // at a ridge the steps swing between it and what is behind and never settle
+    bool off = length(q + D * vc - p) > .3 * px;
+    // or they settle behind a nearer ridge that has moved over this point
+    for (int k = 0; k < 4 && len > 0.; k++) {
+      float u = vc + exp2(float(k)) * 1.5 * px / len;
+      if (u > .06) break;
+      float s = min(disp(q + D * u), .06);
+      if (s >= u) { off = true; hi = max(hi, s); }
+    }
+    if (off && len > 0.) {
+      // the start has to be in front of all of it: begun inside a ridge, each row of pixels began
+      // elsewhere, and the gap beside it came out in stripes
+      for (int i = 0; i < 5; i++) {
+        float s = min(disp(q + D * hi), .06);
+        if (s <= hi + 2e-5) break;
+        hi = s;
       }
-    if (found && disp(at) == 0.) { c = colAt(at); v = 0.; p = q; cov = 0.; }
-    else if (found) { p = at; v = disp(at); c = colAt(p); cov = 1.; }
-    else if (v == 0.) { p = landed; c = colAt(p); cov = cover(p); }
+      // from the nearest depth to the farthest: the first surface met is the one in front
+      float a = hi, b = hi, sa = hi, sb = hi; bool met = false;
+      float steps = clamp(ceil((hi - lo) * len / px), 6., 32.);
+      for (float i = 0.; i <= steps; i++) {
+        b = mix(hi, lo, i / steps); sb = min(disp(q + D * b), .06);
+        if (sb >= b - 2e-5) { met = true; break; }
+        a = b; sa = sb;
+      }
+      for (int i = 0; i < 8 && met && (a - b) * len > .1; i++) {
+        float m = (a + b) * .5, sm = min(disp(q + D * m), .06);
+        if (sm >= m - 2e-5) { b = m; sb = sm; } else { a = m; sa = sm; }
+      }
+      p = q + D * b; v = disp(p);
+      // passed under the ridge's edge: the move has opened what the frame does not hold. What stands
+      // behind goes on into the gap, mirrored about the edge, so it meets its own side without a seam
+      if (met && sa < sb && (sb - b) * len > .8 * px) {
+        vec2 edge = q + D * a, in2 = edge - (q + D * sa);
+        float il = length(in2);
+        vec2 at = edge + in2 + (il > 0. ? in2 / il : vec2(0)) * 1.3 * px;
+        if (disp(at) > (sa + sb) * .5) at = edge;
+        hole = true; rim = sb; rimBack = sa; fill = colAt(at);
+        v = sa > 0. ? disp(at) : 0.; p = v > 0. ? at : q;
+      }
+    }
   }
+  // a farther mountain's last pixels before a nearer ridge have some of its colour in them, from the
+  // render's soft edge and the jpeg: bared by the move, they were a pale line where the ridge had stood
+  if (v > 0. && !hole && !wet(p)) {
+    vec2 dn = D / max(length(D), 1e-6);
+    if (max(disp(p - dn * .6 * px), disp(p - dn * 1.3 * px)) > 1.5 * v) {
+      vec2 t = p + dn * 1.3 * px;
+      if (disp(t) > 0. && disp(t) < 1.5 * v) p = t;
+    }
+  }
+  // the sky stays where it is
+  if (v == 0. && !wet(p)) p = q;
+  vec3 c = hole ? fill : colAt(p);
+  float cov = hole ? (v > 0. ? 1. : 0.) : cover(p);
   // the frame's sky right at the mountain is the jpeg's ringing round the hard edge matte.py left
   // there, the mountain's colours bled a pixel or two into it: the sky a little further out is clean,
   // and the edge's softness is drawn here, from the mountain's coverage
-  if (v == 0.) {
+  if (v == 0. && !hole) {
     vec2 away = vec2(0);
     // two or three pixels wide: within one only, the rest drew a faint line along the ridge, where the
     // move has opened sky and the gap's edge meets it
@@ -404,21 +437,60 @@ void main() {
       }
     }
   }
-  // the mountain's edge pixels hold its own colour and how much of the pixel it covers (matte.py): the
-  // rest is the sky that is behind it now, the frame's sky at this screen point, which the moves leave
-  // where it is; where the mountain stands over it in the frame too, the sky round it
-  if (cov > 0. && cov < 1.) {
-    vec3 bs = vec3(0); float nb = 0.;
-    if (disp(q) == 0.) { bs = colAt(q); nb = 1.; }
-    else for (int k = 0; k < 8; k++) {
-      vec2 t = q + vec2(cos(float(k) * .7854), sin(float(k) * .7854)) * 2. * px;
-      if (disp(t) == 0.) { bs += colAt(t); nb += 1.; }
+  // the sky as it shows here: at a gap the frame's own pixel is the mountain that stood there
+  vec3 back = c;
+  // a ridge's edge, drawn over what is behind it: the depth map says ridge or not for a whole pixel of
+  // the frame, twice the screen's on the lock screen, and an edge drawn by it alone is a staircase. How
+  // much of the pixel the ridge covers (matte.py) is read between the pixels instead
+  if (!wet(p) && !wet(q)) {
+    // the ridge: the one the gap is beside, or this pixel's own, or one that ends just over there
+    bool own = false;
+    for (int k = 0; k < 8 && !hole && !own; k++) own = disp(p + ring(k) * 2.5) < .67 * v;
+    float mx = max(v, hi), mn = min(v, lo);
+    for (int k = 0; k < 8 && !hole && !own; k++) {
+      float d = disp(q + ring(k) * 3. * px);
+      mx = max(mx, d); mn = min(mn, d);
     }
-    if (nb > 0.) c = mix(bs / nb, c, cov);
+    float vn = hole ? rim : own ? v : mx, thr = hole ? (rim + rimBack) * .5 : max(vn * .67, v * (own ? 0. : 1.2));
+    if ((hole || own || mx > 1.5 * mn) && vn > thr) {
+      // where the ridge's edge that falls here is in the frame, by its own depth there
+      vec2 pn = q + D * min(vn, .06);
+      bool sure = hole || own;
+      for (int i = 0; i < 3 && !sure; i++) {
+        float m = disp(pn);
+        for (int k = 0; k < 8 && m <= thr; k++) m = max(m, disp(pn + ring(k) * 1.5));
+        if (m <= thr) break;
+        vec2 t = q + D * min(m, .06);
+        sure = length(t - pn) < .7;
+        vn = m; pn = t;
+      }
+      vec2 in2 = vec2(0); float n = 0.;
+      for (int k = 0; k < 8; k++) if (disp(pn + ring(k) * 2.5) > thr) { in2 += ring(k); n += 1.; }
+      if (sure && n > 0. && n < 8. && dot(in2, in2) > .01) {
+        in2 = normalize(in2);
+        vec2 g = floor(pn - .5) + .5, w = pn - g;
+        float a = mix(mix(coverOver(g, thr), coverOver(g + vec2(1, 0), thr), w.x),
+          mix(coverOver(g + vec2(0, 1), thr), coverOver(g + 1., thr), w.x), w.y);
+        // the last pixels on either side have the other's colour in them, from the jpeg: a pale rim
+        // round the ridge. Both sides' colours come from a little further in
+        vec2 pi2 = pn + in2 * 2.5 * min((8. - n) / 4., 1.);
+        vec3 front = colAt(disp(pi2) > thr ? pi2 : pn);
+        if (own) {
+          vec2 po = pn - in2 * 4.;
+          float vo = disp(po);
+          if (vo <= thr) { back = colAt(po); v = a > .5 ? v : vo; }
+          else a = 1.;
+          cov = vo == 0. ? a : 1.;
+        } else {
+          cov = v == 0. ? a : 1.;
+          if (a > .5) { v = vn; p = pn; }
+        }
+        c = mix(back, front, a);
+      }
+    }
   }
-  // where the sky behind this pixel is: an edge pixel's mountain point has moved with the mountain,
-  // the sky behind it has not
-  vec2 ps = v == 0. ? p : q;
+  // the sky behind an edge pixel has not moved with the mountain
+  vec2 ps = q;
   // the sky high above the mountains: what mist and snowflakes are lit by
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
@@ -535,14 +607,13 @@ void main() {
       // the deck is baked with a few clouds (.5); with fewer the thin ones go and the thick ones shrink
       float kc = min(cl / .5, 1.), a2 = clamp((al - 1. + kc) / kc, 0., 1.);
       // the overcast sheet: grey of the sky's own brightness, its undulating base darker
-      vec3 c0 = colAt(p);
       // its undulations from the plan blurred: the deck's sharp clouds would print their outlines on it
       float ab = mix(textureLod(cld, vec2(uv.x, vy + .5), lod + 3.).r, textureLod(cldn, vec2(uv.x, vy + .5), lod + 3.).r, fade);
       // The deck's clouds show on it as much as they are there: a cloud's thin rim, whose colour is the
       // jpeg's noise divided up, would be a bright outline round it
       // An overcast's base is near even, the more so as it snows: the plan's blotches, blurred, laid a
       // pattern of soft grey patches over the whole sky
-      vec3 sheet = vec3(mix(lsk, dot(c0, LUM), .5)) * vec3(.96, .98, 1.02) * (1.03 - .12 * (1. - snow) * ab);
+      vec3 sheet = vec3(mix(lsk, dot(back, LUM), .5)) * vec3(.96, .98, 1.02) * (1.03 - .12 * (1. - snow) * ab);
       cc = mix(cc, sheet, over * (1. - a2 * .2 * (1. - over)));
       a2 = max(a2, over * (.85 + .15 * ab));
       c = mix(c, cc, a2 * sk * (water ? .85 : .95));

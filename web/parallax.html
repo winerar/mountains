@@ -91,7 +91,7 @@ function fail(msg){
 window.addEventListener("error", e => fail(String(e.error && e.error.stack || e.message)));
 window.addEventListener("unhandledrejection", e => fail(String(e.reason && e.reason.stack || e.reason)));
 cv.addEventListener("webglcontextlost", () => fail("видеокарта сбросила контекст WebGL (шейдер слишком тяжёлый для неё?)"));
-const gl = cv.getContext("webgl2", { antialias: false });
+const gl = cv.getContext("webgl2", { antialias: false, preserveDrawingBuffer: location.search.includes("t=") });
 if (!gl) throw new Error("нет WebGL2");
 const vs = `#version 300 es
 in vec2 p; out vec2 sp; void main(){ sp = p; gl_Position = vec4(p, 0., 1.); }`;
@@ -212,16 +212,17 @@ show(+(ask.get("scene") || 0)).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
   gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5);
-  document.fonts.ready.then(() => { dialText = ""; tick(); });
+  let faced = false;
+  document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = performance.now();
   function frame(now){
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const dur = knob("kDur") * 1000 * Math.abs(tw.to - tw.from);
-    const x = reduce || dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / dur);
+    const x = reduce || dur <= 0 || fixedTime !== null ? 1 : Math.min(1, (now - tw.t0) / dur);
     unlocked = tw.from + (tw.to - tw.from) * ease(x);
     if (!drag) page += (pageTo - page) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
-    const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = scr.clientWidth, h = scr.clientHeight, dpr = Math.min(devicePixelRatio || 1, fixedTime === null ? 2 : 4);
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     gl.viewport(0, 0, cv.width, cv.height);
     gl.uniform2f(U("src"), srcW, srcH); gl.uniform1f(U("f"), focal); gl.uniform1f(U("px"), srcH / 900);
@@ -238,7 +239,7 @@ show(+(ask.get("scene") || 0)).then(() => {
     const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1];
     gl.uniform1f(U("zoom"), Math.pow(scene.lockZoom || 1, 1 - e));
     gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, pk[0] * srcH, (ly + (pk[1] - ly) * e) * srcH);
-    gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), (now * .01) % 97);
+    gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), fixedTime ?? (now * .01) % 97);
     gl.uniform1f(U("fade"), 0);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
     // as the app's Sky: snow brings its clouds and some fog with it
@@ -255,6 +256,8 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // a shot is one picture, held for preview.py: without a GPU a frame takes seconds
+    if (fixedTime !== null && faced) { gl.finish(); window.shot = true; return; }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
