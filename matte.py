@@ -17,8 +17,10 @@ CLEAN = 3       # pixels in from it, the mountain's and the sky's own colours
 MIN_A = .06     # less coverage than this is sky
 FULL = 127
 
-def take_apart(depth, frames):
-    """depth: H x W x 3 uint8, frames: {name: H x W x 3 float 0..1}. Returns the new depth and frames."""
+def take_apart(depth, frames, coverage=None):
+    """depth: H x W x 3 uint8, frames: {name: H x W x 3 float 0..1}; coverage: H x W 0..1, how much
+    of each pixel the land covers where the renderer knows it (Blender's alpha), else guessed from
+    the frames' colours. Returns the new depth and frames."""
     d = depth.astype(np.int32)
     disp = d[..., 0] * 256 + d[..., 1]
     water = d[..., 2] > 127
@@ -42,6 +44,10 @@ def take_apart(depth, frames):
         num += w * a; den += w
     known = den > len(frames) * .05 ** 2
     a = np.where(known, num / np.maximum(den, 1e-9), ground[ys, xs].astype(float))
+    # the renderer's own count is exact: the guess took a sunlit snow rim, brighter than the face a
+    # few pixels in, for a pixel the sky shows through, and brightened it to make up, a pale line the
+    # phone's moves showed over the sky
+    if coverage is not None: a = coverage[ys, xs].astype(float)
     # only the outermost mountain pixel may turn out to be sky: deeper in, a mountain as pale as the sky
     # behind it would be holed
     a = np.where(ground[ys, xs] & (to_sky[ys, xs] > 1), np.maximum(a, MIN_A), a)
@@ -58,6 +64,7 @@ def take_apart(depth, frames):
     out_d[left, :2] = 0
     out_d[..., 2] = np.where(water, 255, np.where(layer, np.clip(np.round(alpha * FULL), 1, FULL), 0)).astype(np.uint8)
 
+    ly, lx, ty, tx = ridge_over_ridge(disp, water)
     m = band & layer; my, mx = np.nonzero(m)
     s = band & ~layer; sy, sx = np.nonzero(s)
     am = alpha[my, mx][:, None]
@@ -71,5 +78,31 @@ def take_apart(depth, frames):
         c[my, mx] = F + (Fh - F) * k
         # the sky beside it: the sky's own, from a little further out
         c[sy, sx] = c[by[sy, sx], bx[sy, sx]]
+        c[ly, lx] = c[ty, tx]
         out[n] = c
     return out_d, out
+
+def ridge_over_ridge(disp, water):
+    """where a near ridge stands over a farther one: each side's edge pixels, with the colour of
+    their own side a few pixels in. Their colours blend the two, and each moves with its own side on
+    the phone: a far one left the near ridge's pale edge behind on the farther mountain, a line along
+    the ridge an inch over.  Returns the pixels and the ones to take their colours from."""
+    land = (disp > 0) & ~water
+    d = np.where(land, disp, 0).astype(np.float64)
+    hi = ndimage.maximum_filter(d, 5); lo = ndimage.minimum_filter(np.where(land, d, np.inf), 5)
+    far = land & (hi > 1.5 * d)
+    near = land & (lo * 1.5 < d)
+    ys, xs, ty, tx = [], [], [], []
+    for edge, other in ((far, near), (near, far)):
+        if not edge.any() or not other.any(): continue
+        _, (oy, ox) = ndimage.distance_transform_edt(~other, return_indices=True)
+        y, x = np.nonzero(edge)
+        u = np.stack([y - oy[y, x], x - ox[y, x]], 1).astype(np.float64)
+        u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-9)
+        sy = np.clip(np.round(y + 4 * u[:, 0]).astype(int), 0, disp.shape[0] - 1)
+        sx = np.clip(np.round(x + 4 * u[:, 1]).astype(int), 0, disp.shape[1] - 1)
+        # of its own side: as far, within a half, and no edge itself
+        ok = land[sy, sx] & (np.abs(d[sy, sx] - d[y, x]) < .5 * d[y, x]) & ~far[sy, sx] & ~near[sy, sx]
+        ys.append(y[ok]); xs.append(x[ok]); ty.append(sy[ok]); tx.append(sx[ok])
+    if not ys: return [np.zeros(0, int)] * 4
+    return [np.concatenate(a) for a in (ys, xs, ty, tx)]

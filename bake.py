@@ -263,7 +263,12 @@ def main():
         im = Image.open(f).convert('RGB')
         if n.startswith('day'): im = lift(im)
         looks[n] = np.asarray(im, dtype=np.float32) / 255.
-    depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks)
+    # a place drawn by Blender: how much of each pixel the land covers is its frames' alpha, the
+    # same at every time (the day's)
+    cover = None
+    if cfg.get('blender') and os.path.exists(os.path.join(out, 'day.png')):
+        cover = np.asarray(Image.open(os.path.join(out, 'day.png')).convert('RGBA'), np.float32)[..., 3] / 255.
+    depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks, cover)
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)

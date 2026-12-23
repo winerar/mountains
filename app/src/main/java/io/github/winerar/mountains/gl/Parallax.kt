@@ -360,16 +360,21 @@ void main() {
   vec3 c = colAt(p);
   float cov = cover(p);
   if (hole) {
-    bool found = false;
-    // the first sky round it is right at the ridge, in the jpeg's ringing round the edge: each pixel of
-    // the gap copied the edge from a little further on, echoes of the ridge over the sky. A few pixels
-    // on, the same way, the sky is clean
+    bool found = false; vec2 at = q;
+    // what the move opened is what stands behind the ridge: the sky, or a farther mountain. Only the
+    // sky was looked for, and where a near ridge moved over a far one the gap took the ridge's own
+    // edge, a pale line along it on the lock screen
+    float behind = .8 * max(v == 0. ? disp(q) : v, disp(landed));
+    // the first of it round the gap is right at the ridge, in the jpeg's ringing round the edge: each
+    // pixel of the gap copied the edge from a little further on, echoes of the ridge. A few pixels
+    // on, the same way, it is clean
     for (int r = 1; r <= 4; r++)
       for (int k = 0; k < 8; k++) {
         vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854)), t = q + d * 2. * float(r) * px;
-        if (!found && disp(t) == 0.) { vec2 o = t + d * 4. * px; c = colAt(disp(o) == 0. ? o : t); found = true; }
+        if (!found && disp(t) < behind && !wet(t)) { vec2 o = t + d * 4. * px; at = disp(o) < behind ? o : t; found = true; }
       }
-    if (found) { v = 0.; p = q; cov = 0.; }
+    if (found && disp(at) == 0.) { c = colAt(at); v = 0.; p = q; cov = 0.; }
+    else if (found) { p = at; v = disp(at); c = colAt(p); cov = 1.; }
     else if (v == 0.) { p = landed; c = colAt(p); cov = cover(p); }
   }
   // the frame's sky right at the mountain is the jpeg's ringing round the hard edge matte.py left
