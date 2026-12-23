@@ -574,21 +574,26 @@ void main() {
   // it hides behind it. The wind drifts it across, whole turns of its pattern an hour, so the hour's
   // turn of the clock is seamless. The lake mirrors it
   float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM), veil = 0.;
+  // the light under a cloud or in a fog: grey, and brighter than the deep blue overhead it hides
+  vec3 grey = mix(sky, vec3(lsk), lsk > .12 ? .93 : .8) * vec3(.985, 1., 1.02);
+  grey *= min(lsk * 1.75 + .02, .66) / max(dot(grey, LUM), 1e-3);
+  // this pixel's ray, tilted with the camera: right, up and ahead, level
+  vec2 pr = v == 0. && !water ? ps : p;
+  vec3 ray = normalize(vec3(pr.x, water ? 2. * horizon * src.y - pr.y : pr.y, f));
+  float cp = cos(deck.x), sp = sin(deck.x);
+  vec3 w = vec3(ray.x, ray.y * cp + ray.z * sp, ray.z * cp - ray.y * sp);
   if (cl > 0.) {
-    float over = smoothstep(.5, 1., cl);
-    // overcast: no sun on the ground, the colours and the shadows go flat; lit windows stay warm
+    float over = smoothstep(.45, .9, cl);
+    // overcast: no sun on the ground. The sunlit slopes and the shaded ones even out, by the frame
+    // blurred, which is how much light falls about here; the colours go flat; lit windows stay warm
     if (v > 0. || water) {
-      float l = dot(c, LUM);
-      vec3 dull = mix(vec3(l), c, .45) * .8 + lsk * .14;
-      c = mix(c, dull, over * .75 * (lsk > .1 ? 1. : .3));
+      float l = dot(c, LUM), lit = dot(textureLod(col, clamp(uvOf(p), vec2(0), vec2(1)), 5.).rgb, LUM);
+      vec3 dull = mix(vec3(l), c, .35) * vec3(.97, 1., 1.05) * pow(clamp(.5 / max(lit, .05), .4, 2.2), .5) * .86;
+      c = mix(c, dull, over * (lsk > .1 ? .9 : .25));
     }
     // an edge pixel, part sky, is clouded in part; the lake, where it mirrors the sky
     float sk = water ? (disp(p) == 0. ? 1. : 0.) : 1. - cov;
     if (sk > 0.) {
-      // the ray, tilted with the camera: right, up and ahead, level
-      vec3 d = normalize(vec3(ps.x, water ? 2. * horizon * src.y - ps.y : ps.y, f));
-      float cp = cos(deck.x), sp = sin(deck.x);
-      vec3 w = vec3(d.x, d.y * cp + d.z * sp, d.z * cp - d.y * sp);
       // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
       float a = (w.x * w.x + w.z * w.z) / 1.272e7;
       float t = 2. * deck.y / (w.y + sqrt(w.y * w.y + 4. * a * deck.y));
@@ -606,26 +611,39 @@ void main() {
       al *= smoothstep(1., .97, uv.y);
       // the deck is baked with a few clouds (.5); with fewer the thin ones go and the thick ones shrink
       float kc = min(cl / .5, 1.), a2 = clamp((al - 1. + kc) / kc, 0., 1.);
-      // the overcast sheet: grey of the sky's own brightness, its undulating base darker
-      // its undulations from the plan blurred: the deck's sharp clouds would print their outlines on it
-      float ab = mix(textureLod(cld, vec2(uv.x, vy + .5), lod + 3.).r, textureLod(cldn, vec2(uv.x, vy + .5), lod + 3.).r, fade);
-      // The deck's clouds show on it as much as they are there: a cloud's thin rim, whose colour is the
-      // jpeg's noise divided up, would be a bright outline round it
-      // An overcast's base is near even, the more so as it snows: the plan's blotches, blurred, laid a
-      // pattern of soft grey patches over the whole sky
-      vec3 sheet = vec3(mix(lsk, dot(back, LUM), .5)) * vec3(.96, .98, 1.02) * (1.03 - .12 * (1. - snow) * ab);
-      cc = mix(cc, sheet, over * (1. - a2 * .2 * (1. - over)));
-      a2 = max(a2, over * (.85 + .15 * ab));
+      // the overcast: a sheet at the deck's height, lumpy from below, its lumps as big as hills and
+      // closing up toward the horizon, where it is lightest. The wind carries it round a circle an
+      // hour long, so the hour's turn of the clock is seamless here too
+      float sh = over * smoothstep(-.02, .06, w.y);
+      if (over > 0.) {
+        float an = time * .0017453;
+        vec2 g = (w.xz * t + vec2(cos(an), sin(an)) * 4000.) / 2600.;
+        float far = smoothstep(4., 14., t / deck.y);
+        float lump = fbm(g + .7 * vec2(fbm(g * .7 + 3.1), fbm(g * .7 + 8.7)));
+        lump = mix(smoothstep(.2, .75, lump), .5, far);
+        vec3 sheet = grey * mix(.74 + .34 * lump, 1.12, smoothstep(.45, .05, w.y) * .6);
+        c = mix(c, sheet, sh * sk * (water ? .85 : 1.));
+        // the deck's own clouds hang under it, as much as they are there, in its light
+        cc = mix(cc, grey * (.7 + .3 * smoothstep(0., .8, dot(cc, LUM))), over);
+        a2 *= 1. - .75 * over;
+      }
       c = mix(c, cc, a2 * sk * (water ? .85 : .95));
+      a2 = max(a2, sh);
       veil = a2 * sk;
     }
   }
   if (fg > 0.) {
-    // fog: the farther, the more is lost in it, as light in air; the sky goes white with it
-    vec3 fc = mix(sky, vec3(lsk), .75) * 1.15 + .015;
-    float range = 600. * pow(40., 1. - fg);
-    float k = v > 0. ? (1. - exp(-10. / v / range)) * min(fg * 3., 1.) : smoothstep(0., .7, fg) * .95;
-    c = mix(c, fc, k);
+    // fog lies in the valley and thins upward: the way through it to this point, or out of its top
+    // where there is only sky, so a mountain fades into the same air as the sky beside it. With snow
+    // falling it fills the air higher up
+    float top = mix(450., 1600., min(snow * 1.4, 1.)), wy = abs(w.y) < 1e-3 ? 1e-3 : w.y;
+    float way = v > 0. ? 10. / v : 60000.;
+    way = (1. - exp(-clamp(way * wy / top, -2., 40.))) * top / wy;
+    // it drifts in banks
+    float bank = .75 + .5 * noise(vec2(pr.x / (220. * px) + time * .01, pr.y / (70. * px)));
+    float range = 350. * pow(30., 1. - fg);
+    float k = (1. - exp(-way * bank / range)) * min(fg * 4., 1.);
+    c = mix(c, grey * 1.06, k);
     veil = max(veil, k * (1. - cov));
   }
   // the clock on the home screen, in the sky behind the mountains: the summit stands in front of
@@ -648,27 +666,28 @@ void main() {
       if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
     }
   }
-  // falling snow, in four sheets 4, 10, 25 and 70 m off: a flake hides behind anything nearer, the
+  // falling snow, in five sheets 4, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
   // near ones fall faster across the screen, smear a little along their path in a frame's time and
   // are blurred by the lens as the ground is. Flakes differ: small grains, and loose clumps of a few
   // lumps that tumble as they fall
   if (snow > 0.) {
-    float l0 = clamp(dot(sky, LUM) * 1.3 + .1, .12, 1.);
-    // and lit by what is around it: at night the windows and lamps light the flakes, and warm
+    float l0 = clamp(dot(grey, LUM) * 1.25 + .05, .12, .92);
+    // white against a mountain, all but lost against the bright cloud it falls from; and lit by what is
+    // around it: at night the windows and lamps light the flakes, and warm
     vec3 amb = textureLod(col, clamp(uvOf(q), vec2(0), vec2(1)), 5.).rgb;
-    float la = min(dot(amb, LUM) * 5., 1.);
-    vec3 flake = vec3(.88, .9, .94) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
-    for (int i = 0; i < 4; i++) {
-      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : .14;
+    float la = min(dot(amb, LUM) * 5., 1.) * (1. - smoothstep(.1, .25, lsk));
+    vec3 flake = vec3(.97, .985, 1.) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
+    for (int i = 0; i < 5; i++) {
+      float vl = i == 0 ? 2.5 : i == 1 ? 1. : i == 2 ? .4 : i == 3 ? .14 : .0625;
       if (v > vl) continue;
       vec2 at = q * (1. - min(T.z * vl / 10., .7)) + f * T.xy * vl / 10.;
-      float cs = (14. + 26. * vl) * px;
+      float cs = (6.5 + 30. * min(vl, 1.) + 5. * vl) * px;
       // metres a second: a flake falls about 1 m/s and drifts with the wind; on screen that is f v / 10
       float sp = f * vl / 10.;
       vec2 g = (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
       float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
-      if (h > .62 * snow) continue;
+      if (h > (i == 0 ? .3 : i < 3 ? .45 : .8) * snow) continue;
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;
       vec2 ctr = (vec2(h2, fract(h2 * 13.7)) - .5) * .5 + vec2(sin(ph) * .12, sin(ph * .7) * .04);
@@ -677,7 +696,7 @@ void main() {
       // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
       float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
       l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
-      float r = (.5 + 1.1 * vl) * px * (.6 + .8 * h2);
+      float r = (.4 + (i == 0 ? 1. : .75) * vl) * px * (.5 + .9 * h2 * h2 * h2 + .3 * h2);
       float a;
       if (h3 < .55 || r < 1.5 * px) {
         a = 1. - smoothstep(r * .45, r + px, length(l));
@@ -697,7 +716,9 @@ void main() {
       }
       // the smear spreads a flake's light, it does not add to it
       a *= min(1., r / (r + len * .5) * 1.6);
-      c = mix(c, flake * (.8 + .35 * h2), a * (.55 + .4 * h) * snow);
+      // the nearest are out of focus: large, soft and half seen through
+      if (i == 0) a *= .5 * (1. - .6 * smoothstep(0., r, length(l)));
+      c = mix(c, flake * (.85 + .25 * h2), a * (.6 + .4 * h3) * min(snow * 1.3, 1.) * (v == 0. ? 1. - .4 * smoothstep(.1, .3, lsk) : 1.));
     }
   }
   // a soft glow around the brightest light
