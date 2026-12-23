@@ -766,6 +766,13 @@ def in_sight(k):
     for eye, top in horizon(k): s |= np.isfinite(top) & ((y - eye) / r >= top - SIGHT)
     return s
 
+def widen(m, down, across):
+    """the mask m grown by so many cells each way (Blender's own Python has no scipy)"""
+    for ax, n in ((0, down), (1, across)):
+        c = np.cumsum(np.pad(m.astype(np.int32), [(n + 1, n) if i == ax else (0, 0) for i in (0, 1)]), ax)
+        m = np.take(c, range(2 * n + 1, c.shape[ax]), ax) > np.take(c, range(c.shape[ax] - 2 * n - 1), ax)
+    return m
+
 def ground():
     mat = ground_material()
     k = A.thin
@@ -785,12 +792,11 @@ def ground():
     n0 = min(int(np.argmax(seen[:n])) if seen[:n].any() else n, n)
     if n0 > 0:
         ob = ring_grid('under', r[:n0 + 1], a, y[:n0 + 1], {key: v[:n0 + 1] for key, v in attrs.items()}); ob.data.materials.append(mat)
-    from scipy.ndimage import binary_dilation
     # and not the lake's bed a little under the water, out of sight through it, nor what lies behind a
     # rise, but for the metre by its edge that the displaced relief may lift into sight
     s = in_sight(k)
     ab = above[n0:n + 1]; deep = (ab[:-1, :-1] < -.4) & (ab[1:, :-1] < -.4) & (ab[:-1, 1:] < -.4) & (ab[1:, 1:] < -.4)
-    out = max(2, int(1. / np.median(np.diff(r[n0:n + 1])))); lit = binary_dilation(s[n0:n + 1], np.ones((2 * out + 1, 9), bool))
+    out = max(2, int(1. / np.median(np.diff(r[n0:n + 1])))); lit = widen(s[n0:n + 1], out, 4)
     deep |= ~(lit[:-1, :-1] | lit[1:, :-1] | lit[:-1, 1:] | lit[1:, 1:])
     sub_attrs = {key: v[n0:n + 1] for key, v in attrs.items()}
     if deep.any():
@@ -806,7 +812,7 @@ def ground():
     s = s[n:]; keep = np.zeros((R, C), bool)
     for i in range(b + 1):
         for j in range(b + 1): keep |= s[i:i + R * b:b, j:j + C * b:b][:R, :C]
-    keep = binary_dilation(keep, np.ones((3, 3), bool), iterations=2)
+    keep = widen(keep, 2, 2)
     faces = np.ones((len(r) - n - 1, len(a) - 1), bool); faces[:R * b, :C * b] = keep.repeat(b, 0).repeat(b, 1)
     ob = ring_grid('fine', r[n:], a, y[n:], {key: v[n:] for key, v in attrs.items()}, faces=faces); ob.data.materials.append(mat)
     cut = (slice(n, n + R * b + 1, b), slice(0, C * b + 1, b))

@@ -134,7 +134,10 @@ def render_blender(exe, prep, cfg, out, n, draft):
     key = ' '.join(a) + '\n' + scripts_key() + data_key('dem=' + dem) + '\n' + cfg['view']
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
     t = time.time()
-    r = subprocess.run([exe, '-b', '--factory-startup', '-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a],
+    # a script that fails must not pass off the last bake's frame as its own
+    for f in (out, qf):
+        if os.path.exists(f): os.remove(f)
+    r = subprocess.run([exe, '-b', '--factory-startup', '--python-exit-code', '1', '-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a],
                        capture_output=True, text=True, timeout=3 * 3600)
     text = '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('Fra:'))
     open(out + '.log', 'w').write(text)
