@@ -839,6 +839,15 @@ def buildings():
         if not long: break
         bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
     bmesh.ops.triangulate(bm, faces=bm.faces)
+    # none under another roof: where a wing's roof runs in under its neighbour's the survey has both,
+    # and a slab on the hidden one pushed up through the other
+    from mathutils.bvhtree import BVHTree
+    roofs = BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in tr.tolist()])
+    up = Vector((0, 0, 1))
+    def covered(p, reach=8.):
+        hit = roofs.ray_cast(p + up * .15, up, reach)
+        return hit[0] is not None
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if covered(f.calc_center_median())], context='FACES')
     # over the eaves the snow creeps out past the roof and curls down, a cornice a hand to a forearm
     # long, longest where the roof is steep enough to push it; along a gable only a lip
     from mathutils import noise
@@ -857,6 +866,11 @@ def buildings():
     for v, (o, k) in edge_out.items():
         if o.length < 1e-6: continue
         o.normalize()
+        # an edge only where the roof ends in the open: not where it meets a neighbour's roof or runs
+        # in under it, where a cornice hung down through the other wing
+        q = v.co + o * .5
+        if covered(q, 4.) or roofs.ray_cast(q + up * 1.5, -up, 3.)[0] is not None: k = 0.; o = o * 0.
+        if o.length < 1e-6: continue
         n = .5 + .5 * noise.noise(v.co * .35)
         reach = .12 + k * (.25 + .45 * n)
         v1 = bm.verts.new(v.co + o * reach * .6 + Vector((0, 0, .1)))
