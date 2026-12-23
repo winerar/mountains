@@ -988,6 +988,7 @@ def buildings():
     off = (np.arctan2(v[:, 0], v[:, 1]) - math.atan2(tg[0], tg[1]) + math.pi) % (2 * math.pi) - math.pi
     near &= np.abs(off) < math.radians(float(P['fov']) / 2 + 15)
     keep = near[t].all(1)
+    if not keep.any(): return
     t, roof, bid = t[keep], roof[keep], bid[keep]
     # each wall's corners on its own: u along it, v up from the house's foot
     walls = ~roof
