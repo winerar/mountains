@@ -1431,7 +1431,7 @@ def depth():
     sh = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), sh.inputs[0])
     link(nt, em.outputs[0], sh.inputs[1]); link(nt, mirror.outputs[0], sh.inputs[2])
     link(nt, sh.outputs[0], out.inputs['Surface'])
-    m.emission_sampling = 'NONE'
+    m.cycles.emission_sampling = 'NONE'
     sc.view_layers[0].material_override = m
     w = sc.world; w.node_tree.nodes.clear(); o = w.node_tree.nodes.new('ShaderNodeOutputWorld')
     # the sky in the mirror: no distance, but still the water
