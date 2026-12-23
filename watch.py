@@ -4,9 +4,12 @@ asks for and pushes the frames, as one commit with no history, to the branch bak
 
 Usage: py -3.12 -I watch.py [--branch NAME] [--every SECONDS] [--cpu]
 
-Only the renderer (web/) and bake.json come from the branch, and they run inside the browser. The
-Python that runs here (this file, bake.py, look.py, matte.py) is what this folder holds: a request cannot
-change it; a git pull by hand can.
+The renderer (web/), blender/ and bake.json come from the branch. The Python that runs here (this file,
+bake.py, look.py, matte.py) is what this folder holds: a request cannot change it, a git pull can. By hand,
+or by keep.py, which starts this, and pulls and starts it anew when the branch has moved on (--renew: this
+ends with code 3 then, between requests).
+
+A request taken off the branch, or another in its place, stops the one at work.
 
 A request is either a bake of a place, as bake.py does it:
   {"id": "1", "bake": {"place": "zermatt", "only": "day,night", "draft": true}}
@@ -21,8 +24,11 @@ branch's blender/, as the renderer is its web/: run here, with this computer's r
 
 Any request may first bring data files (a place's buildings, say) from the branch bake-data into
 data/, by name only, the one before kept as data/watch/prev/:
-  {"id": "4", "data": ["matterhorn-bldstep.png"], "frames": [...]}"""
-import argparse, glob, io, json, os, re, shutil, subprocess, sys, tarfile, time
+  {"id": "4", "data": ["matterhorn-bldstep.png"], "frames": [...]}
+
+While it works a bar here shows how far it is, and once a minute the same goes to the branch
+bake-status, status.json: the request, the frame, the share done, and how busy the card is."""
+import argparse, glob, io, json, os, re, shutil, subprocess, sys, tarfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves this folder off the path; bake.py beside this file is ours
@@ -34,11 +40,14 @@ OUT = os.path.join(WORK, 'out')     # what goes to bake-results
 NAME = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
 FRAMES = re.compile(r'^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40})*$')
 RESULTS = 'bake-results'
+STATUS = 'bake-status'
+PROGRESS = os.path.join(WORK, 'progress.json')   # bake.py's
+BAKE = None                         # bake.py at work
 DATA_BRANCH = 'bake-data'
 DATA_NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*\.(png|json|npz)$')
 
-def git(*args, binary=False, env=None):
-    r = subprocess.run(['git', *args], cwd=HERE, capture_output=True, env=env)
+def git(*args, binary=False, env=None, stdin=None, timeout=None):
+    r = subprocess.run(['git', *args], cwd=HERE, capture_output=True, env=env, input=stdin, timeout=timeout)
     if r.returncode: raise RuntimeError('git ' + ' '.join(args) + ': ' + r.stderr.decode(errors='replace').strip())
     return r.stdout if binary else r.stdout.decode().strip()
 
@@ -47,6 +56,61 @@ def request(ref):
     except (RuntimeError, ValueError): return None
     if not isinstance(req, dict) or not NAME.match(str(req.get('id', ''))): return None
     return req
+
+def card():
+    """how busy the graphics card is: a scene too big for its memory shows here"""
+    try:
+        r = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits'],
+                           capture_output=True, text=True, timeout=20)
+        use, mem, of, warm = [int(v) for v in r.stdout.strip().splitlines()[0].split(',')]
+        return {'busy': use, 'memory_mb': mem, 'of_mb': of, 'celsius': warm}
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired): return None
+
+def report(rid, state):
+    """what goes on here, to the status branch: one commit without history, as the results. A bake
+    doesn't stop for a lost network"""
+    p = {}
+    if state == 'working':
+        try:
+            with open(PROGRESS) as f: p = json.load(f)
+        except (OSError, ValueError): pass
+    s = {'id': rid, 'state': state, 'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'card': card()}
+    if p: s.update(frame=p.get('frame'), number=p.get('i', 0) + 1, of=p.get('of'), percent=round(100 * (p.get('i', 0) + p.get('part', 0)) / max(p.get('of', 1), 1)),
+                   doing=p.get('what'), minutes=round((time.time() - p.get('since', time.time())) / 60, 1), device=p.get('device'))
+    try:
+        blob = git('hash-object', '-w', '--stdin', stdin=json.dumps(s, indent=1).encode())
+        tree = git('mktree', stdin=f'100644 blob {blob}\tstatus.json\n'.encode())
+        git('push', '-q', '-f', 'origin', git('commit-tree', tree, '-m', 'status') + ':refs/heads/' + STATUS, timeout=50)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e: return str(e)
+
+def end(p):
+    """a process and all it started: Blender goes on by itself when only bake.py is stopped"""
+    if not p or p.poll() is not None: return
+    if os.name == 'nt': subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
+    else:
+        for c in subprocess.run(['pgrep', '-P', str(p.pid)], capture_output=True, text=True).stdout.split(): subprocess.run(['pkill', '-P', c]); subprocess.run(['kill', c])
+        p.kill()
+
+class Reporter(threading.Thread):
+    """while a request is worked on: the bar in the terminal, and once a minute the status, and a look
+    whether the request still stands"""
+    def __init__(self, rid, ref, fetch):
+        super().__init__(daemon=True); self.rid, self.ref, self.fetch = rid, ref, fetch
+        self.over, self.dropped = threading.Event(), False
+    def stands(self):
+        try: git(*self.fetch, timeout=50); return (request(self.ref) or {}).get('id') == self.rid
+        except (RuntimeError, subprocess.TimeoutExpired): return True
+    def run(self):
+        sent = 0.
+        while not self.over.wait(1):
+            try:
+                with open(PROGRESS) as f: print('\r' + bake.bar(json.load(f)), end='', flush=True)
+            except (OSError, ValueError): pass
+            if time.time() - sent > 60:
+                if not self.stands(): self.dropped = True; end(BAKE); end(bake.CHILD)
+                report(self.rid, 'working'); sent = time.time()
+    def stop(self):
+        self.over.set(); self.join(); print()
 
 def unpack(ref):
     # the branch's web/, blender/ and bake.json only, and nothing that would land outside SRC
@@ -74,13 +138,17 @@ def run_bake(b, log):
     if only and not FRAMES.match(only): raise ValueError('bad frame list')
     cmd = [sys.executable, '-I', os.path.join(HERE, 'bake.py'), place, *(['--gpu'] if bake.GPU else []),
            '--web', os.path.relpath(os.path.join(SRC, 'web'), HERE), '--config', os.path.join(SRC, 'bake.json'),
-           '--out', os.path.join(OUT, 'frames'), '--blender-src', os.path.join(SRC, 'blender')]
+           '--out', os.path.join(OUT, 'frames'), '--blender-src', os.path.join(SRC, 'blender'),
+           '--progress', PROGRESS]
     exe = blender_exe()
     if exe: cmd += ['--blender-exe', exe]
     if b.get('draft'): cmd.append('--draft')
     if only: cmd += ['--only', only]
-    r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=4 * 3600)
-    log.append(r.stdout + r.stderr)
+    global BAKE
+    BAKE = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    try: text, _ = BAKE.communicate(timeout=4 * 3600)
+    except subprocess.TimeoutExpired: end(BAKE); text, _ = BAKE.communicate(); text += '\nstopped: four hours'
+    log.append(text)
     name = place + ('-draft' if b.get('draft') else '')
     renders = os.path.join(HERE, 'data', 'bake', name)
     # a draft is for looking at: its renders and their graded look; a full bake gives the app's frames
@@ -89,7 +157,7 @@ def run_bake(b, log):
         for n in names:
             for src, dst in ((os.path.join(renders, n + '.png'), n + '.png'), (os.path.join(renders, 'real', n + '.png'), n + '.real.png')):
                 if os.path.exists(src): shutil.copy(src, os.path.join(OUT, dst))
-    return r.returncode == 0
+    return BAKE.returncode == 0
 
 def run_frames(frames, log):
     if not isinstance(frames, list) or not 0 < len(frames) <= 40: raise ValueError('1 to 40 frames')
@@ -100,8 +168,8 @@ def run_frames(frames, log):
     servers = bake.serve([8765]); time.sleep(2)
     ok = True
     try:
-        for f in frames:
-            t = time.time()
+        for i, f in enumerate(frames):
+            t = time.time(); bake.tell(frame=f['name'], i=i, of=len(frames), since=t)
             done = bake.render(8765, os.path.join(OUT, f['name'] + '.png'), f['query'])
             text = open(os.path.join(OUT, f['name'] + '.png.log')).read() if os.path.exists(os.path.join(OUT, f['name'] + '.png.log')) else ''
             log.append(f"{f['name']}: {'done' if done else 'lost'} in {time.time() - t:.0f} s\n{text}")
@@ -133,11 +201,11 @@ def run_blender(b, log):
     log.append(f'prep in {time.time() - t:.0f} s\n' + r.stdout + r.stderr[-3000:])
     if r.returncode: return False
     ok = True
-    for f in frames:
+    for i, f in enumerate(frames):
         name, when = str(f.get('name', '')), str(f.get('time', ''))
         if not FRAMES.match(name) or when not in conf[place]['times']: raise ValueError('bad frame ' + name)
         tq = dict(kv.split('=', 1) for kv in conf[place]['times'][when].split('&'))
-        cmd = [exe, '-b', '--factory-startup', '-P', os.path.join(SRC, 'blender', 'scene.py'), '--',
+        cmd = ['-P', os.path.join(SRC, 'blender', 'scene.py'), '--',
                prep, os.path.join(OUT, name + '.png'), '--data', data, '--tex', os.path.join(SRC, 'web', 'tex'), '--dem', q['dem'],
                '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
@@ -150,18 +218,17 @@ def run_blender(b, log):
             if not re.match(r'^\d+,\d+,\d+,\d+$', str(f['crop'])): raise ValueError('bad crop')
             cmd += ['--crop', str(f['crop'])]
         t = time.time()
-        r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=3 * 3600)
-        text = '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('Fra:'))
-        log.append(f'{name}: {"done" if r.returncode == 0 else "failed"} in {time.time() - t:.0f} s\n{text[-4000:]}')
-        ok = ok and r.returncode == 0 and os.path.exists(os.path.join(OUT, name + '.png'))
+        code, text = bake.run_blender(exe, cmd, name, i, len(frames), (.95, 1.))
+        log.append(f'{name}: {"done" if code == 0 else "failed"} in {time.time() - t:.0f} s\n{text[-4000:]}')
+        ok = ok and code == 0 and os.path.exists(os.path.join(OUT, name + '.png'))
         # the linear frame is for a look on this computer: too big to send
         exr = os.path.join(OUT, name + '.exr')
         if os.path.exists(exr): shutil.move(exr, os.path.join(WORK, name + '.exr'))
     return ok
 
-def publish(rid, ok, log, ref):
+def publish(rid, ok, log, at):
     with open(os.path.join(OUT, 'result.json'), 'w') as f:
-        json.dump({'id': rid, 'ok': ok, 'renderer_from': git('rev-parse', ref), 'log': ''.join(log)[-20000:]}, f, indent=1)
+        json.dump({'id': rid, 'ok': ok, 'renderer_from': at, 'log': ''.join(log)[-20000:]}, f, indent=1)
     # a commit of its own, built in a separate index so the working tree and its index stay as they are
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(WORK, 'index'))
     if os.path.exists(env['GIT_INDEX_FILE']): os.remove(env['GIT_INDEX_FILE'])
@@ -179,15 +246,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--branch', default='ccr-219d86be-hura8c'); ap.add_argument('--every', type=int, default=60)
     ap.add_argument('--cpu', action='store_true', help='SwiftShader instead of the card: to try the watcher anywhere')
+    ap.add_argument('--renew', action='store_true', help='end with code 3 when the branch has moved on')
     a = ap.parse_args()
-    bake.GPU = not a.cpu
+    bake.GPU, bake.PROGRESS = not a.cpu, PROGRESS
     ref = 'refs/remotes/origin/' + a.branch
+    fetch = ('fetch', '-q', 'origin', '+refs/heads/' + a.branch + ':' + ref)
     os.makedirs(WORK, exist_ok=True)
     last_file = os.path.join(WORK, 'last')
     bake.log('watching', a.branch, '- Ctrl+C stops')
+    e = report('', 'waiting')
+    if e: bake.log('no status:', e)
     while True:
         try:
-            git('fetch', '-q', 'origin', '+refs/heads/' + a.branch + ':' + ref)
+            git(*fetch); at = git('rev-parse', ref)
+            if a.renew and git('rev-list', '--count', 'HEAD..' + ref) != '0':
+                bake.log('the branch has moved on'); sys.exit(3)
             req = request(ref)
             last = open(last_file).read().strip() if os.path.exists(last_file) else ''
             if req and req['id'] != last:
@@ -195,6 +268,8 @@ def main():
                 bake.log('request', rid)
                 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
                 log, ok = [], False
+                if os.path.exists(PROGRESS): os.remove(PROGRESS)
+                bar = Reporter(rid, ref, fetch); bar.start()
                 try:
                     unpack(ref)
                     if 'data' in req: get_data(req['data'], log)
@@ -204,8 +279,11 @@ def main():
                     else: log.append('nothing asked')
                 except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
                     log.append('failed: ' + str(e))
-                publish(rid, ok, log, ref)
-                open(last_file, 'w').write(rid)
+                finally: bar.stop()
+                if bar.dropped:
+                    bake.log('dropped', rid); open(last_file, 'w').write(rid); report(rid, 'dropped'); continue
+                publish(rid, ok, log, at)
+                open(last_file, 'w').write(rid); report(rid, 'done' if ok else 'failed')
                 bake.log('sent', rid, 'ok' if ok else 'failed')
         except RuntimeError as e:
             bake.log(str(e))

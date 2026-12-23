@@ -8,6 +8,7 @@ Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers 
   --draft    half size, no antialiasing, into data/bake/PLACE-draft and not into the app: a look first
   --only     just these frames (day, day-snowy, depth, ...)
   --workers  browsers at once (default 2, with --gpu 1); SwiftShader takes some 3 GB each, so more than two rarely fit
+  --progress FILE  how far it is, as JSON, instead of the bar in the terminal
   --web, --config, --out  another renderer folder (under this one), bake.json and frames folder
 
 A place whose bake.json has "blender" gets its depth and colour frames from Blender's path tracer
@@ -29,7 +30,63 @@ TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def log(*a):
+    if sys.stdout.isatty(): print('\r' + ' ' * 100, end='\r')   # over the bar
     print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+PROGRESS = ''   # a file with how far the bake is, for watch.py to read
+STATE = {}
+CHILD = None    # the Blender at work, for whoever has to stop it
+TALK = threading.Lock()
+
+def tell(**now):
+    """how far the bake is: to the file, if someone asked for one, else as a bar in the terminal"""
+    with TALK:
+        STATE.update(now)
+        if PROGRESS:
+            try:
+                with open(PROGRESS + '.part', 'w') as f: json.dump(STATE, f)
+                os.replace(PROGRESS + '.part', PROGRESS)
+            except OSError: pass   # being read just now, on Windows: the next one will do
+        elif sys.stdout.isatty(): print('\r' + bar(STATE), end='', flush=True)
+
+def bar(s):
+    done = min(1., (s.get('i', 0) + s.get('part', 0.)) / max(s.get('of', 1), 1)); n = int(done * 24)
+    text = f"[{'#' * n}{'.' * (24 - n)}] {done * 100:3.0f}%  {s.get('frame', '')} {min(s.get('i', 0) + 1, s.get('of', 1))}/{s.get('of', 1)}"
+    if s.get('what'): text += '  ' + s['what']
+    if s.get('since'): text += f"  {(time.time() - s['since']) / 60:.0f} min"
+    return text[:100].ljust(100)
+
+# Blender run in the background says nothing until a render is saved: its own status line, printed
+SAY = "import bpy; bpy.app.handlers.render_stats.append(bpy.app.handlers.persistent(lambda *a: print('@', a[0], flush=True)))"
+
+def run_blender(exe, args, name, i, of, renders):
+    """Blender with its progress told as it goes: (its exit code, what it printed). RENDERS: how much of
+    the frame's time is behind once each of its renders is saved"""
+    p = subprocess.Popen([exe, '-b', '--factory-startup', '--python-exit-code', '1', '--python-expr', SAY, *args], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors='replace', env=dict(os.environ, PYTHONUNBUFFERED='1'))
+    global CHILD
+    CHILD = p; late = threading.Timer(3 * 3600, p.kill); late.start()
+    ends, saved, lines = [0., *renders], 0, []
+    tell(frame=name, i=i, of=of, part=0., what='preparing', since=time.time(), device=STATE.get('device', ''))
+    try:
+        for l in p.stdout:
+            l = l.rstrip()
+            m = re.match(r'@ .*Sample (\d+)/(\d+)', l)
+            if m:
+                a, b = ends[min(saved, len(ends) - 1)], ends[min(saved + 1, len(ends) - 1)]
+                tell(part=a + (b - a) * int(m[1]) / max(int(m[2]), 1), what=f'sample {m[1]}/{m[2]}')
+            elif l.startswith('@'):
+                what = l[1:].split('|')[-1].strip()
+                if what and what[:4] not in ('Mem:', 'Time'): tell(what=what[:40])
+            else:
+                if 'Saved:' in l: saved += 1; tell(part=ends[min(saved, len(ends) - 1)])
+                if l.startswith('device '): tell(device=l[7:60])
+                if not l.startswith('Fra:'): lines.append(l)
+        code = p.wait()
+    finally:
+        late.cancel()
+        if p.poll() is None: p.kill()
+    return code, '\n'.join(lines)
 
 def jobs(cfg, size, aa, deck):
     w, h = size
@@ -122,7 +179,7 @@ def blender_args(cfg, n):
     if n.endswith('-snowy'): a += ['--tsnow', '1']
     return a
 
-def render_blender(exe, prep, cfg, out, n, draft):
+def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     """one frame, the depth map (depth) or a deck of clouds' light (OUT an .npz) by Blender, unless the
     same one is already there"""
     dem = dict(kv.split('=', 1) for kv in cfg['view'].split('&'))['dem']
@@ -140,11 +197,10 @@ def render_blender(exe, prep, cfg, out, n, draft):
     # a script that fails must not pass off the last bake's frame as its own
     for f in (out, qf):
         if os.path.exists(f): os.remove(f)
-    r = subprocess.run([exe, '-b', '--factory-startup', '--python-exit-code', '1', '-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a],
-                       capture_output=True, text=True, timeout=3 * 3600)
-    text = '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('Fra:'))
+    # a deck's own light, then how deep the clouds are, the ice's light and the clear sky; a frame, then its sky
+    code, text = run_blender(exe, ['-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a], n, i, of, (.88, .97, .99, 1.) if plan(n) else (.95, 1.))
     open(out + '.log', 'w').write(text)
-    if r.returncode or not os.path.exists(out):
+    if code or not os.path.exists(out):
         log('blender failed', n, text[-1500:]); return False
     open(qf, 'w').write(key)
     log(f'blender {n} in {time.time() - t:.0f} s')
@@ -178,9 +234,10 @@ def main():
     ap.add_argument('--web', default='web'); ap.add_argument('--config', default=os.path.join(HERE, 'bake.json'))
     ap.add_argument('--out', default=os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames'))
     ap.add_argument('--blender-exe', default=''); ap.add_argument('--blender-src', default='')
+    ap.add_argument('--progress', default='')
     a = ap.parse_args()
-    global GPU, WEB, BLENDER_SRC
-    GPU, WEB = a.gpu, a.web
+    global GPU, WEB, BLENDER_SRC, PROGRESS
+    GPU, WEB, PROGRESS = a.gpu, a.web, a.progress
     if a.blender_src: BLENDER_SRC = a.blender_src
     a.workers = a.workers or (1 if a.gpu else 2)
     cfg = json.load(open(a.config))[a.place]
@@ -197,13 +254,13 @@ def main():
         exe = a.blender_exe or blender_exe()
         if not exe: sys.exit('no Blender: install it, or set BLENDER')
         prep = os.path.join(out, 'scene.npz')
-        t = time.time()
+        t = time.time(); tell(frame='the ground', i=0, of=len(todo), part=0., what='', since=t)
         r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'prep.py'), os.path.join(HERE, 'data'), a.place, a.config, prep],
                            capture_output=True, text=True, timeout=3600)
         if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
         log(f'prep in {time.time() - t:.0f} s')
-        for n, _ in todo:
-            if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft): sys.exit('blender failed: ' + n)
+        for i, (n, _) in enumerate(todo):
+            if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft, i, len(todo)): sys.exit('blender failed: ' + n)
         todo_shader = []
     else:
         todo_shader = todo
@@ -234,6 +291,7 @@ def main():
         for n, _ in todo:
             if not (plan(n) and cfg.get('blender')): continue
             # over the frame as the app shows it: this bake's, or the one it ships
+            tell(frame=n, i=len(todo), what='the plan', part=0.)
             t = n[:-len('-clouds')]; now = [j[0] for j in todo]; there = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames', a.place + '-')
             compose(cfg, os.path.join(out, n + '.png'), n, os.path.join(out, 'real', t + '.png') if t in now else there + t + '.jpg',
                     os.path.join(out, 'depth.png') if 'depth' in now else there + 'depth.png', os.path.join(out, n + '.npz'))
