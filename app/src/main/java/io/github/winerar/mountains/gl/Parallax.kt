@@ -367,10 +367,12 @@ void main() {
     float behind = .8 * max(v == 0. ? disp(q) : v, disp(landed));
     // the first of it round the gap is right at the ridge, in the jpeg's ringing round the edge: each
     // pixel of the gap copied the edge from a little further on, echoes of the ridge. A few pixels
-    // on, the same way, it is clean
+    // on, the same way, it is clean. The gap is as wide as the ridge has moved: a near one moves far,
+    // and a look only a few pixels round left its far side the ridge's edge, a line over the sky
+    float step = max(2. * px, length(landed - q) / 3.);
     for (int r = 1; r <= 4; r++)
       for (int k = 0; k < 8; k++) {
-        vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854)), t = q + d * 2. * float(r) * px;
+        vec2 d = vec2(cos(float(k) * .7854), sin(float(k) * .7854)), t = q + d * step * float(r);
         if (!found && disp(t) < behind && !wet(t)) { vec2 o = t + d * 4. * px; at = disp(o) < behind ? o : t; found = true; }
       }
     if (found && disp(at) == 0.) { c = colAt(at); v = 0.; p = q; cov = 0.; }
