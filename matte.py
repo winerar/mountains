@@ -20,12 +20,13 @@ FULL = 127
 def clear_sky(c, sky):
     """the sky's colour at given pixels without its points of light: the median of the sky round each.
     A star a little further out, copied to every pixel of the sky beside the ridge that took its
-    colour from there, was a bright fleck on the crest"""
+    colour from there, was a bright fleck on the crest. Wide: by the ridge, half of a small square
+    is the mountain, and a star's glow was most of the sky left in it"""
     h, w = sky.shape
     def at(y, x):
         vals = []; ok = []
-        for dy in range(-2, 3):
-            for dx in range(-2, 3):
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
                 yy = np.clip(y + dy, 0, h - 1); xx = np.clip(x + dx, 0, w - 1)
                 vals.append(c[yy, xx]); ok.append(sky[yy, xx])
         v = np.stack(vals, 1); k = np.stack(ok, 1)
