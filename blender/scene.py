@@ -308,11 +308,23 @@ def wall_material():
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, uv.outputs[0], sep.inputs[0])
     # each house's boards and stones start somewhere of their own
     u = math_node(nt, 'ADD', sep.outputs[0], math_node(nt, 'MULTIPLY', tint, 17.)); v = sep.outputs[1]
-    def photo(name, w, h):
+    def scan(name, size):
+        """a scanned material of Poly Haven's (web/tex/ph, CC0): its colour, its relief as a normal
+        and its roughness, a tile of size metres"""
         c = new(nt, 'ShaderNodeCombineXYZ')
-        link(nt, math_node(nt, 'DIVIDE', u, w), c.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, h), c.inputs[1])
-        t = new(nt, 'ShaderNodeTexImage'); t.image = image(os.path.join(A.tex, name)); t.extension = 'REPEAT'
-        link(nt, c.outputs[0], t.inputs['Vector']); return t.outputs['Color']
+        link(nt, math_node(nt, 'DIVIDE', u, size), c.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, size), c.inputs[1])
+        out = []
+        for m, colr in (('diff', True), ('nor_gl', False), ('rough', False)):
+            t = new(nt, 'ShaderNodeTexImage'); t.image = image(os.path.join(A.tex, 'ph', f'{name}_{m}_1k.jpg'), color=colr)
+            t.extension = 'REPEAT'; link(nt, c.outputs[0], t.inputs['Vector']); out.append(t.outputs['Color'])
+        nm = new(nt, 'ShaderNodeNormalMap'); nm.uv_map = 'wall'; link(nt, out[1], nm.inputs['Color'])
+        return out[0], nm.outputs['Normal'], out[2]
+    def vpick(f, a, b):
+        mx = new(nt, 'ShaderNodeMix', data_type='VECTOR'); link(nt, f, mx.inputs['Factor'])
+        link(nt, a, mx.inputs[4]); link(nt, b, mx.inputs[5]); return mx.outputs[1]
+    def fpick(f, a, b):
+        mx = new(nt, 'ShaderNodeMix', data_type='FLOAT'); link(nt, f, mx.inputs['Factor'])
+        link(nt, a, mx.inputs[2]); link(nt, b, mx.inputs[3]); return mx.outputs[0]
     def grey(c, mean):
         g = new(nt, 'ShaderNodeRGBToBW'); link(nt, c, g.inputs[0]); return math_node(nt, 'DIVIDE', g.outputs[0], mean)
     def rgb(c):
@@ -328,15 +340,21 @@ def wall_material():
         link(nt, cc.outputs[0], mx.inputs['B']); return mx.outputs['Result']
     def is_kind(k): return math_node(nt, 'COMPARE', kind, float(k))
     tone = hashed(7.31)
-    # the photographs' grain, their colour that of the house's larch (the renderer's albedos)
-    dark = scale(pick(tone, rgb((.045, .027, .016)), rgb((.095, .056, .033))), grey(photo('logs.png', 4.5, 2.), .129))
-    honey = scale(pick(tone, rgb((.15, .066, .027)), rgb((.27, .125, .048))), grey(photo('planks.png', 1.6, 1.6), .115))
+    # scanned boards, render and stone: their grain and relief, their colour that of the house's larch
+    # (the renderer's albedos)
+    logs_c, logs_n, logs_r = scan('weathered_plank_siding', 1.57)
+    brd_c, brd_n, brd_r = scan('planks_brown_10', 1.)
+    pl_c, pl_n, pl_r = scan('white_plaster_rough_01', 1.)
+    st_c, st_n, st_r = scan('rustic_stone_wall', 1.52)
+    dark = scale(pick(tone, rgb((.045, .027, .016)), rgb((.095, .056, .033))), grey(logs_c, .0522))
+    honey = scale(pick(tone, rgb((.15, .066, .027)), rgb((.27, .125, .048))), grey(brd_c, .1465))
     # some boards silvered by the weather
     silver = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', hashed(41.), .75), .6)
-    dark = pick(silver, dark, scale(rgb((.075, .07, .065)), grey(photo('logs.png', 4.5, 2.), .129)))
+    dark = pick(silver, dark, scale(rgb((.075, .07, .065)), grey(logs_c, .0522)))
     olddark = math_node(nt, 'MAXIMUM', is_kind(0), math_node(nt, 'MULTIPLY', is_kind(2), math_node(nt, 'GREATER_THAN', hashed(19.), .5)))
     wood = pick(olddark, honey, dark)
-    stone = photo('stone.png', 2.4, 1.1)
+    wood_n = vpick(olddark, brd_n, logs_n); wood_r = fpick(olddark, brd_r, logs_r)
+    stone = st_c
     ramp = new(nt, 'ShaderNodeValToRGB'); link(nt, hashed(23.1), ramp.inputs['Fac'])
     el = ramp.color_ramp.elements; ramp.color_ramp.interpolation = 'CONSTANT'
     el[0].position = 0.; el[0].color = (.78, .77, .74, 1); el[1].position = .45; el[1].color = (.80, .72, .58, 1)
@@ -347,9 +365,14 @@ def wall_material():
     sc3 = new(nt, 'ShaderNodeCombineXYZ'); link(nt, math_node(nt, 'DIVIDE', u, .6), sc3.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, 4.), sc3.inputs[1])
     link(nt, sc3.outputs[0], stain.inputs['Vector'])
     plaster = scale(ramp.outputs['Color'], math_node(nt, 'SUBTRACT', 1., math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', stain.outputs['Factor'], .5), 0.), .4)))
+    # the render's own trowelled grain, a shade either way
+    plaster = scale(plaster, math_node(nt, 'ADD', .75, math_node(nt, 'MULTIPLY', grey(pl_c, .1727), .25)))
     base = pick(plinth, stone, plaster)
-    col = pick(math_node(nt, 'LESS_THAN', v, wfrom), wood, base)
+    low = math_node(nt, 'LESS_THAN', v, wfrom)
+    col = pick(low, wood, base)
     col = pick(is_kind(3), col, stone)
+    nrm = vpick(is_kind(3), vpick(low, wood_n, vpick(plinth, st_n, pl_n)), st_n)
+    rgh = fpick(is_kind(3), fpick(low, wood_r, fpick(plinth, st_r, pl_r)), st_r)
     # windows: the house's own spacing along, its size by the spacing, a storey of 2.9 m from a metre
     # over the foot; shutters beside them on some houses, green or the boards' brown
     fu = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', u, pitch))
@@ -390,11 +413,9 @@ def wall_material():
     link(nt, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fv, .2), .45), wc.inputs[1])
     wt = new(nt, 'ShaderNodeTexImage'); wt.image = image(os.path.join(A.tex, 'window.png')); wt.extension = 'EXTEND'
     link(nt, wc.outputs[0], wt.inputs['Vector'])
-    wall = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, col, wall.inputs['Base Color']); wall.inputs['Roughness'].default_value = .85
-    # the logs' and stones' relief
-    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .4; bump.inputs['Distance'].default_value = .02
-    g = new(nt, 'ShaderNodeRGBToBW'); link(nt, col, g.inputs[0]); link(nt, g.outputs[0], bump.inputs['Height'])
-    link(nt, bump.outputs['Normal'], wall.inputs['Normal'])
+    wall = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, col, wall.inputs['Base Color'])
+    # the scans' own relief and sheen: logs' grooves and the stones' joints catch the low sun
+    link(nt, nrm, wall.inputs['Normal']); link(nt, rgh, wall.inputs['Roughness'])
     glass = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, wt.outputs['Color'], glass.inputs['Base Color'])
     glass.inputs['Roughness'].default_value = .05; glass.inputs['Specular IOR Level'].default_value = 1.
     if A.lights > 0:

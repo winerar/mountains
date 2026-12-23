@@ -10,3 +10,8 @@ Each texture keeps its source's licence; those from CC BY-SA sources are shared 
 | stone.png | [Retaining wall of Napoleon Road at Simplon Pass, Switzerland.jpg](https://commons.wikimedia.org/wiki/File:Retaining_wall_of_Napoleon_Road_at_Simplon_Pass,_Switzerland.jpg) | Olga Ernst | CC BY-SA 4.0 |
 
 planks.png (sawn boards, with the relief of rough cast render in its alpha) is made from two photographs the repository's owner supplied and cleared for use here.
+
+## Scanned materials (ph/)
+
+Colour, normal (OpenGL) and roughness maps at 1k from [Poly Haven](https://polyhaven.com), CC0:
+weathered_plank_siding and rustic_stone_wall by Dimitrios Savva, planks_brown_10 and white_plaster_rough_01 by Rob Tuytel.
