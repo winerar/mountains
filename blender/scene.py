@@ -17,7 +17,7 @@ Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  
   --transparent (no sky in the frame: its alpha, to lay over another sky; the sky still lights it)
 The frame is linear light written as OpenEXR beside OUT.png and tone mapped here, in numpy: the
 same on every machine, whatever colour management Blender has."""
-import argparse, math, os, sys
+import argparse, glob, math, os, sys
 import numpy as np
 import bpy
 from mathutils import Matrix, Vector
@@ -230,7 +230,7 @@ def ground_material(near=False):
     # and the rock's grain drawn in: gneiss in bands, streaked down the cliffs by water, broken in
     # blocks, at scales from tens of metres to a hand
     hsv = new(nt, 'ShaderNodeHueSaturation'); link(nt, base, hsv.inputs['Color'])
-    hsv.inputs['Saturation'].default_value = .45; hsv.inputs['Value'].default_value = .62
+    hsv.inputs['Saturation'].default_value = .45; hsv.inputs['Value'].default_value = .45
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
     streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
@@ -262,7 +262,8 @@ def ground_material(near=False):
     # of its texels apart, smooth shaded, and the faces looked melted
     survey = None
     rp = os.path.splitext(A.prep)[0] + '-relief.png'
-    if 'relief_box' in P and os.path.exists(rp):
+    # (up close the mesh has them all, and the map's coarser ones over them were a comb across the snow)
+    if not near and 'relief_box' in P and os.path.exists(rp):
         bx = P['relief_box']
         ru = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2]))
         rv = math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))
@@ -760,35 +761,35 @@ def ripples(n, size, lw, angle, seed):
     im.pixels.foreach_set(np.repeat(h.ravel(), 4)); im.pack()
     return im
 
-def boulder_material():
-    """a scanned gneiss, the snow that stays on its top, and its foot dark and glossy where the lake
-    wets it (the object's 'wet')"""
+def boulder_material(tex):
+    """a scanned rock's own colour (tex) taken to the grey of the gneiss round the lake, the snow that
+    stays on its top, and its foot dark and glossy where the lake wets it (the object's 'water_z':
+    the water's level)"""
     mat = bpy.data.materials.new('boulder'); nt = nodes(mat)
     geo = new(nt, 'ShaderNodeNewGeometry'); pos = geo.outputs['Position']
-    g = mean_grey('rock_face_03_diff_2k.jpg')
-    rc = vmath(nt, 'SCALE', scanned(nt, pos, 'rock_face_03_diff_2k.jpg', 1.4)); rc.node.inputs['Scale'].default_value = .2 / g
-    # the scan's sandstone brown taken to the grey of the gneiss round the lake
-    hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = .25; link(nt, rc, hs.inputs['Color']); rc = hs.outputs['Color']
-    rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, rc, rock.inputs['Base Color'])
-    oa = new(nt, 'ShaderNodeAttribute'); oa.attribute_type = 'OBJECT'; oa.attribute_name = 'wet'
-    # wet up a hand from its foot (Z here is up, from the object's own origin at its foot)
-    ob = new(nt, 'ShaderNodeTexCoord'); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, ob.outputs['Object'], sp.inputs[0])
-    low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, sp.outputs[2], low.inputs['Value'])
-    low.inputs['From Min'].default_value = .5; low.inputs['From Max'].default_value = .1
-    wet = math_node(nt, 'MULTIPLY', oa.outputs['Fac'], low.outputs['Result'])
+    t = new(nt, 'ShaderNodeTexImage'); t.image = image(tex)
+    uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'uv'; link(nt, uv.outputs[0], t.inputs['Vector'])
+    oi = new(nt, 'ShaderNodeObjectInfo')
+    hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = .3; link(nt, t.outputs['Color'], hs.inputs['Color'])
+    link(nt, math_node(nt, 'ADD', .55, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .5)), hs.inputs['Value'])
+    rc = hs.outputs['Color']
+    rock = new(nt, 'ShaderNodeBsdfPrincipled')
+    # wet up a hand or so over the water
+    oa = new(nt, 'ShaderNodeAttribute'); oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water_z'
+    sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, sp.inputs[0])
+    low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', sp.outputs[2], oa.outputs['Fac']), low.inputs['Value'])
+    low.inputs['From Min'].default_value = .22; low.inputs['From Max'].default_value = .06
+    wet = low.outputs['Result']
     link(nt, math_node(nt, 'SUBTRACT', .85, math_node(nt, 'MULTIPLY', wet, .6)), rock.inputs['Roughness'])
-    dk = vmath(nt, 'SCALE', rc); dk.node.inputs['Scale'].default_value = 1.
     dm = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); link(nt, math_node(nt, 'MULTIPLY', wet, .65), dm.inputs['Factor'])
     link(nt, rc, dm.inputs['A']); dm.inputs['B'].default_value = (.3, .3, .32, 1); link(nt, dm.outputs['Result'], rock.inputs['Base Color'])
-    rough = scanned(nt, pos, 'rock_face_03_disp_2k.png', 1.4, color=False)
-    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Distance'].default_value = .03; link(nt, rough, bump.inputs['Height'])
-    link(nt, bump.outputs['Normal'], rock.inputs['Normal'])
-    # snow on what faces up, its edge ragged, none on the wet foot
+    # snow on what faces up, its edge ragged, more on one rock than on another, none on the wet foot
     n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 3.; link(nt, pos, n.inputs['Vector'])
-    sn = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, bump.outputs['Normal'], sn.inputs[0])
-    up = math_node(nt, 'ADD', sn.outputs[2], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', n.outputs['Factor'], .5), .5))
+    sn = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sn.inputs[0])
+    up = math_node(nt, 'ADD', sn.outputs[2], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', n.outputs['Factor'], .5), .6))
+    up = math_node(nt, 'ADD', up, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', oi.outputs['Random'], .5), .3))
     cap = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, up, cap.inputs['Value'])
-    cap.inputs['From Min'].default_value = .5; cap.inputs['From Max'].default_value = .7
+    cap.inputs['From Min'].default_value = .42; cap.inputs['From Max'].default_value = .6
     hold = math_node(nt, 'MULTIPLY', cap.outputs['Result'], math_node(nt, 'SUBTRACT', 1., wet))
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mix.inputs[0])
     link(nt, rock.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
@@ -796,31 +797,23 @@ def boulder_material():
     return mat
 
 def boulders():
-    """the boulders and stones near the camera (blender/prep.py): a few rough blocks, each placed many
-    times turned and stretched, its foot sunk in the ground and the snow"""
+    """the boulders and stones near the camera (blender/prep.py): scanned rocks (web/tex/rocks), each
+    placed many times turned and stretched, its foot sunk in the ground and the snow"""
     if 'boulders' not in P or not len(P['boulders']): return
-    import bmesh
-    from mathutils import noise
-    mat = boulder_material(); rng = np.random.default_rng(3)
-    kinds = []
-    for k in range(8):
-        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=.5)
-        off = Vector((k * 7.3, k * 3.1, k * 5.7))
-        for v in bm.verts:
-            p = v.co
-            # a block more than a ball: flattened faces where its cleavage breaks it, and its lumps
-            d = 1 + .35 * noise.noise(p * 1.6 + off) + .12 * noise.noise(p * 5. + off)
-            v.co = Vector((p.x * d, p.y * d * (.75 + .1 * k % .5), p.z * d * (.6 + .05 * k)))
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        me = bpy.data.meshes.new(f'boulder-{k}'); bm.to_mesh(me); bm.free(); me.shade_smooth(); me.materials.append(mat)
-        kinds.append(me)
+    rng = np.random.default_rng(3); kinds = []
+    for f in sorted(glob.glob(os.path.join(A.tex, 'rocks', '*.npz'))):
+        d = np.load(f); t = d['t'].astype(np.int32)
+        ob = mesh(os.path.basename(f)[:-4], d['v'].astype(np.float32), t.ravel(), np.full(len(t), 3)); me = ob.data
+        bpy.data.objects.remove(ob)
+        me.uv_layers.new(name='uv').data.foreach_set('uv', d['uv'].astype(np.float32).ravel())
+        me.shade_smooth(); me.materials.append(boulder_material(f[:-4] + '.jpg')); kinds.append(me)
     B = P['boulders']
-    for i, (x, y, z, size, above) in enumerate(B):
-        ob = bpy.data.objects.new('boulder', kinds[i % len(kinds)]); bpy.context.scene.collection.objects.link(ob)
-        ob.location = Vector(local(np.float64(x), np.float64(y) - .35 * size, np.float64(z)).tolist())
-        ob.rotation_euler = (rng.normal(0, .15), rng.normal(0, .15), rng.uniform(0, 2 * math.pi))
-        ob.scale = (size,) * 3
-        ob['wet'] = float(above < .6)
+    for x, y, z, size, above in B:
+        ob = bpy.data.objects.new('boulder', kinds[rng.integers(len(kinds))]); bpy.context.scene.collection.objects.link(ob)
+        ob.location = Vector(local(np.float64(x), np.float64(y) - .12 * size, np.float64(z)).tolist())
+        ob.rotation_euler = (rng.normal(0, .25), rng.normal(0, .25), rng.uniform(0, 2 * math.pi))
+        ob.scale = (size * rng.uniform(.8, 1.2), size * rng.uniform(.8, 1.2), size * rng.uniform(.8, 1.3))
+        ob['water_z'] = float(y - above - EYE[1]) if above < 90 else -1e4
     print('boulders', len(B))
 
 def water_material():
@@ -842,11 +835,14 @@ def water_material():
     paws.inputs['To Min'].default_value = .25; paws.inputs['To Max'].default_value = 1.6
     lee = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, shore, lee.inputs['Value'])
     lee.inputs['From Min'].default_value = 0.; lee.inputs['From Max'].default_value = 6.; lee.inputs['To Min'].default_value = .3
-    k = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', paws.outputs['Result'], lee.outputs['Result']), .1 + 2. * float(P['wind']) if 'wind' in P else .9)
+    k = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', paws.outputs['Result'], lee.outputs['Result']), 1.8 * float(P['wind']) if 'wind' in P else .9)
     bump = new(nt, 'ShaderNodeBump'); bump.inputs['Distance'].default_value = 1.; bump.inputs['Strength'].default_value = 1.
     link(nt, math_node(nt, 'MULTIPLY', wave, k), bump.inputs['Height'])
     b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, bump.outputs['Normal'], b.inputs['Normal'])
-    b.inputs['Roughness'].default_value = .02; b.inputs['IOR'].default_value = 1.333
+    b.inputs['Roughness'].default_value = .01
+    # more of a mirror than water is: a photographer brings the reflection up to the scene over it with
+    # a graduated filter, and by water's own 1.33 the lake's near half was a dark sheet
+    b.inputs['IOR'].default_value = 2.1
     # what shows through: the deep's dark green-black, and the stones of the bed in the shallows
     st = new(nt, 'ShaderNodeTexVoronoi'); st.inputs['Scale'].default_value = 2.5; link(nt, pos, st.inputs['Vector'])
     bed = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, st.outputs['Distance'], bed.inputs['Factor'])

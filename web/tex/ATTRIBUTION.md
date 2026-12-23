@@ -19,3 +19,6 @@ weathered_plank_siding and rustic_stone_wall by Dimitrios Savva, planks_brown_10
 Colour, roughness and displacement maps at 2k from [Poly Haven](https://polyhaven.com), CC0, for the ground
 near the camera and its boulders (blender/scene.py): snow_02 by Rob Tuytel, rock_face_03 by Dario Barresi
 and Rico Cilliers.
+
+Boulders in rocks/, thinned to a few thousand triangles, their colour at 512: boulder_01 and
+namaqualand_boulder_02 to 06 from [Poly Haven](https://polyhaven.com), CC0.

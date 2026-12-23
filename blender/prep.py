@@ -24,7 +24,7 @@ import json, math, os, sys
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ground import Ground, EARTH
+from ground import Ground, EARTH, bilinear
 
 RAY = 2.          # pixels between rays across the view
 NEAREST = .5      # metres: the survey's spacing
@@ -50,10 +50,44 @@ def grid(g, eye, r, a, surface):
     y[inside] = f(x[inside], z[inside]) - curve(r[:, None].repeat(len(a), 1)[inside])
     return y
 
-def find_boulders(g, eye, fr, fa, above, reach=300.):
+def shoreline(g, eye, reach, step=.5, wide=25.):
+    """the lakes near the camera and their shores, on a square grid of step metres: x0, z0, the ground
+    with the snow, its height over the nearest water, metres in from the shore (0 on land), and the
+    water's level (NaN farther than wide metres from any lake). The waterline is where the survey's
+    ground comes down to the lake's level: its map of still water is a couple of metres a texel, and
+    the snow, stopped dead at it, stood over the water as a wall in steps. The snow thins out toward
+    the water instead, and the shore's stones stand out of it"""
+    from scipy import ndimage
+    n = int(2 * reach / step); x0, z0 = eye[0] - reach, eye[2] - reach
+    X, Z = np.meshgrid(x0 + (np.arange(n) + .5) * step, z0 + (np.arange(n) + .5) * step)
+    lw, lv, _ = [a.reshape(X.shape) for a in g.lake(X.ravel(), Z.ravel())]
+    wet = (lw > .5) & ~np.isnan(lv)
+    if not wet.any(): return None
+    d, (j, i) = ndimage.distance_transform_edt(~wet, return_indices=True); d = d * step
+    lvl = np.where(d < wide, lv[j, i], np.nan)
+    bare = np.stack([g.bare(X[k], Z[k]) for k in range(n)]); snow = np.stack([g.surface(X[k], Z[k]) for k in range(n)]) - bare
+    # the snow under the lake's map was cut off with it: carried on from the shore
+    snow = snow[tuple(ndimage.distance_transform_edt(lw > .02, return_distances=False, return_indices=True))]
+    h = bare - np.where(np.isnan(lvl), 0, lvl)
+    soft = ndimage.gaussian_filter(h, 1.2 / step)
+    near = ~np.isnan(lvl)
+    # the flats at the water's own level are the survey's noise about it: a little lower, they are shallows
+    h = h - .14 * np.clip((.5 - soft) / .4, 0, 1)
+    # the middle of the lake has no bed in the survey, only its surface: one going down from the shore
+    inside = ndimage.distance_transform_edt((soft < .1) & (d < 1)) * step
+    h = np.where(inside > 2., np.minimum(h, -np.minimum(.12 * (inside - 2.), 3.)), h)
+    t = np.clip((soft + .02 * d - .12) / 1.7, 0, 1); t = t * t * (3 - 2 * t)
+    top = h + snow * t + .07 * np.clip((soft - .1) / .1, 0, 1)
+    shore = ndimage.distance_transform_edt(top < 0) * step
+    # beyond the lakes' reach the ground is the drifted snow as it was, met over the last metres
+    k = np.clip((wide - 2. - d) / 10., 0, 1); k = k * k * (3 - 2 * k)
+    y = np.where(near, (top + np.nan_to_num(lvl)) * k + (bare + snow) * (1 - k), bare + snow)
+    return x0, z0, step, y, np.where(near, y - np.nan_to_num(lvl), 99.), shore, lvl
+
+def find_boulders(g, eye, fr, fa, fy, above, reach=300.):
     """the boulders near the camera: the half metre survey's lumps a third of a metre to a metre and a
     half over the ground round them (bigger ones are the ground's own crags, already in it), and
-    stones strewn along the waterline, a few to every metre or two of shore"""
+    stones strewn along the waterline, thinning out up the shore and into the shallows"""
     if g.near is None: return np.zeros((0, 5), np.float32)
     from scipy import ndimage
     nm = g.nearm; mpp = g.m / nm['step']
@@ -64,26 +98,30 @@ def find_boulders(g, eye, fr, fa, above, reach=300.):
     x = nm['x0'] * g.m + (i + .5) * mpp; z = nm['y0'] * g.m + (j + .5) * mpp
     size = .3 + 1.5 * rel[j, i]
     rng = np.random.default_rng(7)
-    # the waterline's stones: from the grid's points a hand to half a metre over the water
-    near = (np.abs(above) < 99) & (above > .02) & (above < .5) & (fr[:, None] < reach)
+    # the waterline's stones, so many to a square metre: they lie in clusters, not evenly
+    near = (above > -.25) & (above < 1.) & (fr[:, None] < reach)
     ri, ai = np.nonzero(near)
-    pick = rng.random(len(ri)) < .05
+    area = fr[ri] * (fa[1] - fa[0]) * np.gradient(fr)[ri]
+    px = eye[0] + fr[ri] * np.sin(fa[ai]); pz = eye[2] - fr[ri] * np.cos(fa[ai])
+    clump = np.clip(np.sin(px / 3.1 + 2. * np.sin(pz / 5.3)) * np.sin(pz / 2.7 + 2. * np.sin(px / 6.1)) + .15, 0, 1)
+    pick = rng.random(len(ri)) < area * 1.6 * clump * np.exp(-np.abs(above[ri, ai] - .1) / .3)
     ri, ai = ri[pick], ai[pick]
     jx = rng.normal(0, .5, len(ri)); jz = rng.normal(0, .5, len(ri))
     sx = eye[0] + fr[ri] * np.sin(fa[ai]) + jx; sz = eye[2] - fr[ri] * np.cos(fa[ai]) + jz
-    x = np.concatenate([x, sx]); z = np.concatenate([z, sz]); size = np.concatenate([size, .15 + .45 * rng.random(len(sx)) ** 2])
+    x = np.concatenate([x, sx]); z = np.concatenate([z, sz]); size = np.concatenate([size, .18 + 1.1 * rng.random(len(sx)) ** 4])
     r = np.hypot(x - eye[0], z - eye[2])
     # where a stone can lie: on the flats and gentle slopes, not on the crags' faces
     e = 1.
     sl = np.hypot(g.surface(x + e, z) - g.surface(x - e, z), g.surface(x, z + e) - g.surface(x, z - e)) / (2 * e)
-    keep = (r < reach) & (g.lake(x, z)[0] < .5) & (sl < .45)
-    x, z, size, r = x[keep], z[keep], size[keep], r[keep]
-    # on the winter's snow, as they stand out of it: under the drift's top they were buried, the shore
-    # one smooth bank
-    y = g.surface(x, z) - curve(r)
     # over the water, from the grid's nearest point
     az = np.arctan2(x - eye[0], -(z - eye[2]))
     ii = np.clip(np.searchsorted(fr, r), 0, len(fr) - 1); jj = np.clip(np.round((az - fa[0]) / (fa[1] - fa[0])).astype(int), 0, len(fa) - 1)
+    keep = (r < reach) & (above[ii, jj] > -.3) & (sl < .45)
+    ii, jj = ii[keep], jj[keep]
+    x, z, size, r = x[keep], z[keep], size[keep], r[keep]
+    # on the winter's snow, as they stand out of it: under the drift's top they were buried, the shore
+    # one smooth bank
+    y = fy[ii, jj]
     return np.stack([x, y, z, size, above[ii, jj]], 1).astype(np.float32)
 
 def eave_drifts(data, dem, x, z, step=.5):
@@ -138,46 +176,36 @@ def main():
     fy = grid(g, eye, fr, fa, True)
     fx = eye[0] + fr[:, None] * np.sin(fa)[None, :]; fz = eye[2] - fr[:, None] * np.cos(fa)[None, :]
     fy = fy + eave_drifts(data, q['dem'], fx, fz)
-    # the lakes: the water at its level (less the earth's curve, as the ground), the bed under it
-    # going down from the shore, so the shallows show through near the edge and the water meets the
-    # ground where the shore rises out of it
+    # the lakes: the water at its level (less the earth's curve, as the ground) and the shores that rise
+    # out of it. Far ones by the map of still water; near the camera by the ground itself (shoreline)
     lw, lv, ls = g.lake(fx.ravel(), fz.ravel())
     lw, ls = lw.reshape(fx.shape).astype(np.float32), ls.reshape(fx.shape).astype(np.float32)
     lv = (lv.reshape(fx.shape) - curve(fr)[:, None]).astype(np.float32)
     wet = (lw > .5) & ~np.isnan(lv)
     fy = np.where(wet, np.minimum(fy, lv - np.minimum(.1 + .3 * ls, 3.)), fy).astype(np.float32)
-    # the snow comes down to the water as a bank at its angle of repose, some 35 degrees, to a hand over
-    # it: the drift model filled the hollow round the lake and stopped dead at its edge, a metre of
-    # snow standing over the water as a wall. The ground under the snow keeps its own shape: its
-    # stones stand out of the water as they are
-    if wet.any():
-        from scipy.spatial import cKDTree
-        near = fr < 800
-        wi = wet[near]
-        tree = cKDTree(np.stack([fx[near][wi], fz[near][wi]], 1))
-        dist, idx = tree.query(np.stack([fx[near].ravel(), fz[near].ravel()], 1), distance_upper_bound=8.)
-        ok = np.isfinite(dist)
-        lvl = np.full(dist.shape, np.nan); lvl[ok] = lv[near][wi][idx[ok]]
-        bare = grid(g, eye, fr[near], fa, False)
-        cap = np.where(ok, lvl + .1 + .7 * dist, np.inf)
-        sub = fy[near]
-        fy[near] = np.where(~wi, np.minimum(sub, np.maximum(cap.reshape(sub.shape), bare)), sub)
-    # and how far each point near a lake stands over its water, for the wet band and the ice at the
-    # waterline: the level of the nearest water on the grid, a few metres out
-    from scipy import ndimage
-    if wet.any():
-        d, (ii, jj) = ndimage.distance_transform_edt(~wet, return_indices=True)
-        above = np.where(d < 30, fy - lv[ii, jj], 99.).astype(np.float32)
-        # the water's sheet a few cells past the wet ones, under the shore: it meets the ground where the
-        # ground rises out of it, and not along the grid's steps
-        sheet = np.where(d <= 3, lv[ii, jj], np.nan).astype(np.float32)
-    else: above = np.full(fy.shape, 99., np.float32); sheet = np.full(fy.shape, np.nan, np.float32)
+    above = np.full(fy.shape, 99., np.float32)
+    # the water's sheet reaches under the shore: it ends where the ground rises out of it
+    sheet = np.where(wet, lv, np.nan).astype(np.float32)
+    reach = 420.
+    sl = shoreline(g, eye, reach)
+    if sl is not None:
+        x0, z0, step, top, over, sh, lvl = sl
+        k = int(np.searchsorted(fr, reach - 25.)); cv = curve(fr[:k])[:, None]
+        u, v = (fx[:k] - x0) / step - .5, (fz[:k] - z0) / step - .5
+        fine = np.maximum(fr[:k, None], 1.)
+        ny = bilinear(top, u, v) - cv; ov = bilinear(over, u, v); nl = bilinear(np.where(np.isnan(lvl), -999., lvl), u, v)
+        by = np.clip((reach - 25. - fine) / 40., 0, 1)
+        lake = nl > -900
+        fy[:k] = np.where(ov < 90, ny * by + fy[:k] * (1 - by), fy[:k])
+        above[:k] = np.where(ov < 90, ov, 99.)
+        sheet[:k] = np.where(lake & (ov < 1.), nl - cv, np.nan)
+        ls[:k] = bilinear(sh, u, v)
     wa_all = np.arange(0, 2 * math.pi, math.radians(.5))
     off = (wa_all - head + math.pi) % (2 * math.pi) - math.pi
     wa = wa_all[np.abs(off) > half - math.radians(.5)]
     wr = rings(20., far, math.radians(.5), 2.)
     wy = grid(g, eye, wr, wa, False)
-    boulders = find_boulders(g, eye, fr, fa, above)
+    boulders = find_boulders(g, eye, fr, fa, fy, above)
     trees = np.zeros((0, 4), np.float32)
     p = os.path.join(data, q['dem'] + '-canopy.json')
     if os.path.exists(p):
