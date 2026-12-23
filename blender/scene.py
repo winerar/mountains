@@ -111,7 +111,12 @@ def SUN_ROT(az):
 def sky_node(nt):
     s = new(nt, 'ShaderNodeTexSky', sky_type='MULTIPLE_SCATTERING' if 'MULTIPLE_SCATTERING' in
             [e.identifier for e in bpy.types.ShaderNodeTexSky.bl_rna.properties['sky_type'].enum_items] else 'NISHITA')
-    s.sun_elevation = math.radians(A.sunel)
+    # just after sunset the peaks still have the sun: from 4000 m the horizon lies a couple of degrees
+    # down, and the low red sun over it makes the alpenglow. The sky is drawn at the eye's height,
+    # where it has set; so it is held at the horizon, fainter the lower it really is, and the ridges'
+    # shadows leave only the heights in it. From three degrees down, nothing
+    s.sun_elevation = math.radians(max(A.sunel, .4) if A.sunel > -3 else A.sunel)
+    if -3 < A.sunel < .4: s.sun_intensity = max(0., 1 + (A.sunel - .4) / 3.4) ** 2
     s.sun_rotation = SUN_ROT(A.sunaz)
     s.altitude = float(EYE[1]); s.sun_disc = True
     s.air_density = 1.; s.aerosol_density = max(.3, A.haze * 1.5)
@@ -251,17 +256,18 @@ def ground_material():
     # on the bands' ledges, its edge ragged
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, landN, sep.inputs[0])
     coarse = noise(.05, 6.); fine = noise(.7, 4.)
-    jit = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', coarse, .5), .35),
+    jit = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', coarse, .5), .2),
                     math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', fine, .5), .3))
     jit = math_node(nt, 'ADD', jit, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', bands, .5), .25))
     ny = math_node(nt, 'ADD', sep.outputs[2], jit)
     held = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, ny, held.inputs['Value'])
     # bare from some 42 degrees, whole below 30: the rock bands and cliffs stand out of it
-    held.inputs['From Min'].default_value = .74; held.inputs['From Max'].default_value = .87
+    held.inputs['From Min'].default_value = .78; held.inputs['From Max'].default_value = .88
     # and on the steep faces, in the ledges and gullies a few metres apart: from afar a face speckled
-    # white, as the Matterhorn's in winter
+    # white, as the Matterhorn's in winter, but the rock still the most of it: speckled any more
+    # densely, from the valley the faces were one white sheet
     lm = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, noise(.08, 5., (1., 1., 3.5)), lm.inputs['Value'])
-    lm.inputs['From Min'].default_value = .55; lm.inputs['From Max'].default_value = .62
+    lm.inputs['From Min'].default_value = .6; lm.inputs['From Max'].default_value = .66
     steep = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, sep.outputs[2], steep.inputs['Value'])
     steep.inputs['From Min'].default_value = .3; steep.inputs['From Max'].default_value = .55
     ledges = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', lm.outputs['Result'], steep.outputs['Result']), .75)
@@ -994,6 +1000,18 @@ def sky():
         add2 = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add2.inputs['Factor'].default_value = 1.
         link(nt, s.outputs[0], add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
         link(nt, add2.outputs['Result'], bg.inputs['Color'])
+    if -4.5 < A.sunel < 2.:
+        # the belt of Venus: round sunset the sky opposite the sun is lit pink, low, and the faces that
+        # look at it glow, the alpenglow on the Matterhorn's east face from Zermatt. The sky model's own
+        # was too faint to show on them; a broad pink light from there, strongest with the sun at the
+        # horizon
+        az = math.radians(A.sunaz)
+        d = Vector((-math.sin(az), -math.cos(az), math.tan(math.radians(6.)))).normalized()
+        w = max(0., 1. - abs(A.sunel + 1.) / 3.5)
+        lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = 5. * w
+        lamp.angle = math.radians(25.); lamp.color = (1., .5, .45)
+        ob = bpy.data.objects.new('belt', lamp); bpy.context.scene.collection.objects.link(ob)
+        ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     if A.sunel < -6 and A.moon > 0:
         # the moon high opposite the sun, as the renderer has it; its strength a share of the sun's
         az = math.radians(A.sunaz)
