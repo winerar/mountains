@@ -1306,7 +1306,7 @@ def night_map():
         for dx in range(-3, 4):
             g = np.exp(-((xi + dx - x) ** 2 + (yi + dy - y) ** 2) / (2 * s * s))
             np.add.at(sky, (yi + dy, xi + dx), (col * g[:, None]).astype(np.float32))
-    # the Milky Way under them, its outlines' steps smoothed and broken up by a finer mottle
+    # the Milky Way under them, its outlines softened (stars.py) and broken up by a finer mottle
     az = mid - wide / 2 + (np.arange(W) + .5) * px; ey = low + (np.arange(H) + .5) * px
     rng = np.random.default_rng(5); way = np.zeros((H, W), np.float32)
     for j0 in range(0, H, 256):

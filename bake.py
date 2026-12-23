@@ -105,7 +105,7 @@ def blender_exe():
 
 def scripts_key():
     h = hashlib.sha256()
-    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py'))):
+    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py')) + glob.glob(os.path.join(BLENDER_SRC, 'stars', '*.npz'))):
         with open(f, 'rb') as fh: h.update(fh.read())
     return h.hexdigest()[:16]
 

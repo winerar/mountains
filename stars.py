@@ -14,6 +14,8 @@ S = np.array(S, np.float32); S[:, 0] %= 360
 
 W, H = 2048, 1024
 way = np.zeros((H, W), np.float32)
+# the glow fades out into the sky: the outermost outline is the softest, or its edge showed as a line
+SOFT = {'ol1': 30, 'ol2': 18, 'ol3': 10, 'ol4': 7, 'ol5': 5}
 for f in json.load(open('mw.json'))['features']:
     g = f['geometry']; polys = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]
     level = np.zeros((H, W), bool)
@@ -26,7 +28,7 @@ for f in json.load(open('mw.json'))['features']:
         im = Image.new('1', (W, H)); d = ImageDraw.Draw(im)
         for k in (-720, -360, 0, 360, 720): d.polygon(list(zip((ra + k) / 360 * W, (90 - dec) / 180 * H)), fill=1)
         level ^= np.asarray(im)
-    way += ndimage.gaussian_filter(level.astype(np.float32), 5, mode=('nearest', 'wrap'))
+    way += ndimage.gaussian_filter(level.astype(np.float32), SOFT[f['id']], mode=('nearest', 'wrap'))
 way = (way / way.max() * 255).reshape(H // 2, 2, W // 2, 2).mean((1, 3))
 np.savez_compressed(sys.argv[1], star=S.astype(np.float32), way=way.astype(np.uint8))
 print(len(S), 'stars')
