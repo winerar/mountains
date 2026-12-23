@@ -73,7 +73,10 @@ def take_apart(depth, frames, coverage=None):
         c = c.copy()
         C = c[my, mx]; F = c[fy[my, mx], fx[my, mx]]; B = c[by[my, mx], bx[my, mx]]
         # the mountain's own colour under the blend, where there is enough of it to tell; else its neighbour's
-        Fh = np.clip(B + (C - B) / np.maximum(am, 1e-3), 0, 1)
+        # and no further from it than the pixel itself or the mountain beside it: the sky behind is the
+        # sky a little further out only nearly, and a star or a cloud's rim that is in the one and not
+        # the other, divided up by a thin coverage, lit the edge with a bright fleck
+        Fh = np.clip(B + (C - B) / np.maximum(am, 1e-3), np.minimum(C, F), np.maximum(C, F))
         k = np.clip((am - .35) / .45, 0, 1)
         c[my, mx] = F + (Fh - F) * k
         # the sky beside it: the sky's own, from a little further out

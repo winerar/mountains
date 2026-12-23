@@ -392,9 +392,16 @@ void main() {
       if (disp(p + d * px) > 0.) away -= d;
       else if (disp(p + d * 2.5 * px) > 0.) { away -= d * .5; near = 0.; }
     }
+    // where the ridge bends, a step that short lands on it again, or on the ringing a pixel or two off
+    // it: the edge's pale colour was left, a line along the ridge. On out the same way, to sky with
+    // two pixels of sky between it and the ridge, it is clean
     if (dot(away, away) > 0.) {
-      vec2 o = p + normalize(away) * (near > 0. ? 1.5 : 2.5) * px;
-      if (disp(o) == 0.) c = colAt(o);
+      vec2 a = normalize(away); bool done = false;
+      for (int k = 0; k < 6; k++) {
+        vec2 o = p + a * ((near > 0. ? 1.5 : 2.5) + 1.5 * float(k)) * px;
+        bool clear = disp(o) == 0. && disp(o - a * 1.25 * px) == 0. && disp(o - a * 2.5 * px) == 0.;
+        if (!done && clear) { c = colAt(o); done = true; }
+      }
     }
   }
   // the mountain's edge pixels hold its own colour and how much of the pixel it covers (matte.py): the
