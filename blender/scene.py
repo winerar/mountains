@@ -1351,6 +1351,9 @@ def render():
     sc.cycles.denoiser = 'OPTIX' if kind == 'OPTIX' else 'OPENIMAGEDENOISE'
     sc.cycles.max_bounces = 6; sc.cycles.diffuse_bounces = 3; sc.cycles.glossy_bounces = 2; sc.cycles.transmission_bounces = 2
     sc.render.film_transparent = A.transparent
+    # each pixel's own square, as the depth pass sees it: a wider filter blended the mountain a pixel
+    # and more into what the depth map calls sky, where nothing on the phone takes it apart again
+    sc.cycles.pixel_filter_type = 'BOX'; sc.cycles.filter_width = 1.
     sc.view_settings.view_transform = 'Standard' if 'Standard' in [e.identifier for e in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else sc.view_settings.view_transform
     exr = os.path.splitext(A.out)[0] + '.exr'
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
@@ -1380,15 +1383,20 @@ def tone(exr, png):
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
     c = px * (A.key / key) * 2 ** A.exposure
-    # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger
-    hot = np.clip(c - 1.5, 0, None)
+    # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
+    # only over the land, whose light it is (the sky's own glow is the sky's frame's)
+    hot = np.clip(c - 1.5 * alpha, 0, None)
     s = max(1, round(w / 1440 * 3))
-    c = c + .08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)
+    c = c + (.08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)) * (alpha > .999)
+    # the curve on the surface's own colour, not on its colour times its coverage: the curve is not a
+    # straight line, and an edge pixel's colour divided back out after it came out up to white, a
+    # pale rim along every skyline that the phone's moves showed as a halo
+    c = c / np.maximum(alpha, 1e-3)
     c = c * (1 + c / 4.) / (1 + c)                      # Reinhard, white at 2
     c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055)
     out = bpy.data.images.new('frame', w, h, alpha=A.transparent)
     # straight alpha, as a PNG holds it: the edge pixel's own colour, and how much of it there is
-    rgba = np.concatenate([np.clip(c / np.maximum(alpha, 1e-3), 0, 1), alpha], 2)
+    rgba = np.concatenate([np.clip(c, 0, 1), alpha], 2)
     out.pixels.foreach_set(rgba.ravel()); out.filepath_raw = os.path.abspath(png); out.file_format = 'PNG'; out.save()
     print('key', key)
 
