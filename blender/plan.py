@@ -82,6 +82,14 @@ def curve(c):
     c = np.clip(c, 0, None); c = c * (1 + c / 4) / (1 + c)
     return np.clip(np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 1e-9), 1 / 2.4) - .055), 0, 1)
 
+def held(c):
+    """light too bright for the frame, made less so by as much as it is coloured: channel by channel it
+    burnt out, and a cloud's orange rim before the sun came out lemon"""
+    l = np.maximum(c @ LUM, 1e-9); c = np.clip(c, 0, None); full = c.max(-1)
+    much = np.clip((1 - c.min(-1) / np.maximum(full, 1e-9)) * 1.5, 0, 1)
+    low = np.where(l > .4, .4 + .5 * (1 - np.exp(-(l - .4) / .5)), l)
+    return c * (1 + (low / l - 1) * much)[..., None]
+
 def exposure(d, frame, depth, q, sky):
     """what turns the deck's light into the frame's: the clear sky is in both, at the same heights"""
     H, W = frame.shape[:2]; f = W / 2 / np.tan(np.radians(float(d['fov'])) / 2); pitch = float(d['pitch'])
@@ -115,8 +123,9 @@ def main():
     # toward a low sun the ice shines many times over its sky, which a frame shows as a burnt yellow: held
     # to where its colour still shows
     ice = ice * np.minimum(1, 3 * (sky @ LUM) / np.maximum(ice @ LUM, 1e-9))[:, None]
-    high = float(d['high']); T = air(high / q); wisp = curve((ice * T + sky * (1 - T)) * k); thin = cirrus(w, q, up)
-    A = al + thin * (1 - al); C = curve(lit * k) * al[..., None] + wisp[:, None] * (thin * (1 - al))[..., None]
+    ice = .5 * ice + .5 * (ice @ LUM)[:, None]   # orange over the blue came out olive
+    high = float(d['high']); T = air(high / q); wisp = curve(held((ice * T + sky * (1 - T)) * k)); thin = cirrus(w, q, up)
+    A = al + thin * (1 - al); C = curve(held(lit * k)) * al[..., None] + wisp[:, None] * (thin * (1 - al))[..., None]
     for ax, r in ((1, 3), (0, 3)):   # the few rays' grain out of how deep it is; round across, as the plan goes
         for _ in range(r): deep = (deep + np.roll(deep, 1, ax) + np.roll(deep, -1, ax)) / 3
     # the wisps over the clouds stay however few there are

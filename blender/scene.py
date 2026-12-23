@@ -36,7 +36,7 @@ def args():
     a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
-    a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=48); a.add_argument('--cover', type=float, default=.08)
+    a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()

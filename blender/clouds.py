@@ -31,8 +31,9 @@ def noise(rng, shape, cell):
 def heap(rng, width, height, ragged, vox):
     """one cumulus, its density on a grid (x, y, up): rising bubbles, each with smaller ones breaking out
     over its upper side, and so on down to the grid, over a base cut flat where the damp air condenses"""
+    # room for the farthest bubbles: a cloud cut off by its box shows a straight edge
     pad = 160. + vox
-    shape = [int((width * 1.5 + 2 * pad) / vox)] * 2 + [int((height * 1.25 + pad) / vox)]
+    shape = [int((width * 2.1 + 2 * pad) / vox)] * 2 + [int((height * 1.6 + pad) / vox)]
     field = np.full(shape, -200., np.float32)
     mid = np.array([shape[0] / 2, shape[1] / 2, 0.]) * vox
     def bubble(c, r):
@@ -149,7 +150,7 @@ def place(eye, ahead, cover, seed):
     rng = np.random.default_rng(seed); up = BASE - eye; side = 1500.; turn = math.atan2(-ahead[0], ahead[1])
     mat, mul = material(OPAQUE)
     # bytes: the fine sheet is nearly a billion voxels
-    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1500. / v)), np.uint8) for a, b, v in SHEETS]
+    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1900. / v)), np.uint8) for a, b, v in SHEETS]
     drop = lambda d: d * d / (2 * RE)   # the earth curves away beneath
     # of many skies the one that never goes bare for long
     sky = min((spots(np.random.default_rng([seed, k]), up, cover) for k in range(60)), key=empty)
@@ -217,11 +218,17 @@ def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5
     """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, the clear sky behind and
     the high ice's light, bottom row first; and the view they are for"""
     ahead = np.array(target[:2]) / math.hypot(*target[:2])
+    samples = max(4, samples // 2)   # a cloud is soft all through: half a frame's rays, and the denoiser, do
     camera(ahead); ground(eye); r = bpy.context.scene.render
     if crop:   # a part of the plan, the rest left clear
         x, y, cw, ch = map(float, crop.split(',')); r.use_border = True
         r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x / w, (x + cw) / w, 1 - (y + ch) / h, 1 - y / h
     mul = place(eye, ahead, cover, seed)
+    # the pink from opposite the sun lights the faces turned to it; when the view is that way it stands
+    # behind the clouds, and as the one lamp it is drew a bright line round each
+    bpy.context.view_layer.update()
+    for ob in bpy.data.objects:
+        if ob.name.startswith('belt') and (ob.matrix_world.to_3x3() @ Vector((0, 0, 1))).xy @ Vector(ahead) > 0: ob.hide_render = True
     a = shoot(out + '.exr', samples, w, h, bounces)
     # how much cloud a ray goes through: the same clouds, so thin that few get opaque
     mul.inputs[1].default_value = OPAQUE * .05; lamps = [(l, l.energy) for l in bpy.data.lights]
