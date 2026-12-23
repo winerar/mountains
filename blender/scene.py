@@ -14,6 +14,7 @@ Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  
   degrees down)  --lights 0..1 (windows lit, as ?lights=)  --tsnow 1 (fresh snow on the trees)
   --ridge H,D (a ridge H metres high, D metres off towards the sun: its shadow leaves
   only the heights in a low sun)  --key K (the frame's mean brightness: lower for dusk and night)
+  --clouds OUT.npz [--plan WxH --cover 0..1] (no frame: the deck of clouds, clouds.py)
   --depth D.png (no frame: the app's depth map, as the renderer's ?depth=1 draws it)
 The frame is linear light written as OpenEXR beside OUT.png and tone mapped here, in numpy: the
 same on every machine, whatever colour management Blender has."""
@@ -35,6 +36,7 @@ def args():
     a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
+    a.add_argument('--clouds'); a.add_argument('--plan', default='2048x1024'); a.add_argument('--bounces', type=int, default=48); a.add_argument('--cover', type=float, default=.2)
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()
@@ -1548,6 +1550,11 @@ def tone(exr, png, back):
     save(os.path.splitext(png)[0] + '.cover.png', np.repeat(alpha, 3, 2))
     print('key', key)
 
+if A.clouds:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import clouds
+    clear(); sky(); device()
+    clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop)
+    sys.stdout.flush(); os._exit(0)
 clear(); ground(); buildings(); trees(); sky(); far_ridge(); lamps(); camera()
 def probe():
     sc = bpy.context.scene; cam = sc.camera; dg = bpy.context.evaluated_depsgraph_get()

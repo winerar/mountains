@@ -1,0 +1,190 @@
+"""The deck of clouds for the phone, by the path tracer: cumulus modelled as heaps on heaps of
+round billows, set about the sky over the view and lit by the same sky and sun as the frames. Drawn as
+the plan the phone's shader reads (Parallax.kt): across, one repeat of the deck, every column seen
+straight on; up, the deck's height over the eye per metre ahead. Called by scene.py (--clouds)."""
+import math, os, sys
+import numpy as np
+import bpy
+from mathutils import Vector
+
+SPAN, Q0, Q1 = 16000., .015, .5   # as in Places.kt and bake.json's cloudq
+BASE = 5200.                      # the deck's base, metres over the sea
+RE = 6371000.
+# the deck in three sheets by distance, each with its own grid: from, to, metres a voxel. One volume
+# for all the clouds of a sheet: Cycles prepares every object's volume by itself, seconds for each
+SHEETS = ((3000., 18000., 14.), (18000., 45000., 28.), (45000., 100000., 56.))
+OPAQUE = .035                     # extinction a metre in the thick of it: opaque within a hundred metres
+
+def smooth(a, b, x):
+    x = np.clip((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x)
+
+def noise(rng, shape, cell):
+    """smooth noise, -1 to 1, on a grid: a coarse lattice of random numbers drawn out axis by axis"""
+    n = rng.uniform(-1, 1, [int(s / cell) + 2 for s in shape]).astype(np.float32)
+    for ax, s in enumerate(shape):
+        x = np.arange(s) / cell; i = x.astype(int); f = (x - i).astype(np.float32); f = f * f * (3 - 2 * f)
+        f = f.reshape([-1 if k == ax else 1 for k in range(3)])
+        n = np.take(n, i, ax) * (1 - f) + np.take(n, i + 1, ax) * f
+    return n
+
+def heap(rng, width, height, ragged, vox):
+    """one cumulus, its density on a grid (x, y, up): rising bubbles, each with smaller ones breaking out
+    over its upper side, and so on down to the grid, over a base cut flat where the damp air condenses"""
+    pad = 160. + vox
+    shape = [int((width * 1.5 + 2 * pad) / vox)] * 2 + [int((height * 1.25 + pad) / vox)]
+    field = np.full(shape, -200., np.float32)
+    mid = np.array([shape[0] / 2, shape[1] / 2, 0.]) * vox
+    def bubble(c, r):
+        lo = np.maximum(((c - r - 40) / vox).astype(int), 0); hi = np.minimum(((c + r + 40) / vox).astype(int) + 1, shape)
+        if (lo >= hi).any(): return
+        g = [((np.arange(a, b) * vox - o) ** 2).astype(np.float32) for a, b, o in zip(lo, hi, c)]
+        d = r - np.sqrt(g[0][:, None, None] + g[1][None, :, None] + g[2][None, None, :])
+        s = field[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]; np.maximum(s, d, out=s)
+    def grow(c, r, level):
+        bubble(c, r)
+        if level == 0 or r < 2.2 * vox: return
+        for _ in range(11 if level > 1 else 9):
+            d = rng.normal(size=3); d[2] = d[2] * .8 + .35; d /= np.linalg.norm(d)
+            k = rng.uniform(.28, .5); q = c + d * r * rng.uniform(.78, .98)
+            if q[2] > -.2 * r * k: grow(q, r * k, level - 1)
+    # the towers: a wide low body, and on it a few that rise, the highest near the middle
+    n = max(5, int(width / 210))
+    for i in range(n):
+        u = math.sqrt((i + .5) / n); a = i * 2.4 + rng.uniform(-.5, .5)
+        p = np.array([math.cos(a), math.sin(a) * .75]) * u * width * .42
+        top = height * (1 - .7 * u ** 1.6) * rng.uniform(.6, 1.1)
+        r = min(max(top * .6, width * .1), width * .2) * rng.uniform(.85, 1.15)
+        z = r * .25
+        while True:   # bubbles one over another up to the tower's top, narrower as they rise
+            grow(mid + np.array([p[0], p[1], z]), r, 3)
+            if z + r > top: break
+            z += r * .75; r *= rng.uniform(.75, .92); p = p + rng.normal(size=2) * r * .3
+            if r < 60: break
+    # air torn in at the edges, finer and finer
+    for cell, amp in ((420, 60), (180, 34), (80, 20), (40, 12)): field += noise(rng, shape, cell / vox) * amp * ragged
+    z = (np.arange(shape[2]) * vox).astype(np.float32)[None, None, :]
+    floor = 70. + 26. * noise(rng, shape[:2] + [1], 300 / vox)
+    dens = np.clip(field / max(38., 1.4 * vox), 0, 1) * smooth(-30., 40., z - floor)
+    dens[dens < .004] = 0.
+    on = [np.nonzero(dens.any(tuple(k for k in range(3) if k != ax)))[0] for ax in range(3)]
+    if not len(on[0]): return None
+    a, b = [int(o[0]) for o in on], [int(o[-1]) + 1 for o in on]
+    return dens[a[0]:b[0], a[1]:b[1], a[2]:b[2]], np.array(a) * vox - mid
+
+def material(k):
+    m = bpy.data.materials.new('cloud'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_name = 'density'
+    mul = nt.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = k
+    sc = nt.nodes.new('ShaderNodeVolumeScatter'); sc.inputs['Color'].default_value = (1, 1, 1, 1)
+    # droplets throw the light forward: the bright rims round a cloud before the sun. Milder than the
+    # real .85, which only takes more bounces to come out as soft
+    sc.inputs['Anisotropy'].default_value = .55
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    nt.links.new(at.outputs['Fac'], mul.inputs[0]); nt.links.new(mul.outputs[0], sc.inputs['Density']); nt.links.new(sc.outputs[0], out.inputs['Volume'])
+    return m, mul
+
+def camera(ahead):
+    cam = bpy.data.cameras.new('plan'); ob = bpy.data.objects.new('plan', cam); sc = bpy.context.scene
+    sc.collection.objects.link(ob); sc.camera = ob
+    ob.rotation_euler = Vector((ahead[0], ahead[1], 0)).to_track_quat('-Z', 'Y').to_euler()
+    cam.type = 'CUSTOM'; cam.clip_start = 1.; cam.clip_end = 400000.
+    t = bpy.data.texts.new('plan.osl')
+    t.write(f"""shader plan(output point position = 0, output vector direction = 0, output color throughput = 1) {{
+  point p = camera_shader_raster_position();
+  position = point((p[0] - .5) * {SPAN}, 0, 0);
+  direction = normalize(vector(0, {Q0} + ({Q1} - {Q0}) * p[1], 1));
+}}
+""")
+    cam.custom_mode = 'INTERNAL'; cam.custom_shader = t
+    return ob
+
+def place(eye, ahead, cover, seed=5):
+    """the clouds about the sky: near ones apart, as the view shows them one by one. Those at an edge of
+    the deck stand a repeat over too, past the other edge, for light and shade"""
+    import openvdb as vdb
+    # width, height, how torn, how often
+    kinds = np.array([(900, 260, 1.25, .16), (1300, 420, 1.1, .2), (1700, 620, 1., .2), (2300, 850, 1., .15), (2800, 1150, .95, .08), (1900, 1000, 1., .1), (600, 170, 1.5, .11)])
+    rng = np.random.default_rng(seed); up = BASE - eye; side = 2500.
+    mat, mul = material(OPAQUE); taken, z0, z1 = [], SHEETS[0][0], SHEETS[-1][1]
+    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 5000.) / v), int(1700. / v)), np.float32) for a, b, v in SHEETS]
+    area, want = 0., cover * SPAN * (z1 - z0)
+    for _ in range(4000):
+        if area > want: break
+        x, z = rng.uniform(-SPAN / 2, SPAN / 2), z0 + (z1 - z0) * rng.uniform() ** 1.5
+        # far off they stand one behind another: as many there would close into a wall along the horizon
+        if rng.uniform() > (min(1., 14000. / z)) ** .8: continue
+        # patches of a few km with more, and clear lanes between them
+        lane = math.sin(2 * math.pi * x / SPAN + z / 5200.) + math.sin(4 * math.pi * x / SPAN - z / 3100. + 2.)
+        if lane < rng.uniform(-1.6, 1.2): continue
+        w, h, torn, _ = kinds[rng.choice(len(kinds), p=kinds[:, 3])]; w *= rng.uniform(.8, 1.2); h *= rng.uniform(.8, 1.15); 
+        # the phone draws the plan in or out across by the distance (Parallax.kt, squash): the clouds are
+        # drawn out as much, so they come out as they are
+        wide = math.sqrt(4 * up / z); r = w / 2 * max(1., wide)
+        if any(math.hypot((x - a + SPAN / 2) % SPAN - SPAN / 2, z - b) < .85 * (r + c) for a, b, c in taken): continue
+        taken.append((x, z, r)); area += math.pi * r * r * .7
+        n = [a <= z < b for a, b, _ in SHEETS].index(True); (a, _, vox), G = SHEETS[n], grids[n]
+        got = heap(rng, w, h, torn, vox)
+        if got is None: continue
+        dens, off = got; off[0] *= wide
+        at = np.arange(int(dens.shape[0] * wide)) / wide; i = np.minimum(at.astype(int), dens.shape[0] - 1); j = np.minimum(i + 1, dens.shape[0] - 1)
+        t = (at - i).astype(np.float32)[:, None, None]; dens = dens[i] * (1 - t) + dens[j] * t
+        for k in (-1, 0, 1):
+            at = np.round(np.array([x + k * SPAN + off[0] + SPAN / 2 + side, z + off[1] - a + 2500., off[2]]) / vox).astype(int)
+            lo, hi = np.maximum(at, 0), np.minimum(at + dens.shape, G.shape)
+            if (lo >= hi).any(): continue
+            g = G[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]; np.maximum(g, dens[tuple(slice(l - t, u - t) for l, u, t in zip(lo, hi, at))], out=g)
+    turn = math.atan2(-ahead[0], ahead[1])
+    for n, ((a, b, vox), G) in enumerate(zip(SHEETS, grids)):
+        g = vdb.FloatGrid(); g.copyFromArray(G, tolerance=.004); g.name = 'density'; g.gridClass = vdb.GridClass.FOG_VOLUME
+        g.transform = vdb.createLinearTransform(voxelSize=vox)
+        path = os.path.join(bpy.app.tempdir, f'clouds{n}.vdb'); vdb.write(path, grids=[g])
+        v = bpy.data.volumes.new(f'clouds{n}'); v.filepath = path; v.materials.append(mat)
+        ob = bpy.data.objects.new(f'clouds{n}', v); bpy.context.scene.collection.objects.link(ob)
+        right, z = -SPAN / 2 - side, a - 2500.
+        ob.rotation_euler = (0, 0, turn)
+        # the earth curves away beneath: each sheet a tilted plane, touching the curve's chord
+        ob.rotation_mode = 'ZXY'; drop = lambda d: d * d / (2 * RE); tilt = math.atan2(drop(b) - drop(a), b - a); ob.rotation_euler[0] = -tilt
+        base = up - drop(a) + 2500. * math.tan(tilt)
+        ob.location = (ahead[1] * right + ahead[0] * z, -ahead[0] * right + ahead[1] * z, base - 70.)
+    print('clouds', len(taken))
+    return mul
+
+def ground(eye):
+    """the snow far below, which lights the clouds' undersides"""
+    me = bpy.data.meshes.new('snow'); r = 250000.
+    me.from_pydata([(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0)], [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new('snow', me); ob.location = (0, 0, 1800. - eye); bpy.context.scene.collection.objects.link(ob)
+    m = bpy.data.materials.new('snow'); m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (.5, .52, .56, 1); b.inputs['Roughness'].default_value = 1.
+    me.materials.append(m)
+
+def shoot(path, samples, w, h, bounces, denoise=True, clear=True):
+    sc = bpy.context.scene; c = sc.cycles
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
+    c.samples = samples; c.use_denoising = denoise; c.max_bounces = c.volume_bounces = bounces; c.transparent_max_bounces = 64
+    c.use_adaptive_sampling = True; c.adaptive_threshold = .02
+    sc.render.film_transparent = clear; c.pixel_filter_type = 'BOX'; c.filter_width = 1.
+    sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
+    sc.render.filepath = os.path.abspath(path); bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(sc.render.filepath); px = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(px)
+    return px.reshape(im.size[1], im.size[0], 4)
+
+def deck(out, eye, target, w, h, samples, cover, bounces, crop=None):
+    """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, and the clear sky
+    behind, bottom row first"""
+    ahead = np.array(target[:2]) / math.hypot(*target[:2])
+    camera(ahead); ground(eye); r = bpy.context.scene.render
+    if crop:   # a part of the plan, the rest left clear
+        x, y, cw, ch = map(float, crop.split(',')); r.use_border = True
+        r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x / w, (x + cw) / w, 1 - (y + ch) / h, 1 - y / h
+    mul = place(eye, ahead, cover)
+    a = shoot(out + '.exr', samples, w, h, bounces)
+    # how much cloud a ray goes through: the same clouds, so thin that few get opaque
+    mul.inputs[1].default_value = OPAQUE * .05
+    for l in bpy.data.lights: l.energy = 0.
+    b = shoot(out + '.deep.exr', max(16, samples // 4), w, h, 0)
+    r.use_border = False
+    for ob in bpy.data.objects:
+        if ob.type != 'CAMERA': ob.hide_render = True
+    sky = shoot(out + '.sky.exr', 16, 8, h, 0, False, False)[..., :3].mean(1)
+    np.savez_compressed(out, light=a[..., :3], alpha=a[..., 3], deep=b[..., 3], sky=sky)
