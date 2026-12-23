@@ -20,12 +20,12 @@ same on every machine, whatever colour management Blender has."""
 import argparse, math, os, sys
 import numpy as np
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 def args():
     a = argparse.ArgumentParser()
     a.add_argument('prep'); a.add_argument('out')
-    a.add_argument('--buildings'); a.add_argument('--data', default='data'); a.add_argument('--tex', default='web/tex')
+    a.add_argument('--buildings'); a.add_argument('--lamps', help='default DATA/DEM-lamps.npz, if there is one'); a.add_argument('--data', default='data'); a.add_argument('--tex', default='web/tex')
     a.add_argument('--dem', default='matterhorn')
     a.add_argument('--sunaz', type=float, default=165); a.add_argument('--sunel', type=float, default=20)
     a.add_argument('--haze', type=float, default=.6); a.add_argument('--samples', type=int, default=256)
@@ -1035,6 +1035,14 @@ def sky():
         add2 = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add2.inputs['Factor'].default_value = 1.
         link(nt, s.outputs[0], add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
         link(nt, add2.outputs['Result'], bg.inputs['Color'])
+    if -12 < A.sunel < 0:
+        # the blue hour: the whole sky still bright with the light the sun sends over the horizon,
+        # the snow on the mountains lit blue-white by it. The sky model's twilight was a fraction of
+        # it, the mountains near black against a lit village
+        w = max(0., 1. - abs(A.sunel + 5.) / 7.)
+        dome = bpy.data.lights.new('blue-hour', 'SUN'); dome.energy = 1.5 * w
+        dome.angle = math.radians(180.); dome.color = (.36, .5, 1.)
+        ob = bpy.data.objects.new('blue-hour', dome); bpy.context.scene.collection.objects.link(ob)
     if -4.5 < A.sunel < 2.:
         # the belt of Venus: round sunset the sky opposite the sun is lit pink, low, and the faces that
         # look at it glow, the alpenglow on the Matterhorn's east face from Zermatt. The sky model's own
@@ -1085,6 +1093,49 @@ def device():
     except Exception as e: print('no GPU:', e)
     sc.cycles.device = 'CPU'; print('device CPU'); return 'CPU'
 
+def lamps():
+    """the village lit as in the photographs of it at dusk: a warm lamp over each street (NAME-lamps.npz,
+    blender/lamps.py), its pool of light on the snow and up the walls, its head a bright point the
+    lens spreads; the churches floodlit"""
+    path = A.lamps or os.path.join(A.data, A.dem + '-lamps.npz')
+    if A.lights <= 0 or not os.path.exists(path): return
+    L = np.load(path); p = local(*(L['lamps'][:, i].astype(np.float64) for i in range(3)))
+    near = np.linalg.norm(p[:, :2], axis=1) < 6000
+    p = p[near]
+    rng = np.random.default_rng(7)
+    # mostly the old sodium's orange and warm LEDs, a few cooler ones
+    pal = np.array([(1., .55, .22), (1., .62, .3), (1., .72, .45), (1., .82, .62)])
+    sc = bpy.context.scene.collection
+    datas = [bpy.data.lights.new(f'lamp{i}', 'POINT') for i in range(len(pal))]
+    for d, c in zip(datas, pal):
+        d.color = tuple(c); d.energy = 10000. * A.lights; d.shadow_soft_size = .25
+    for i, q in enumerate(p):
+        ob = bpy.data.objects.new('lamp', datas[rng.choice(len(pal), p=[.35, .3, .25, .1])])
+        ob.location = tuple(q); sc.objects.link(ob)
+    # the heads: small glowing globes, seen as points that bloom
+    import bmesh
+    bm = bmesh.new()
+    for q in p:
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=.22, matrix=Matrix.Translation(Vector(q)))
+    me = bpy.data.meshes.new('lamp-heads'); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new('lamp-heads', me); sc.objects.link(ob)
+    mat = bpy.data.materials.new('lamp-heads'); nt = nodes(mat)
+    em = new(nt, 'ShaderNodeEmission'); em.inputs['Color'].default_value = (1., .7, .4, 1); em.inputs['Strength'].default_value = 400. * A.lights
+    air(nt, em.outputs[0])
+    me.materials.append(mat)
+    # the church in warm floodlight from three sides
+    for c in L['church']:
+        foot = local(np.array([c[0]], np.float64), np.array([c[1]], np.float64), np.array([c[2]], np.float64))[0]
+        aim = Vector(foot) + Vector((0, 0, float(c[3]) * .55))
+        for k in range(3):
+            a = 2 * math.pi * k / 3 + .4
+            spot = bpy.data.lights.new('flood', 'SPOT'); spot.energy = 40000. * A.lights; spot.spot_size = math.radians(40)
+            spot.spot_blend = .6; spot.color = (1., .75, .5)
+            ob = bpy.data.objects.new('flood', spot); sc.objects.link(ob)
+            ob.location = Vector(foot) + Vector((14 * math.cos(a), 14 * math.sin(a), 1.))
+            ob.rotation_euler = (aim - ob.location).to_track_quat('-Z', 'Y').to_euler()
+    print(len(p), 'lamps')
+
 def render():
     sc = bpy.context.scene; kind = device()
     sc.cycles.samples = A.samples; sc.cycles.use_denoising = True
@@ -1115,7 +1166,10 @@ def tone(exr, png):
     px = px[..., :3]
     lum = px @ np.array([.2126, .7152, .0722], np.float32)
     seen = alpha[..., 0] > .5
-    key = np.exp(np.mean(np.log(np.clip(lum[seen], 1e-4, None))))
+    # metered as a photographer would, on the scene and not its lights: the lamps, lit windows and
+    # their pools on the snow left out, or a lit village set the dusk mountains near black
+    l = lum[seen]; l = l[l < 4 * np.median(l)]
+    key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
     c = px * (A.key / key) * 2 ** A.exposure
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger
     hot = np.clip(c - 1.5, 0, None)
@@ -1129,7 +1183,7 @@ def tone(exr, png):
     out.pixels.foreach_set(rgba.ravel()); out.filepath_raw = os.path.abspath(png); out.file_format = 'PNG'; out.save()
     print('key', key)
 
-clear(); ground(); buildings(); trees(); sky(); camera()
+clear(); ground(); buildings(); trees(); sky(); lamps(); camera()
 def probe():
     sc = bpy.context.scene; cam = sc.camera; dg = bpy.context.evaluated_depsgraph_get()
     W, H = float(P['w']), float(P['h']); f = (W / 2) / math.tan(math.radians(float(P['fov'])) / 2)
