@@ -5,7 +5,7 @@ asks for and pushes the frames, as one commit with no history, to the branch bak
 Usage: py -3.12 -I watch.py [--branch NAME] [--every SECONDS] [--cpu]
 
 Only the renderer (web/) and bake.json come from the branch, and they run inside the browser. The
-Python that runs here (this file, bake.py, dusk.py) is what this folder holds: a request cannot
+Python that runs here (this file, bake.py, look.py, matte.py) is what this folder holds: a request cannot
 change it; a git pull by hand can.
 
 A request is either a bake of a place, as bake.py does it:

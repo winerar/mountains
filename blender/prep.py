@@ -11,9 +11,8 @@ PLACE is a view in bake.json (its dem, near, w, h, fov, view, look...). Writes O
   fine_lake, fine_level, fine_shore: on the same grid, how much is still water, its level (NaN off
       the lakes), metres in from the shore, metres over the nearest water (99 far from any), and
       the water's sheet: its level a little past the lake, under the shore (NaN elsewhere)
-  boulders (N, 5): x, y, z of a boulder on the snow, its size and how far its foot stands over the
-      nearest water: the half metre survey's lumps near the camera, and stones along the waterline
-  wind: the view's wind, 0 to 1, for the ripples on its lakes
+  boulders (N, 7): x, y, z of a boulder on the snow, its size, how far its foot stands over the
+      nearest water, which scan it is and its turn (-1: any): the place's "stones" in bake.json, the half metre survey's lumps near the camera, and stones along the waterline
   trees (N, 4): x, y, z of the foot and the height, every tree of the lidar's canopy map
   relief_box (x0, z0, width, depth in metres), relief_lo, relief_range: OUT-relief.png, the ground's
       heights at the detailed survey's spacing (16 bits from lo over range), for the light: the
@@ -124,6 +123,17 @@ def find_boulders(g, eye, fr, fa, fy, above, reach=300.):
     y = fy[ii, jj]
     return np.stack([x, y, z, size, above[ii, jj]], 1).astype(np.float32)
 
+def stones(g, eye, a0, f, w, want):
+    """the stones set by hand in the lake before the camera, for a foreground: each [column of the
+    frame, metres off, size, scan, turn in degrees], a quarter of it under the water"""
+    out = []
+    for col, r, size, scan, turn in want:
+        a = a0 + math.atan((col - w / 2) / f); x, z = eye[0] + r * math.sin(a), eye[2] - r * math.cos(a)
+        level = float(g.lake(np.array([x]), np.array([z]))[1][0])
+        if math.isnan(level): raise ValueError(f'the stone at {col}, {r} m is not in the lake')
+        out.append([x, level - .22 * size - curve(r), z, size, -.22 * size, scan, turn])
+    return np.array(out, np.float32).reshape(-1, 7)
+
 def eave_drifts(data, dem, x, z, step=.5):
     """the snow slid off the roofs: a bank along each house under the edge of its roof, highest at
     the drip line and dying away a couple of metres out, a house's bank its own height. From the
@@ -206,6 +216,8 @@ def main():
     wr = rings(20., far, math.radians(.5), 2.)
     wy = grid(g, eye, wr, wa, False)
     boulders = find_boulders(g, eye, fr, fa, fy, above)
+    boulders = np.concatenate([np.pad(boulders, ((0, 0), (0, 2)), constant_values=-1),
+                               stones(g, eye, head, w / 2 / math.tan(math.radians(fov / 2)), w, conf.get('stones', []))])
     trees = np.zeros((0, 4), np.float32)
     p = os.path.join(data, q['dem'] + '-canopy.json')
     if os.path.exists(p):
@@ -233,7 +245,6 @@ def main():
                       relief_lo=lo, relief_range=hi - lo)
     np.savez_compressed(outp, eye=eye, target=target, fov=fov, w=w, h=h, **relief,
                         fine_r=fr.astype(np.float32), fine_a=fa.astype(np.float32), fine_y=fy, fine_lake=lw, fine_level=lv, fine_shore=ls, fine_above=above, fine_sheet=sheet, boulders=boulders,
-                        wind=float(q.get('wind', .4)),
                         wide_r=wr.astype(np.float32), wide_a=wa.astype(np.float32), wide_y=wy, trees=trees)
     print(f'view {fy.shape[0]} x {fy.shape[1]}, all round {wy.shape[0]} x {wy.shape[1]}, {len(trees)} trees')
 

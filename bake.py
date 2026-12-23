@@ -1,7 +1,7 @@
 """Bakes a place's frames for the app, as bake.json describes them: each time of day (and with fresh
 snow on the trees, where the place has trees), the depth map, and for each time the plan of the cloud
 deck the phone lays over the clear frame (bake.json's deck), rendered by web/terrain.html two browsers at
-a time; then the sunset sky on the evening, the realistic look, and the copy into the app's assets.
+a time; then the realistic look, and the copy into the app's assets.
 
 Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers N]
   --gpu      on the computer's graphics card (shoot.js GPU=1), one frame at a time: minutes, not hours
@@ -23,7 +23,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves the script's folder out
-import matte
+import look, matte
 TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
@@ -115,8 +115,9 @@ def blender_args(cfg, n):
     q = dict(kv.split('=', 1) for kv in cfg['times']['day' if n == 'depth' else t].split('&') if '=' in kv)
     b = cfg['blender']
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
-         '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025')]
-    if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18)), '--transparent']
+         '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
+         '--ridge', q.get('ridge', '0,0')]
+    if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
     return a
 
@@ -191,14 +192,14 @@ def main():
         for n, _ in todo:
             if plan(n): continue
             if not render_blender(exe, prep, cfg, os.path.join(out, n + '.png'), n, a.draft): sys.exit('blender failed: ' + n)
-        # the sky's own frame from the renderer, its sunset colours and its stars, for each time: Blender's
-        # frames leave the sky out and are laid over it by their alpha, so no rim of another sky stays
-        todo_shader = [j for j in todo if plan(j[0])] + [(n + '.sky', q) for n, q in todo if n in TIMES]
+        todo_shader = [j for j in todo if plan(j[0])]
     else:
         todo_shader = todo
 
-    ports = [8765 + i for i in range(a.workers)]
-    servers = serve(ports); time.sleep(2)
+    # the browser only for what the renderer draws
+    ports = [8765 + i for i in range(a.workers if todo_shader else 0)]
+    servers = serve(ports)
+    if servers: time.sleep(2)
     q = queue.Queue(); [q.put(j) for j in todo_shader]
     failed = []
     def work(port):
@@ -213,25 +214,10 @@ def main():
 
     try:
         if failed: sys.exit('lost twice: ' + ', '.join(failed))
-        if cfg.get('blender'):
-            for n, _ in todo:
-                if n == 'depth' or plan(n): continue
-                f = np.asarray(Image.open(os.path.join(out, n + '.png')).convert('RGBA'), np.float32) / 255.
-                sky = np.asarray(Image.open(os.path.join(out, n.split('-')[0] + '.sky.png')).convert('RGB'), np.float32) / 255.
-                al = f[..., 3:]
-                c = f[..., :3] * al + sky * (1 - al)
-                Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(out, n + '.lay.png'))
-        # the sunset sky, then the look, frame by frame
+        # the look, frame by frame
         for n, _ in todo:
             if n == 'depth' or plan(n): continue
-            src = n + ('.lay.png' if cfg.get('blender') else '.png')
-            if n.startswith('evening') and cfg.get('dusk'):
-                subprocess.run([sys.executable, '-I', os.path.join(HERE, 'dusk.py'), os.path.join(out, src),
-                                os.path.join(out, 'depth.png'), os.path.join(out, n + '.dusk.png'), str(cfg['dusk'])], check=True)
-                src = n + '.dusk.png'
-            code, text = shoot(ports[0], os.path.join(out, 'real', n + '.png'),
-                               f"img=bake/{name}/{src}&dep=bake/{name}/depth.png&w={size[0]}&h={size[1]}&look=realistic", page='grade.html')
-            if code: sys.exit(f'grading {n}: {text}')
+            look.apply(os.path.join(out, n + '.png'), os.path.join(out, 'depth.png'), os.path.join(out, 'real', n + '.png'))
             log('graded', n)
     finally:
         for s in servers: s.terminate()
@@ -251,11 +237,14 @@ def main():
         im = Image.open(f).convert('RGB')
         if n.startswith('day'): im = lift(im)
         looks[n] = np.asarray(im, dtype=np.float32) / 255.
-    # a place drawn by Blender: how much of each pixel the land covers is its frames' alpha, the
-    # same at every time (the day's)
+    # a place drawn by Blender: how much of each pixel the land covers it says itself, the same at
+    # every time (the day's)
     cover = None
-    if cfg.get('blender') and os.path.exists(os.path.join(out, 'day.png')):
-        cover = np.asarray(Image.open(os.path.join(out, 'day.png')).convert('RGBA'), np.float32)[..., 3] / 255.
+    if cfg.get('blender') and os.path.exists(os.path.join(out, 'day.cover.png')):
+        cover = np.asarray(Image.open(os.path.join(out, 'day.cover.png')).convert('L'), np.float32) / 255.
+        # in a lake it is the lake that covers; what the lake mirrors is the depth map's to say
+        d = np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')).astype(int)
+        cover = np.where(d[..., 2] == 255, d[..., 0] + d[..., 1] > 0, cover)
     depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks, cover)
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():

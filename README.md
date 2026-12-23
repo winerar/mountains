@@ -36,7 +36,6 @@ The tools started in `cube-launcher` under `tools/terrain`; their history came a
 ./prep.sh matterhorn 45.9763 7.6586 13000 14 8,9   # name lat lon radius_m zoom months
 python3 -m http.server 8765 &                     # from this folder
 node shoot.js data/frame.png "dem=matterhorn&w=590&h=1310&fov=22&view=45.9862,7.7537,20&look=45.9763,7.6586,-300&sunaz=160&sunel=45&clouds=0.4"
-PAGE=grade.html node shoot.js data/film.png "img=frame.png&w=590&h=1310&look=film"
 ```
 
 `prep.sh` writes four files to `data/`:
@@ -65,9 +64,9 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
 - `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
 - `web/terrain.html`: the renderer. `web/tex/` holds its facade textures, cut from photographs on Wikimedia Commons; `web/tex/ATTRIBUTION.md` names each source. Those textures are shared under their sources' licences (CC BY-SA 4.0 for the derived ones); the code is not affected.
-- `web/grade.html`: the looks.
-- `dusk.py`: a sunset sky for an evening frame, before the look: `python3 -I dusk.py FRAME.png DEPTH.png OUT.png HORIZON` warms the sky and its mirror, orange at the horizon (a share of the frame's height from the top) and rose higher; the land stays as rendered.
-- `bake.py` with `bake.json`: a place's frames for the app in one go: `python3 -I bake.py zermatt`. `bake.json` holds each place's view and the light of each time of day. It renders the five times (and each again with fresh snow on the trees where the place has trees) and the depth map, two browsers at a time, into `data/bake/PLACE/`; then the sunset sky on the evening, the realistic look, and the copy into `app/src/main/assets/frames/`. A frame whose query and renderer have not changed is kept, so a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more. `--draft` renders at half size without antialiasing and leaves the app alone; `--only day,day-snowy` takes some frames. A full bake of Zermatt takes about eight hours on SwiftShader.
+- `look.py`: the look laid over a baked frame: `python3 -I look.py FRAME.png DEPTH.png OUT.png`.
+- `stars.py`: the night sky Blender's frames stand under, from d3-celestial's catalogue: every star to magnitude 8 in its place and colour, and the Milky Way. It writes `blender/stars/sky.npz`; `blender/scene.py` turns it to a December evening over the view.
+- `bake.py` with `bake.json`: a place's frames for the app in one go: `python3 -I bake.py zermatt`. `bake.json` holds each place's view and the light of each time of day. It renders the five times (and each again with fresh snow on the trees where the place has trees) and the depth map, two browsers at a time, into `data/bake/PLACE/`; then the realistic look, and the copy into `app/src/main/assets/frames/`. A frame whose query and renderer have not changed is kept, so a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more. `--draft` renders at half size without antialiasing and leaves the app alone; `--only day,day-snowy` takes some frames. A full bake of Zermatt takes about eight hours on SwiftShader.
 - `watch.py`: bakes on request on a computer left running; see "Baking on request".
 - `preview.py`: the live wallpaper in a browser, the phone's own shader from `Parallax.kt` over the app's frames: `python3 -I preview.py data/preview.html`. With `--shots PREFIX QUERY...` it also saves the phone's screen for each query (`scene`, `stage`, `clouds`, `fog`, `snow`, `t`), so a change to the live shader can be seen without a phone: `python3 -I preview.py data/p.html --shots data/clouds "scene=2&stage=2&clouds=0.55&t=100"`.
 - `qa.py`: looks for the artifacts that crept into bakes before: thin spikes out of the skyline or out of the ground (from the depth map), a rim of light or shade along the skyline, colour in a cloud plan where the deck is clear, and what moved since a revision (`--against HEAD` by default). `python3 -I qa.py riffelsee` prints a line per finding and boxes them in `data/qa/PLACE.jpg`; `bake.py` runs it at the end. What is really there, a summit or a hut on a ridge, goes into the place's `qaKnown` in `bake.json`.
@@ -172,13 +171,9 @@ py -3.12 -I sfm.py data fitzroy photos\fitzroy --colmap C:\colmap\COLMAP.bat
 - **Weather and light.** Clouds cast shadows on the land. Valley fog has a billowing top lit from above and shadowed by the mountains.
 - **Night and tone.** Stars (a few hundred in view, most faint, white to blue to orange, only where the sky is dark), the moon opposite the sun, and a blue night vision for the eye. AgX tone mapping.
 
-## Looks (`web/grade.html`)
+## The look (`look.py`)
 
-`look=realistic|cinematic|film` grades a finished frame, so one bake can carry any look. `amount` blends it with the original.
-
-- **realistic**: clarity, a polariser that deepens clear blue sky and its reflection, a little vibrance, a faint bloom and grain.
-- **cinematic**: an S-curve, teal shadows and warm highlights, quieter greens, bloom, vignette.
-- **film**: matte blacks, a soft shoulder, warm highlights, red halation around bright edges, and grain that is finer in the light.
+Laid over every baked frame before it goes into the app: clarity, a polariser that deepens clear blue sky and its reflection, a little vibrance, a faint bloom and grain. The app's own colour looks (`grade` in `Parallax.kt`) come on top, live.
 
 ## Views matched to photos
 
@@ -187,7 +182,7 @@ Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 
 dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel
   day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
   sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
-  evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain), then dusk.py
+  evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain)
   twilight: &sunaz=240&sunel=-4.5&haze=0.6
   night:   &sunaz=240&sunel=-18&haze=0.4&moon=0.006
 ```
@@ -202,7 +197,7 @@ dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.
 ```
 - day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
 - sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`
-- evening, the sun just set behind the mountain, the clouds lit from below: `sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8`, then `dusk.py` (horizon 0.59)
+- evening, the sun just set behind the mountain, the clouds lit from below: `sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8`
 - twilight, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45`
 - night, under the stars and a bright moon: `sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006`
 

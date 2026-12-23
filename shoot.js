@@ -38,7 +38,8 @@ async function shoot(b, p) {
     console.log('renderer', r);
     if (/swiftshader/i.test(r)) throw new Error('no graphics card for the browser: drop GPU=1 or update the card\'s driver');
   }
-  await p.waitForFunction(() => window.done || window.error, null, { timeout: 7000000, polling: 500 });
+  // a card draws a frame in minutes: one that has not is stuck, and a stuck browser holds gigabytes
+  await p.waitForFunction(() => window.done || window.error, null, { timeout: gpu ? 1200000 : 7000000, polling: 500 });
   const e = await p.evaluate(() => window.error); if (e) throw new Error(e);
   console.log(JSON.stringify(await p.evaluate(() => window.info)));
   await p.locator('canvas').screenshot({ path: out });

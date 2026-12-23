@@ -12,9 +12,9 @@ Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  
   in the renderer's metres, to check the scene against the renderer)
   --moon SHARE (its light as a share of the sun's, as the renderer's ?moon=, once the sun is 6
   degrees down)  --lights 0..1 (windows lit, as ?lights=)  --tsnow 1 (fresh snow on the trees)
-  --key K (the frame's mean brightness: lower for dusk and night)
+  --ridge H,D (a ridge H metres high, D metres off towards the sun: its shadow leaves
+  only the heights in a low sun)  --key K (the frame's mean brightness: lower for dusk and night)
   --depth D.png (no frame: the app's depth map, as the renderer's ?depth=1 draws it)
-  --transparent (no sky in the frame: its alpha, to lay over another sky; the sky still lights it)
 The frame is linear light written as OpenEXR beside OUT.png and tone mapped here, in numpy: the
 same on every machine, whatever colour management Blender has."""
 import argparse, glob, math, os, sys
@@ -34,7 +34,7 @@ def args():
     a.add_argument('--blend'); a.add_argument('--thin', type=int, default=1); a.add_argument('--probe')
     a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
-    a.add_argument('--depth'); a.add_argument('--transparent', action='store_true')
+    a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()
@@ -126,6 +126,35 @@ def sky_node(nt):
     s.air_density = 1.; s.aerosol_density = max(.3, A.haze * 1.5)
     return s
 
+def sky_colour(nt, d):
+    """the sky towards d: the model's, with a low sun's colours brought up, as a camera set for the
+    dusk has them. The model's own sunset is pale with haze, and too bright a sky burns its colour out. On the sun's side orange at the horizon
+    through rose higher up; opposite, the pink belt over the earth's shadow"""
+    s = sky_node(nt); link(nt, d, s.inputs[0]); c = s.outputs[0]
+    k = max(0., 1. - abs(A.sunel + 1.) / 6.)
+    if k == 0.: return c
+    deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1 + .6 * k; link(nt, c, deep.inputs['Color']); c = deep.outputs[0]
+    n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
+    up = math_node(nt, 'MAXIMUM', sp.outputs[2], 0.)
+    az = math.radians(A.sunaz)
+    to = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', sp.outputs[0], math.sin(az)), math_node(nt, 'MULTIPLY', sp.outputs[1], math.cos(az)))
+    def step(v, a, b, lo=0., hi=1.):
+        m = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, v, m.inputs['Value'])
+        for f, x in (('From Min', a), ('From Max', b), ('To Min', lo), ('To Max', hi)): m.inputs[f].default_value = x
+        return m.outputs['Result']
+    bw = new(nt, 'ShaderNodeRGBToBW'); link(nt, c, bw.inputs[0])
+    def tinted(c, stops, weight, dim):
+        r = new(nt, 'ShaderNodeValToRGB'); link(nt, up, r.inputs[0]); e = r.color_ramp.elements
+        while len(e) < len(stops): e.new(.5)
+        for x, (p, col) in zip(e, stops): x.position = p; x.color = (*col, 1)
+        lit = vmath(nt, 'SCALE', r.outputs[0]); link(nt, math_node(nt, 'MULTIPLY', bw.outputs[0], dim), lit.node.inputs['Scale'])
+        m = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, weight, m.inputs['Factor'])
+        link(nt, c, m.inputs['A']); link(nt, lit, m.inputs['B']); return m.outputs['Result']
+    sunny = math_node(nt, 'MULTIPLY', step(to, 0., .8), step(up, .12, .5, .9 * k, 0.))
+    c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
+    belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .35, 1.)), step(up, .1, .42, .75 * k, 0.))
+    return tinted(c, [(0., (.75, .85, 1.35)), (.07, (2.2, .66, .72)), (.2, (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
+
 def air(nt, surface):
     """the air between: what the surface sends, dimmed with distance, and the sky low over the
     horizon in the same direction in its place"""
@@ -139,8 +168,7 @@ def air(nt, surface):
     comb = new(nt, 'ShaderNodeCombineXYZ')
     link(nt, sep.outputs[0], comb.inputs[0]); link(nt, sep.outputs[1], comb.inputs[1])
     link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .03), comb.inputs[2])
-    sky = sky_node(nt); link(nt, vmath(nt, 'NORMALIZE', comb.outputs[0]), sky.inputs[0])
-    em = new(nt, 'ShaderNodeEmission'); link(nt, sky.outputs[0], em.inputs['Color'])
+    em = new(nt, 'ShaderNodeEmission'); link(nt, sky_colour(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
     out = new(nt, 'ShaderNodeOutputMaterial'); link(nt, mix.outputs[0], out.inputs['Surface'])
@@ -744,23 +772,6 @@ def ground():
     ob = ring_grid('wide', P['wide_r'].astype(np.float64), P['wide_a'].astype(np.float64), P['wide_y']); ob.data.materials.append(mat)
     water(); boulders()
 
-def ripples(n, size, lw, angle, seed):
-    """wind ripples on still water, as an ocean is simulated (Tessendorf): a sea of waves with random
-    phases, each as high as the wind's spectrum (Phillips) has it for its length and heading, summed by
-    the FFT into a height field that tiles every size metres. lw: the longest wave the wind raises,
-    metres (its speed squared over g); the capillary waves under a centimetre die out"""
-    rng = np.random.default_rng(seed)
-    f = np.fft.fftfreq(n, size / n) * 2 * np.pi
-    kx, ky = np.meshgrid(f, f); kk = np.hypot(kx, ky); kk[0, 0] = 1.
-    c, s = math.cos(angle), math.sin(angle)
-    ph = np.exp(-1 / (kk * lw) ** 2) / kk ** 4 * ((kx * c + ky * s) / kk) ** 2 * np.exp(-(kk * .006) ** 2)
-    ph[0, 0] = 0.
-    h = np.real(np.fft.ifft2((rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))) * np.sqrt(ph / 2)))
-    h = (h / h.std()).astype(np.float32)
-    im = bpy.data.images.new(f'ripples-{size}', n, n, float_buffer=True); im.colorspace_settings.name = 'Non-Color'
-    im.pixels.foreach_set(np.repeat(h.ravel(), 4)); im.pack()
-    return im
-
 def boulder_material(tex):
     """a scanned rock's own colour (tex) taken to the grey of the gneiss round the lake, the snow that
     stays on its top, and its foot dark and glossy where the lake wets it (the object's 'water_z':
@@ -808,41 +819,28 @@ def boulders():
         me.uv_layers.new(name='uv').data.foreach_set('uv', d['uv'].astype(np.float32).ravel())
         me.shade_smooth(); me.materials.append(boulder_material(f[:-4] + '.jpg')); kinds.append(me)
     B = P['boulders']
-    for x, y, z, size, above in B:
-        ob = bpy.data.objects.new('boulder', kinds[rng.integers(len(kinds))]); bpy.context.scene.collection.objects.link(ob)
+    for x, y, z, size, above, scan, turn in B:
+        ob = bpy.data.objects.new('boulder', kinds[int(scan) if scan >= 0 else rng.integers(len(kinds))]); bpy.context.scene.collection.objects.link(ob)
         ob.location = Vector(local(np.float64(x), np.float64(y) - .12 * size, np.float64(z)).tolist())
         ob.rotation_euler = (rng.normal(0, .25), rng.normal(0, .25), rng.uniform(0, 2 * math.pi))
         ob.scale = (size * rng.uniform(.8, 1.2), size * rng.uniform(.8, 1.2), size * rng.uniform(.8, 1.3))
+        if scan >= 0:
+            # one set by hand stands as it was scanned
+            ob.rotation_euler = (0., 0., math.radians(turn)); ob.scale = (size,) * 3; ob.location.z += .12 * size
         ob['water_z'] = float(y - above - EYE[1]) if above < 90 else -1e4
     print('boulders', len(B))
+
+# more of a mirror than water is: a photographer brings the reflection up to the scene over it with a
+# graduated filter, and by water's own 1.33 the lake's near half was a dark sheet
+WATER_IOR = 2.1
 
 def water_material():
     mat = bpy.data.materials.new('water'); nt = nodes(mat)
     geo = new(nt, 'ShaderNodeNewGeometry'); pos = geo.outputs['Position']
     sa = new(nt, 'ShaderNodeAttribute'); sa.attribute_name = 'shore'; shore = sa.outputs['Fac']
-    # the wind's ripples: a gust's patch here, a calm there (cat's paws, tens of metres across), and
-    # calm in the lee a few metres out from the shore
-    def tile(im, size):
-        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / size,) * 3; link(nt, pos, mp.inputs['Vector'])
-        t = new(nt, 'ShaderNodeTexImage'); t.image = im; t.projection = 'FLAT'; link(nt, mp.outputs[0], t.inputs['Vector'])
-        return t.outputs['Color']
-    wave = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', tile(ripples(512, 6., .35, .5, 1), 6.), .002),
-                     math_node(nt, 'MULTIPLY', tile(ripples(256, .8, .05, .9, 2), .8), .0005))
-    gust = new(nt, 'ShaderNodeTexNoise'); gust.inputs['Scale'].default_value = .04; gust.inputs['Detail'].default_value = 3.
-    link(nt, pos, gust.inputs['Vector'])
-    paws = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, gust.outputs['Factor'], paws.inputs['Value'])
-    paws.inputs['From Min'].default_value = .42; paws.inputs['From Max'].default_value = .62
-    paws.inputs['To Min'].default_value = .25; paws.inputs['To Max'].default_value = 1.6
-    lee = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, shore, lee.inputs['Value'])
-    lee.inputs['From Min'].default_value = 0.; lee.inputs['From Max'].default_value = 6.; lee.inputs['To Min'].default_value = .3
-    k = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', paws.outputs['Result'], lee.outputs['Result']), 1.8 * float(P['wind']) if 'wind' in P else .9)
-    bump = new(nt, 'ShaderNodeBump'); bump.inputs['Distance'].default_value = 1.; bump.inputs['Strength'].default_value = 1.
-    link(nt, math_node(nt, 'MULTIPLY', wave, k), bump.inputs['Height'])
-    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, bump.outputs['Normal'], b.inputs['Normal'])
-    b.inputs['Roughness'].default_value = .01
-    # more of a mirror than water is: a photographer brings the reflection up to the scene over it with
-    # a graduated filter, and by water's own 1.33 the lake's near half was a dark sheet
-    b.inputs['IOR'].default_value = 2.1
+    # a perfect mirror: the ripples are the phone's, live, and would come twice
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); b.inputs['Roughness'].default_value = 0.
+    b.inputs['IOR'].default_value = WATER_IOR
     # what shows through: the deep's dark green-black, and the stones of the bed in the shallows
     st = new(nt, 'ShaderNodeTexVoronoi'); st.inputs['Scale'].default_value = 2.5; link(nt, pos, st.inputs['Vector'])
     bed = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, st.outputs['Distance'], bed.inputs['Factor'])
@@ -1216,29 +1214,92 @@ def trees():
     gn.links.new(inst.outputs[0], go.inputs[0])
     mod = ob.modifiers.new('forest', 'NODES'); mod.node_group = gn
 
+def night_map():
+    """the stars and the Milky Way that stand behind the view on a December evening, about nine by the
+    clock: the catalogue's stars (stars.py) in their places, brightness and colours, each a spot of a
+    pixel or two. Returns the picture, of azimuth across and height up, and its window: the middle's
+    azimuth, its width, its lowest height and how high it goes, in radians"""
+    D = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stars', 'sky.npz'))
+    lat, sidereal = math.radians(46.), .6 * 15.
+    to = local(*[np.array([c]) for c in P['target']])[0]
+    mid = math.atan2(to[0], to[1]); wide = math.radians(float(P['fov']) + 16.); low, high = math.radians(-1.), math.radians(50.)
+    px = math.radians(float(P['fov'])) / float(P['w']) * 100. / A.scale; W, H = int(wide / px), int((high - low) / px)
+    ra, dec, mag, bv = D['star'].astype(np.float64).T
+    h = np.radians(sidereal - ra); dec = np.radians(dec)
+    up = np.sin(lat) * np.sin(dec) + np.cos(lat) * np.cos(dec) * np.cos(h)
+    e = -np.cos(dec) * np.sin(h); n = np.cos(lat) * np.sin(dec) - np.sin(lat) * np.cos(dec) * np.cos(h)
+    el = np.arcsin(up); x = ((np.arctan2(e, n) - mid + np.pi) % (2 * np.pi) - np.pi + wide / 2) / px - .5; y = (el - low) / px - .5
+    ok = (x > 3) & (x < W - 4) & (y > 3) & (y < H - 4) & (el > 0)
+    x, y, el, mag, bv = x[ok], y[ok], el[ok], mag[ok], bv[ok]
+    # the air low down dims and reddens; the eye and the film hold a wider range than a screen: the
+    # range between bright and faint is drawn in a little
+    air = 1 / (np.sin(el) + .05)
+    flux = 5. * 10 ** (-.4 * .7 * (mag + .2 * air - 2.))
+    t = 4600 * (1 / (.92 * bv + 1.7) + 1 / (.92 * bv + .62))
+    r = np.interp(t, [3000, 4500, 6500, 10000, 20000], [1.5, 1.2, 1., .85, .72]); b = np.interp(t, [3000, 4500, 6500, 10000, 20000], [.45, .75, 1., 1.25, 1.45])
+    col = np.stack([r, np.ones_like(r), b], 1) * flux[:, None]
+    sky = np.zeros((H, W, 3), np.float32)
+    # half as wide again for the brightest, as a lens spreads them
+    s = .55 * (1.5 if A.scale > 60 else 1.) * np.clip(flux, .3, 3.) ** .25
+    xi, yi = np.round(x).astype(int), np.round(y).astype(int)
+    for dy in range(-3, 4):
+        for dx in range(-3, 4):
+            g = np.exp(-((xi + dx - x) ** 2 + (yi + dy - y) ** 2) / (2 * s * s))
+            np.add.at(sky, (yi + dy, xi + dx), (col * g[:, None]).astype(np.float32))
+    # the Milky Way under them, its outlines' steps smoothed and broken up by a finer mottle
+    az = mid - wide / 2 + (np.arange(W) + .5) * px; ey = low + (np.arange(H) + .5) * px
+    rng = np.random.default_rng(5); way = np.zeros((H, W), np.float32)
+    for j0 in range(0, H, 256):
+        E = ey[j0:j0 + 256, None]; X, Y, Z = np.cos(E) * np.sin(az), np.cos(E) * np.cos(az), np.sin(E) * np.ones(W)
+        de = np.arcsin(np.sin(lat) * Z + np.cos(lat) * Y); ha = np.arctan2(-X, np.cos(lat) * Z - np.sin(lat) * Y)
+        m = D['way']; v = np.clip((90 - np.degrees(de)) / 180 * m.shape[0] - .5, 0, m.shape[0] - 1.01); u = ((sidereal - np.degrees(ha)) % 360) / 360 * m.shape[1] - .5
+        i, j = np.floor(u).astype(int), np.floor(v).astype(int); fu, fv = u - i, v - j; i0, i1 = i % m.shape[1], (i + 1) % m.shape[1]
+        a = ((m[j, i0] * (1 - fu) + m[j, i1] * fu) * (1 - fv) + (m[j + 1, i0] * (1 - fu) + m[j + 1, i1] * fu) * fv) / 255.
+        way[j0:j0 + 256] = a * np.clip(E / .25, .2, 1.)
+    mot = np.zeros((H, W), np.float32)
+    for size, w in ((90, .5), (40, .3), (18, .2)):
+        c = size * A.scale / 100 * 2; g = rng.normal(size=(int(H / c) + 3, int(W / c) + 3)).astype(np.float32)
+        yy, xx = np.arange(H) / c, np.arange(W) / c; j, i = yy.astype(int), xx.astype(int); fy, fx = yy - j, xx - i
+        fy = (fy * fy * (3 - 2 * fy))[:, None]; fx = fx * fx * (3 - 2 * fx)
+        mot += w * ((g[j][:, i] * (1 - fx) + g[j][:, i + 1] * fx) * (1 - fy) + (g[j + 1][:, i] * (1 - fx) + g[j + 1][:, i + 1] * fx) * fy)
+    glow = way * np.clip(1 + .45 * mot, .25, 2.)
+    sky += glow[..., None] * np.array([.085, .092, .115], np.float32)
+    # and the stars too faint for the catalogue that make it up, a dust of them where it is bright
+    k = (100. / A.scale) ** 2
+    dust = np.where(rng.random((H, W)) < .035 * k * (glow + .04), .5 * rng.random((H, W)) ** 4 + .05, 0.).astype(np.float32)
+    dust = dust * .6 + .1 * (np.roll(dust, 1, 0) + np.roll(dust, -1, 0) + np.roll(dust, 1, 1) + np.roll(dust, -1, 1))
+    sky += dust[..., None] * np.array([.95, .97, 1.08], np.float32)
+    im = bpy.data.images.new('night', W, H, float_buffer=True); im.colorspace_settings.name = 'Non-Color'
+    im.pixels.foreach_set(np.concatenate([sky, np.ones((H, W, 1), np.float32)], 2).ravel()); im.pack()
+    return im, (mid, wide, low, high - low)
+
 def sky():
     w = bpy.data.worlds.new('sky'); bpy.context.scene.world = w; nt = nodes(w)
-    s = sky_node(nt); bg = new(nt, 'ShaderNodeBackground'); out = new(nt, 'ShaderNodeOutputWorld')
-    link(nt, s.outputs[0], bg.inputs['Color']); link(nt, bg.outputs[0], out.inputs['Surface'])
+    tc = new(nt, 'ShaderNodeTexCoord'); c = sky_colour(nt, tc.outputs['Generated']); bg = new(nt, 'ShaderNodeBackground'); out = new(nt, 'ShaderNodeOutputWorld')
+    link(nt, c, bg.inputs['Color']); link(nt, bg.outputs[0], out.inputs['Surface'])
     if A.sunel < -3:
         # the sky's own light once the sun's has gone: airglow and the towns' far glow low down, deep blue
         # overhead, and the stars, a few bright and many faint; the sky texture has none of them
-        tc = new(nt, 'ShaderNodeTexCoord'); sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, tc.outputs['Generated'], sep.inputs[0])
+        sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, tc.outputs['Generated'], sep.inputs[0])
         up = math_node(nt, 'MAXIMUM', sep.outputs[2], 0.)
         k = min(1., (-3 - A.sunel) / 9.)
         glow = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, math_node(nt, 'POWER', up, .5), glow.inputs['Factor'])
-        glow.inputs['A'].default_value = (.04 * k, .05 * k, .085 * k, 1); glow.inputs['B'].default_value = (.007 * k, .013 * k, .038 * k, 1)
-        vor = new(nt, 'ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 900.; vor.inputs['Randomness'].default_value = 1.
-        link(nt, tc.outputs['Generated'], vor.inputs['Vector'])
-        star = math_node(nt, 'LESS_THAN', vor.outputs['Distance'], .035)
-        sep2 = new(nt, 'ShaderNodeSeparateColor'); link(nt, vor.outputs['Color'], sep2.inputs[0])
-        bright = math_node(nt, 'POWER', sep2.outputs[0], 14.)
-        sv = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', star, bright), math_node(nt, 'GREATER_THAN', up, .02)), .6 * k)
-        stars = new(nt, 'ShaderNodeCombineColor'); [link(nt, sv, stars.inputs[i]) for i in range(3)]
+        glow.inputs['A'].default_value = (.02 * k, .03 * k, .055 * k, 1); glow.inputs['B'].default_value = (.004 * k, .009 * k, .026 * k, 1)
+        im, box = night_map()
+        n = vmath(nt, 'NORMALIZE', tc.outputs['Generated']); q = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, q.inputs[0])
+        el = math_node(nt, 'ARCSINE', q.outputs[2])
+        # from the view's middle, so the window never meets the turn of the circle
+        ca, sa = math.cos(box[0]), math.sin(box[0])
+        ahead = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', q.outputs[0], sa), math_node(nt, 'MULTIPLY', q.outputs[1], ca))
+        right = math_node(nt, 'SUBTRACT', math_node(nt, 'MULTIPLY', q.outputs[0], ca), math_node(nt, 'MULTIPLY', q.outputs[1], sa))
+        u = math_node(nt, 'ADD', math_node(nt, 'DIVIDE', math_node(nt, 'ARCTAN2', right, ahead), box[1]), .5)
+        v = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', el, box[2]), box[3])
+        stars = tex_at(nt, im, u, v)
+        glint = vmath(nt, 'SCALE', stars.outputs['Color']); glint.node.inputs['Scale'].default_value = k
         add = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add.inputs['Factor'].default_value = 1.
-        link(nt, glow.outputs['Result'], add.inputs['A']); link(nt, stars.outputs[0], add.inputs['B'])
+        link(nt, glow.outputs['Result'], add.inputs['A']); link(nt, glint, add.inputs['B'])
         add2 = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add2.inputs['Factor'].default_value = 1.
-        link(nt, s.outputs[0], add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
+        link(nt, c, add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
         link(nt, add2.outputs['Result'], bg.inputs['Color'])
     if -12 < A.sunel < 0:
         # the blue hour: the whole sky still bright with the light the sun sends over the horizon,
@@ -1248,6 +1309,7 @@ def sky():
         dome = bpy.data.lights.new('blue-hour', 'SUN'); dome.energy = 1.5 * w
         dome.angle = math.radians(180.); dome.color = (.36, .5, 1.)
         ob = bpy.data.objects.new('blue-hour', dome); bpy.context.scene.collection.objects.link(ob)
+        ob.visible_glossy = False   # a light, not a thing: the lake showed it as a white disc
     if -4.5 < A.sunel < 2.:
         # the belt of Venus: round sunset the sky opposite the sun is lit pink, low, and the faces that
         # look at it glow, the alpenglow on the Matterhorn's east face from Zermatt. The sky model's own
@@ -1259,15 +1321,28 @@ def sky():
         lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = 22. * w
         lamp.angle = math.radians(25.); lamp.color = (1., .42, .36)
         ob = bpy.data.objects.new('belt', lamp); bpy.context.scene.collection.objects.link(ob)
+        ob.visible_glossy = False
         ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     if A.sunel < -6 and A.moon > 0:
         # the moon high opposite the sun, as the renderer has it; its strength a share of the sun's
         az = math.radians(A.sunaz)
         d = Vector((-math.sin(az), -math.cos(az), .8)).normalized()   # towards the moon, in Blender's axes (y north)
         lamp = bpy.data.lights.new('moon', 'SUN'); lamp.energy = 2. * A.moon / .0025
-        lamp.angle = math.radians(.5); lamp.color = (.8, .87, 1.)
+        lamp.angle = math.radians(.5); lamp.color = (.66, .8, 1.)
         ob = bpy.data.objects.new('moon', lamp); bpy.context.scene.collection.objects.link(ob)
         ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+
+def far_ridge():
+    """the mountains towards a low sun, past the survey's edge (--ridge): a wall that only casts its
+    shadow, so the first light finds the summit and the last leaves it"""
+    H, D = [float(c) for c in A.ridge.split(',')]
+    if D <= 0: return
+    az = math.radians(A.sunaz); to = np.array([math.sin(az), math.cos(az)]); along = np.array([to[1], -to[0]])
+    c = local(*[np.array([v], np.float64) for v in P['target']])[0][:2] + to * D
+    top = H - EYE[1] - float(c @ c) / (2 * 6371000.) * .87
+    a, b = c - along * 60000., c + along * 60000.
+    ob = mesh('far-ridge', np.array([[*a, -4000.], [*b, -4000.], [*b, top], [*a, top]]), np.arange(4), np.array([4]))
+    ob.visible_camera = ob.visible_glossy = ob.visible_diffuse = ob.visible_transmission = False
 
 def camera():
     sc = bpy.context.scene
@@ -1346,7 +1421,7 @@ def render():
     sc.cycles.samples = A.samples; sc.cycles.use_denoising = True
     sc.cycles.denoiser = 'OPTIX' if kind == 'OPTIX' else 'OPENIMAGEDENOISE'
     sc.cycles.max_bounces = 6; sc.cycles.diffuse_bounces = 3; sc.cycles.glossy_bounces = 2; sc.cycles.transmission_bounces = 2
-    sc.render.film_transparent = A.transparent
+    sc.render.film_transparent = True
     # each pixel's own square, as the depth pass sees it: a wider filter blended the mountain a pixel
     # and more into what the depth map calls sky, where nothing on the phone takes it apart again
     sc.cycles.pixel_filter_type = 'BOX'; sc.cycles.filter_width = 1.
@@ -1355,7 +1430,20 @@ def render():
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
     sc.render.filepath = os.path.abspath(exr)
     bpy.ops.render.render(write_still=True)
-    tone(exr, A.out)
+    tone(exr, A.out, bare_sky())
+
+def bare_sky():
+    """the sky alone, behind the land: its own quick frame, laid under by the land's alpha (tone), so
+    that a skyline's pixel is a known share of the one and of the other, as matte.py takes it apart"""
+    sc = bpy.context.scene
+    for ob in sc.objects:
+        if ob.type != 'CAMERA': ob.hide_render = True
+    sc.render.film_transparent = False; sc.cycles.samples = 32; sc.cycles.use_denoising = False
+    exr = os.path.splitext(A.out)[0] + '.sky.exr'; sc.render.filepath = os.path.abspath(exr)
+    bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(os.path.abspath(exr)); w, h = im.size
+    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px)
+    return px.reshape(h, w, 4)[..., :3]
 
 def blur(a, r):
     """a soft spread of r pixels: three box passes each way, near enough a Gaussian"""
@@ -1365,15 +1453,15 @@ def blur(a, r):
             a = (np.take(c, range(2 * r + 1, c.shape[axis]), axis) - np.take(c, range(0, c.shape[axis] - 2 * r - 1), axis)) / (2 * r + 1)
     return a
 
-def tone(exr, png):
+def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
     puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape"""
     im = bpy.data.images.load(os.path.abspath(exr)); w, h = im.size
     px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
-    alpha = px[..., 3:4] if A.transparent else np.ones((h, w, 1), np.float32)
+    alpha = px[..., 3:4]
     px = px[..., :3]
     lum = px @ np.array([.2126, .7152, .0722], np.float32)
-    seen = alpha[..., 0] > .5
+    seen = alpha[..., 0] > .95
     # metered as a photographer would, on the scene and not its lights: the lamps, lit windows and
     # their pools on the snow left out, or a lit village set the dusk mountains near black
     l = lum[seen]; l = l[l < 4 * np.median(l)]
@@ -1386,17 +1474,21 @@ def tone(exr, png):
     c = c + (.08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)) * (alpha > .999)
     # the curve on the surface's own colour, not on its colour times its coverage: the curve is not a
     # straight line, and an edge pixel's colour divided back out after it came out up to white, a
-    # pale rim along every skyline that the phone's moves showed as a halo
-    c = c / np.maximum(alpha, 1e-3)
-    c = c * (1 + c / 4.) / (1 + c)                      # Reinhard, white at 2
-    c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055)
-    out = bpy.data.images.new('frame', w, h, alpha=A.transparent)
-    # straight alpha, as a PNG holds it: the edge pixel's own colour, and how much of it there is
-    rgba = np.concatenate([np.clip(c, 0, 1), alpha], 2)
-    out.pixels.foreach_set(rgba.ravel()); out.filepath_raw = os.path.abspath(png); out.file_format = 'PNG'; out.save()
+    # pale rim along every skyline that the phone's moves showed as a halo. The sky is laid under after it
+    def curve(c):
+        c = c * (1 + c / 4.) / (1 + c)                  # Reinhard, white at 2
+        return np.clip(np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055), 0, 1)
+    land = curve(c / np.maximum(alpha, 1e-3)); sky = curve(back * (A.key / key) * 2 ** A.exposure)
+    def save(path, rgb):
+        out = bpy.data.images.new('frame', w, h, alpha=False)
+        out.pixels.foreach_set(np.concatenate([rgb, np.ones((h, w, 1))], 2).astype(np.float32).ravel())
+        out.filepath_raw = os.path.abspath(path); out.file_format = 'PNG'; out.save()
+    save(png, land * alpha + sky * (1 - alpha))
+    # how much of each pixel the land covers, for matte.py
+    save(os.path.splitext(png)[0] + '.cover.png', np.repeat(alpha, 3, 2))
     print('key', key)
 
-clear(); ground(); buildings(); trees(); sky(); lamps(); camera()
+clear(); ground(); buildings(); trees(); sky(); far_ridge(); lamps(); camera()
 def probe():
     sc = bpy.context.scene; cam = sc.camera; dg = bpy.context.evaluated_depsgraph_get()
     W, H = float(P['w']), float(P['h']); f = (W / 2) / math.tan(math.radians(float(P['fov'])) / 2)

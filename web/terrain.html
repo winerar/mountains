@@ -106,7 +106,6 @@ uniform vec3 eye, fwd, right, up;
 uniform float focal, exposure, snowAlt, cloudAlt, cloudAmount, seed;
 uniform float cloudThick, cirrus, cloudGain;
 uniform vec3 cloudFwd, cloudRight;   // the view's heading and its right, level: the deck's pattern is laid out along them
-uniform int skyOnly;   // 1: the sky alone, for a place drawn by Blender to be laid over (bake.py)
 uniform int cloudTex;                // 1: the deck's plan, for the phone (see main)
 uniform vec2 cloudQ;                 // the plan's rows: the deck's height over the eye per metre ahead, at its bottom and top
 uniform vec3 satSun;
@@ -1962,9 +1961,7 @@ void main() {
   vec2 uv = (gl_FragCoord.xy + shift + jitter - res * 0.5) / focal;
   vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
   vec3 pos;
-  // the sky behind Blender's land is the sky, not this renderer's own ridge: its ridge a pixel higher
-  // than Blender's stood along every skyline as a dark outline
-  float t = skyOnly == 1 ? -1. : march(eye, rd, 90000., pos);
+  float t = march(eye, rd, 90000., pos);
   if (depthOut == 1) {
     // disparity, 1 at 10 m, 0 for the sky, in 16 bits over red and green
     // still water is a mirror: what shows in it is as far as the reflected ray goes
@@ -2107,21 +2104,23 @@ function texture(unit, img, internal, format, filter) {
 const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
 (async () => {
   const meta = await (await fetch(name + ".json")).json();
-  const demImg = await image(name + ".png"), coverImg = await image(name + "-cover.png"), colorImg = q.get("nocolor") ? null : await image(name + "-color.png");
+  // the deck's plan draws no ground: the surveys' pictures, a gigabyte once decoded, stay on the disk
+  const deck = !!q.get("cloudtex"), pic = src => deck ? null : image(src);
+  const demImg = await image(name + ".png"), coverImg = await pic(name + "-cover.png"), colorImg = q.get("nocolor") ? null : await pic(name + "-color.png");
   const detMeta = await fetch(name + "-detail.json").then(r => r.ok ? r.json() : null).catch(() => null);
-  const detImg = detMeta ? await image(name + "-detail.png") : null, detWImg = detMeta ? await image(name + "-detail-w.png") : null;
-  const rockImg = await image(name + "-rock.png");
+  const detImg = detMeta ? await pic(name + "-detail.png") : null, detWImg = detMeta ? await pic(name + "-detail-w.png") : null;
+  const rockImg = await pic(name + "-rock.png");
   const nearTag = q.get("near"), nearMeta = nearTag ? await fetch(`${name}-near-${nearTag}.json`).then(r => r.ok ? r.json() : null).catch(() => null) : null;
-  let nearImg = nearMeta ? await image(`${name}-near-${nearTag}.png`) : null;
-  if (nearTag && !nearImg) throw new Error("no near heights for " + nearTag);
-  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await image(`snow/${q.get("dem")}-near-${nearTag}.png`));
+  let nearImg = nearMeta ? await pic(`${name}-near-${nearTag}.png`) : null;
+  if (nearTag && !nearImg && !deck) throw new Error("no near heights for " + nearTag);
+  if (nearImg && q.get("snowcover") === "1") nearImg = await underSnow(nearImg, await pic(`snow/${q.get("dem")}-near-${nearTag}.png`));
   const bldMeta = q.get("bld") === "0" ? null : await fetch(name + "-bld.json").then(r => r.ok ? r.json() : null).catch(() => null);
   // the roofs' distance to a step is in the alpha: read as it is, not through a premultiplied copy,
   // which would round the heights in the same texel where the alpha is low
-  const bldImg = bldMeta ? await image(name + "-bld.png") : null, bldStepImg = bldMeta ? await image(name + "-bldstep.png") : null, bld2Img = bldMeta ? await image(name + "-bld2.png") : null, laneImg = bldMeta ? await image(name + "-lane.png") : null;
+  const bldImg = bldMeta ? await pic(name + "-bld.png") : null, bldStepImg = bldMeta ? await pic(name + "-bldstep.png") : null, bld2Img = bldMeta ? await pic(name + "-bld2.png") : null, laneImg = bldMeta ? await pic(name + "-lane.png") : null;
   const json = f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null);
-  const orthoMeta = q.get("ortho") === "0" ? null : await json(name + "-ortho.json"), orthoImg = orthoMeta ? await image(name + "-ortho.png") : null;
-  const canopyMeta = q.get("canopy") === "0" ? null : await json(name + "-canopy.json"), canopyImg = canopyMeta ? await image(name + "-canopy.png") : null;
+  const orthoMeta = q.get("ortho") === "0" ? null : await json(name + "-ortho.json"), orthoImg = orthoMeta ? await pic(name + "-ortho.png") : null;
+  const canopyMeta = q.get("canopy") === "0" ? null : await json(name + "-canopy.json"), canopyImg = canopyMeta ? await pic(name + "-canopy.png") : null;
   const merc = (la, lo) => { const n = 2 ** meta.z, s = Math.sin(la * rad);
     return [((lo + 180) / 360 * n * 256 - meta.ox) * meta.m, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n * 256 - meta.oy) * meta.m]; };
   const cv = document.createElement("canvas"); cv.width = meta.w; cv.height = meta.h;
@@ -2229,7 +2228,7 @@ const dirOf = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(
   gl.uniform1f(u("cloudAlt"), cloudAlt || ey + 2500); gl.uniform1f(u("cloudAmount"), cloudAmount); gl.uniform1f(u("seed"), seed);
   const level = v => norm([v[0], 0, v[2]]);
   gl.uniform1f(u("cloudThick"), +(q.get("cloudthick") || 1200)); gl.uniform1f(u("cirrus"), +(q.get("cirrus") || 0)); gl.uniform1f(u("cloudGain"), +(q.get("cloudgain") || 1)); gl.uniform3fv(u("cloudFwd"), level(f)); gl.uniform3fv(u("cloudRight"), level(r));
-  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform1i(u("skyOnly"), q.get("skyonly") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
+  gl.uniform1i(u("cloudTex"), q.get("cloudtex") ? 1 : 0); gl.uniform2fv(u("cloudQ"), (q.get("cloudq") || "0.015,0.6").split(",").map(Number));
   gl.uniform3fv(u("sun"), sun); gl.uniform3fv(u("moon"), moon); gl.uniform1f(u("sunI"), sunI); gl.uniform1f(u("moonI"), moonI);
   gl.uniform1f(u("camAlt"), camAlt); gl.uniform1f(u("haze"), haze); gl.uniform1f(u("fogTop"), fogTop); gl.uniform1f(u("wind"), +(q.get("wind") || 1)); gl.uniform1f(u("lights"), +(q.get("lights") || 0)); gl.uniform1i(u("hstyle"), +(q.get("hs") || 0)); gl.uniform1f(u("beds"), +(q.get("beds") ?? 1)); gl.uniform2fv(u("ridge"), (q.get("ridge") || "0,0").split(",").map(Number)); gl.uniform1f(u("fogDensity"), fogDensity); gl.uniform3fv(u("satSun"), satSun); gl.uniform1f(u("pole"), view[0] > 0 ? -1 : 1);
   gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);

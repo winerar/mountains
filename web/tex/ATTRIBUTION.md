@@ -22,3 +22,6 @@ and Rico Cilliers.
 
 Boulders in rocks/, thinned to a few thousand triangles, their colour at 512: boulder_01 and
 namaqualand_boulder_02 to 06 from [Poly Haven](https://polyhaven.com), CC0.
+
+The stars and the Milky Way in blender/stars: [d3-celestial](https://github.com/ofrohn/d3-celestial) by
+Olaf Frohn, BSD (its LICENSE beside them).

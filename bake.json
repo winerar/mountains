@@ -2,33 +2,32 @@
   "zermatt": {
     "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1",
     "depth": "sunaz=165&sunel=20",
-    "dusk": 0.59,
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": true,
     "blender": {"samples": 256, "key": {"day": 0.085, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
-      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85&skyonly=1",
-      "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5&skyonly=1",
-      "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8&skyonly=1",
-      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45&skyonly=1",
-      "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006&skyonly=1"
+      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
+      "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
+      "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45",
+      "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
     }
   },
   "riffelsee": {
     "view": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1",
     "depth": "sunaz=100&sunel=38",
-    "dusk": 0.575,
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": false,
-  "blender": {"samples": 256, "key": {"day": 0.3, "sunrise": 0.17, "evening": 0.18, "twilight": 0.06, "night": 0.07}},
+  "blender": {"samples": 256, "key": {"day": 0.3, "sunrise": 0.14, "evening": 0.13, "twilight": 0.045, "night": 0.016}},
     "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
+    "stones": [[1050, 22, 2.9, 0, 20], [890, 20.5, 1.0, 3, 80], [1190, 19.5, 0.6, 5, 200], [830, 24, 0.5, 2, 10]],
     "times": {
-      "day": "sunaz=160&sunel=26&haze=0.5&exp=0.85&skyonly=1",
-      "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&skyonly=1",
-      "evening": "sunaz=262&sunel=0.8&haze=1.8&exp=0.85&skyonly=1",
-      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&skyonly=1",
-      "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006&skyonly=1"
+      "day": "sunaz=160&sunel=26&haze=0.5&exp=0.85",
+      "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3",
+      "evening": "sunaz=262&sunel=0.8&haze=1.8&exp=0.85",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
+      "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"
     }
   }
 }
