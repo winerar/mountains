@@ -10,10 +10,10 @@ from mathutils import Vector
 SPAN, Q0, Q1 = 16000., .015, .5   # as in Places.kt and bake.json's cloudq
 BASE = 5200.                      # the deck's base, metres over the sea
 RE = 6371000.
-# the deck in three sheets by distance, each with its own grid: from, to, metres a voxel. One volume
-# for all the clouds of a sheet: Cycles prepares every object's volume by itself, seconds for each
-SHEETS = ((3000., 18000., 14.), (18000., 45000., 28.), (45000., 100000., 56.))
-OPAQUE = .035                     # extinction a metre in the thick of it: opaque within a hundred metres
+# the deck in three sheets by distance: from, to, metres a voxel. One volume for
+# all the clouds of a sheet: Cycles takes seconds to prepare each object's
+SHEETS = ((3000., 16000., 8.), (16000., 45000., 24.), (45000., 100000., 56.))
+OPAQUE = .06                      # extinction a metre in the thick of it: opaque within some fifty metres
 
 def smooth(a, b, x):
     x = np.clip((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x)
@@ -60,11 +60,18 @@ def heap(rng, width, height, ragged, vox):
             if z + r > top: break
             z += r * .75; r *= rng.uniform(.75, .92); p = p + rng.normal(size=2) * r * .3
             if r < 60: break
-    # air torn in at the edges, finer and finer
-    for cell, amp in ((420, 60), (180, 34), (80, 20), (40, 12)): field += noise(rng, shape, cell / vox) * amp * ragged
+    # only what the bubbles reach is worth the noise
+    on = [np.nonzero((field > -120).any(tuple(k for k in range(3) if k != ax)))[0] for ax in range(3)]
+    if not len(on[0]): return None
+    at = [int(o[0]) for o in on]; field = field[tuple(slice(o[0], o[-1] + 1) for o in on)]; shape = list(field.shape); mid = mid - np.array(at) * vox
+    # air torn in at the edges, finer and finer: round heads between sharp creases, as the bubbles
+    # themselves are, and more of it low down and on a small cloud, which is drying out
+    up = (np.arange(shape[2]) * vox / height).astype(np.float32)[None, None, :]; torn = ragged * (1.25 - .5 * np.clip(up, 0, 1))
+    for cell, amp in ((420, 60), (180, 46), (85, 46), (42, 30), (21, 14)):
+        if cell > 1.6 * vox: field += (.55 - 1.6 * np.abs(noise(rng, shape, cell / vox))) * amp * torn
     z = (np.arange(shape[2]) * vox).astype(np.float32)[None, None, :]
     floor = 70. + 26. * noise(rng, shape[:2] + [1], 300 / vox)
-    dens = np.clip(field / max(38., 1.4 * vox), 0, 1) * smooth(-30., 40., z - floor)
+    dens = np.clip(field / max(20., 1.4 * vox), 0, 1) * smooth(-30., 40., z - floor)
     dens[dens < .004] = 0.
     on = [np.nonzero(dens.any(tuple(k for k in range(3) if k != ax)))[0] for ax in range(3)]
     if not len(on[0]): return None
@@ -98,55 +105,60 @@ def camera(ahead):
     cam.custom_mode = 'INTERNAL'; cam.custom_shader = t
     return ob
 
-def place(eye, ahead, cover, seed=5):
+def volume(vdb, name, dens, vox, mat):
+    g = vdb.FloatGrid(); step = 128
+    for i in range(0, dens.shape[1], step): g.copyFromArray(dens[:, i:i + step].astype(np.float32) / 255, ijk=(0, i, 0), tolerance=.004)
+    g.name = 'density'; g.gridClass = vdb.GridClass.FOG_VOLUME
+    g.transform = vdb.createLinearTransform(voxelSize=vox)
+    path = os.path.join(bpy.app.tempdir, name + '.vdb'); vdb.write(path, grids=[g])
+    v = bpy.data.volumes.new(name); v.filepath = path; v.materials.append(mat)
+    return v
+
+def place(eye, ahead, cover, seed):
     """the clouds about the sky: near ones apart, as the view shows them one by one. Those at an edge of
     the deck stand a repeat over too, past the other edge, for light and shade"""
     import openvdb as vdb
     # width, height, how torn, how often
-    kinds = np.array([(900, 260, 1.25, .16), (1300, 420, 1.1, .2), (1700, 620, 1., .2), (2300, 850, 1., .15), (2800, 1150, .95, .08), (1900, 1000, 1., .1), (600, 170, 1.5, .11)])
-    rng = np.random.default_rng(seed); up = BASE - eye; side = 2500.
+    kinds = np.array([(700, 200, 1.3, .2), (1000, 330, 1.15, .22), (1400, 520, 1.05, .2), (1900, 740, 1., .12), (2400, 950, .95, .05), (1500, 800, 1., .08), (500, 130, 1.5, .13)])
+    rng = np.random.default_rng(seed); up = BASE - eye; side = 1500.; turn = math.atan2(-ahead[0], ahead[1])
     mat, mul = material(OPAQUE); taken, z0, z1 = [], SHEETS[0][0], SHEETS[-1][1]
-    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 5000.) / v), int(1700. / v)), np.float32) for a, b, v in SHEETS]
+    # bytes: the fine sheet is nearly a billion voxels
+    grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1500. / v)), np.uint8) for a, b, v in SHEETS]
+    drop = lambda d: d * d / (2 * RE)   # the earth curves away beneath
     area, want = 0., cover * SPAN * (z1 - z0)
-    for _ in range(4000):
+    for _ in range(6000):
         if area > want: break
         x, z = rng.uniform(-SPAN / 2, SPAN / 2), z0 + (z1 - z0) * rng.uniform() ** 1.5
         # far off they stand one behind another: as many there would close into a wall along the horizon
         if rng.uniform() > (min(1., 14000. / z)) ** .8: continue
         # patches of a few km with more, and clear lanes between them
         lane = math.sin(2 * math.pi * x / SPAN + z / 5200.) + math.sin(4 * math.pi * x / SPAN - z / 3100. + 2.)
-        if lane < rng.uniform(-1.6, 1.2): continue
-        w, h, torn, _ = kinds[rng.choice(len(kinds), p=kinds[:, 3])]; w *= rng.uniform(.8, 1.2); h *= rng.uniform(.8, 1.15); 
+        if lane < rng.uniform(-1.4, 1.2): continue
+        w, h, torn, _ = kinds[rng.choice(len(kinds), p=kinds[:, 3])]; w *= rng.uniform(.8, 1.2); h *= rng.uniform(.8, 1.15)
         # the phone draws the plan in or out across by the distance (Parallax.kt, squash): the clouds are
         # drawn out as much, so they come out as they are
         wide = math.sqrt(4 * up / z); r = w / 2 * max(1., wide)
-        if any(math.hypot((x - a + SPAN / 2) % SPAN - SPAN / 2, z - b) < .85 * (r + c) for a, b, c in taken): continue
+        if any(math.hypot((x - a + SPAN / 2) % SPAN - SPAN / 2, (z - b) * .8) < r + c for a, b, c in taken): continue
         taken.append((x, z, r)); area += math.pi * r * r * .7
-        n = [a <= z < b for a, b, _ in SHEETS].index(True); (a, _, vox), G = SHEETS[n], grids[n]
+        n = [a <= z < b for a, b, _ in SHEETS].index(True); a, _, vox = SHEETS[n]
         got = heap(rng, w, h, torn, vox)
         if got is None: continue
         dens, off = got; off[0] *= wide
         at = np.arange(int(dens.shape[0] * wide)) / wide; i = np.minimum(at.astype(int), dens.shape[0] - 1); j = np.minimum(i + 1, dens.shape[0] - 1)
         t = (at - i).astype(np.float32)[:, None, None]; dens = dens[i] * (1 - t) + dens[j] * t
+        dens = (dens * 255 + .5).astype(np.uint8); G = grids[n]
         for k in (-1, 0, 1):
-            at = np.round(np.array([x + k * SPAN + off[0] + SPAN / 2 + side, z + off[1] - a + 2500., off[2]]) / vox).astype(int)
+            at = np.round(np.array([x + k * SPAN + off[0] + SPAN / 2 + side, z + off[1] - a + side, off[2]]) / vox).astype(int)
             lo, hi = np.maximum(at, 0), np.minimum(at + dens.shape, G.shape)
             if (lo >= hi).any(): continue
             g = G[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]; np.maximum(g, dens[tuple(slice(l - t, u - t) for l, u, t in zip(lo, hi, at))], out=g)
-    turn = math.atan2(-ahead[0], ahead[1])
     for n, ((a, b, vox), G) in enumerate(zip(SHEETS, grids)):
-        g = vdb.FloatGrid(); g.copyFromArray(G, tolerance=.004); g.name = 'density'; g.gridClass = vdb.GridClass.FOG_VOLUME
-        g.transform = vdb.createLinearTransform(voxelSize=vox)
-        path = os.path.join(bpy.app.tempdir, f'clouds{n}.vdb'); vdb.write(path, grids=[g])
-        v = bpy.data.volumes.new(f'clouds{n}'); v.filepath = path; v.materials.append(mat)
-        ob = bpy.data.objects.new(f'clouds{n}', v); bpy.context.scene.collection.objects.link(ob)
-        right, z = -SPAN / 2 - side, a - 2500.
-        ob.rotation_euler = (0, 0, turn)
-        # the earth curves away beneath: each sheet a tilted plane, touching the curve's chord
-        ob.rotation_mode = 'ZXY'; drop = lambda d: d * d / (2 * RE); tilt = math.atan2(drop(b) - drop(a), b - a); ob.rotation_euler[0] = -tilt
-        base = up - drop(a) + 2500. * math.tan(tilt)
-        ob.location = (ahead[1] * right + ahead[0] * z, -ahead[0] * right + ahead[1] * z, base - 70.)
-    print('clouds', len(taken))
+        ob = bpy.data.objects.new(f'clouds{n}', volume(vdb, f'clouds{n}', G, vox, mat)); bpy.context.scene.collection.objects.link(ob)
+        tilt = math.atan2(drop(b) - drop(a), b - a)   # each sheet a tilted plane along the curve's chord
+        x, z = -SPAN / 2 - side, a - side
+        ob.rotation_mode = 'ZXY'; ob.rotation_euler = (-tilt, 0, turn)
+        ob.location = (ahead[1] * x + ahead[0] * z, -ahead[0] * x + ahead[1] * z, up - drop(a) + side * math.tan(tilt) - 70.)
+    print('clouds', len(taken), 'near', sum(z < SHEETS[0][1] for _, z, _ in taken))
     return mul
 
 def ground(eye):
@@ -161,7 +173,7 @@ def ground(eye):
 def shoot(path, samples, w, h, bounces, denoise=True, clear=True):
     sc = bpy.context.scene; c = sc.cycles
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
-    c.samples = samples; c.use_denoising = denoise; c.max_bounces = c.volume_bounces = bounces; c.transparent_max_bounces = 64
+    c.samples = samples; c.use_denoising = denoise; c.max_bounces = c.volume_bounces = bounces; c.use_light_tree = False; c.transparent_max_bounces = 64
     c.use_adaptive_sampling = True; c.adaptive_threshold = .02
     sc.render.film_transparent = clear; c.pixel_filter_type = 'BOX'; c.filter_width = 1.
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
@@ -169,7 +181,7 @@ def shoot(path, samples, w, h, bounces, denoise=True, clear=True):
     im = bpy.data.images.load(sc.render.filepath); px = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(px)
     return px.reshape(im.size[1], im.size[0], 4)
 
-def deck(out, eye, target, w, h, samples, cover, bounces, crop=None):
+def deck(out, eye, target, w, h, samples, cover, bounces, crop=None, seed=5):
     """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, and the clear sky
     behind, bottom row first"""
     ahead = np.array(target[:2]) / math.hypot(*target[:2])
@@ -177,7 +189,7 @@ def deck(out, eye, target, w, h, samples, cover, bounces, crop=None):
     if crop:   # a part of the plan, the rest left clear
         x, y, cw, ch = map(float, crop.split(',')); r.use_border = True
         r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x / w, (x + cw) / w, 1 - (y + ch) / h, 1 - y / h
-    mul = place(eye, ahead, cover)
+    mul = place(eye, ahead, cover, seed)
     a = shoot(out + '.exr', samples, w, h, bounces)
     # how much cloud a ray goes through: the same clouds, so thin that few get opaque
     mul.inputs[1].default_value = OPAQUE * .05
