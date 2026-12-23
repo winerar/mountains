@@ -1022,8 +1022,8 @@ def sky():
         az = math.radians(A.sunaz)
         d = Vector((-math.sin(az), -math.cos(az), math.tan(math.radians(6.)))).normalized()
         w = max(0., 1. - abs(A.sunel + 1.) / 3.5)
-        lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = 5. * w
-        lamp.angle = math.radians(25.); lamp.color = (1., .5, .45)
+        lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = 14. * w
+        lamp.angle = math.radians(25.); lamp.color = (1., .42, .36)
         ob = bpy.data.objects.new('belt', lamp); bpy.context.scene.collection.objects.link(ob)
         ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     if A.sunel < -6 and A.moon > 0:
