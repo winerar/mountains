@@ -375,31 +375,35 @@ float airs() {
   float ta = time * 6.2832 / 3600.;
   return mix(smoothstep(.22, .78, noise(vec2(cos(ta), sin(ta)) * 6.4 + 17.)), 1., smoothstep(.35, .8, weather.z));
 }
-// how far the wind has moved what shows at q of the near reeds' layer, in frame pixels, m of them to a
+// how far the wind has moved what shows at q of strand k of the near reeds, in frame pixels, m of them to a
 // metre: reeds bend like rods held at the foot, the tips most, leaning with each gust that runs through the
-// stand and swinging back past upright at a reed's own pace, neighbours nearly together; leaves tremble.
+// stand and swinging back past upright. The gust is one for them all; how far each strand gives to it, how soon and
+// at what pace it swings is its own, so neighbours cross and part. Leaves tremble.
 // up is how high over the foot, and below it their image in the water does the same
-vec2 sway(vec2 q, float m, float up) {
-  float h = min(abs(up) / m, 3.), x = q.x / m;
+vec2 sway(vec2 q, float m, float up, float k) {
+  float h = min(abs(up) / m, 3.), x = q.x / m, own = hash(vec2(k, 4.7));
   float wind = (.3 + .7 * weather.z) * mix(.4, 1., airs());
-  float gust = noise(vec2((x - time * (1.5 + 5. * wind)) * .22, time * .13));
+  float gust = noise(vec2((x - time * (1.5 + 5. * wind)) * .22 - own * .25, time * .13));
   gust = mix(gust, smoothstep(.2, .8, gust), .6);
-  // the paces are the same all over and only the beats differ: paces of their own would drift apart, and
+  // along a strand the paces are the same and only the beats differ: paces of their own would drift apart, and
   // tear one leaf from the next
-  float beat = noise(vec2(x * 1.7, 3.1)) * 5. + noise(vec2(x * 5.3, 8.7)) * 1.8 - h * .5;
-  float swing = .65 * sin(time * 4.6 + beat) + .35 * sin(time * 7.1 + beat * 1.6 + 2.);
-  float bend = pow(h / 2.4, 1.7) * wind * (.42 * gust - .09 + (.05 + .17 * gust) * swing);
-  vec2 leaf = vec2(x, h) * 4.5;
+  float pace = 3.7 + 2. * hash(vec2(k, 1.3)), beat = noise(vec2(x * 1.7 + k * 7.3, 3.1)) * 5. + noise(vec2(x * 5.3 + k * 3.9, 8.7)) * 1.8 - h * .5 + k * 2.4;
+  float swing = .65 * sin(time * pace + beat) + .35 * sin(time * pace * 1.54 + beat * 1.6 + 2.);
+  float bend = pow(h / 2.4, 1.7) * wind * ((.7 + .6 * own) * (.42 * gust - .09) + (.07 + .2 * gust) * swing);
+  vec2 leaf = vec2(x + k * 5., h) * 4.5;
   vec2 tremble = vec2(sin(time * 15. + noise(leaf) * 9.), sin(time * 12. + noise(leaf + 31.) * 9.)) * .009 * wind * (.3 + gust) * min(h, 1.);
   // a rod that leans is lower
   return vec2(bend + tremble.x, (tremble.y - .6 * bend * bend / max(h, .3)) * (up < 0. ? -1. : 1.)) * m * life;
 }
-// the layer holds the frame's rows from half its height down to nine tenths (STAND in bake.py)
-vec4 reedAt(vec2 q) {
-  vec2 uv = uvOf(q); uv.y = (uv.y - .5) / .4;
-  if (uv.y <= 0. || uv.y >= 1.) return vec4(0);
-  vec4 c = textureLod(rds, uv, 0.);
-  if (fade > 0.) { vec4 n = textureLod(rdsn, uv, 0.); c = vec4(mix(c.rgb, n.rgb, fade), mix(c.a, n.a, fade)); }
+// strand k of the reeds there, its colour times how much it hides. The picture holds the six two by two, each the
+// frame's left and right ends side by side (SIDE and ROWS in bake.py)
+vec4 reedAt(vec2 q, float k) {
+  vec2 uv = uvOf(q); uv.y = (uv.y - .53) / .31;
+  uv.x = uv.x < .5 ? min(uv.x / .52, .5) : max(1. - (1. - uv.x) / .52, .5);
+  if (uv.y <= 0. || uv.y >= 1. || uv.x <= .001 || uv.x >= .999) return vec4(0);
+  uv = (uv + vec2(mod(k, 2.), floor(k / 2.))) / vec2(2., 3.);
+  vec4 c = textureLod(rds, uv, 0.); c.rgb *= c.a;
+  if (fade > 0.) { vec4 n = textureLod(rdsn, uv, 0.); c = mix(c, vec4(n.rgb * n.a, n.a), fade); }
   return c;
 }
 // still water: the lake's plane, eye metres below the lens. Wave trains spread about the wind
@@ -827,14 +831,15 @@ void main() {
       // the deck is baked with a few clouds (.5); with fewer they go one by one, each whole, by their turn: cut
       // down to its heart a cloud lost its billows. And so they do as the overcast closes over them
       float few = max(.75 - 1.5 * cl, 1.15 * smoothstep(.35, 1., over)), a2 = al;
-      if (few > 0.) a2 *= smoothstep(few - .02, few + .02, pl.g);
+      if (few > 0.) a2 *= smoothstep(few - .05, few + .05, pl.g);
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
       float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - pl.b) * smoothstep(-.03, .01, w.y) : 0.;
       if (over > 0.) {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
-        // where it is thin, at a patch's edge, the light comes through
-        sheet *= 1. + .55 * (1. - sh) * (1. - .5 * pl.b);
+        // where it is thin, at a patch's edge, the light comes through: grey over the blue, it was a stain. And
+        // while there is sky between the patches, the light from there is on them too
+        sheet = mix(sheet * mix(1.35, 1., over), grey * mix(1.6, 1.3, over), smoothstep(0., .9, 1. - sh));
         // before the sun is up over the clouds or as it goes under them it shines through the gap over the
         // horizon, and lights the bellies from below, less and less overhead
         float under = low.a * (.85 * smoothstep(.2, .03, w.y) + .22 * smoothstep(.5, .1, w.y) * smoothstep(.35, .75, pl.b));
@@ -914,18 +919,20 @@ void main() {
     float m = mix(reedy.x, reedy.y, smoothstep(-.1, .1, r.x / src.y)) * f / 10., up = r.y - horizon * src.y + eye * m;
     // under the foot it is their image, and ripples with the water
     float under = life * smoothstep(0., .3 * m, -up);
-    r += rp.xy * under; r -= sway(r, m, up);
-    vec4 rd = reedAt(r);
-    if (under > 0. && rp.w > .7 * px) {
-      // the unseen wavelets stretch it, as they do the mirror
-      float j = hash(floor(still / px) + 9.1), n = 1.; rd.rgb *= rd.a;
-      for (int k = 0; k < 6; k++) {
-        float o = (float(k) + j) / 6. - .5;
-        vec4 t = reedAt(r + vec2(o * .3, o * 2.) * rp.w * under); rd += vec4(t.rgb * t.a, t.a); n += 1.;
-      }
-      rd = vec4(rd.rgb / max(rd.a, 1e-3), rd.a / n);
+    r += rp.xy * under;
+    // the unseen wavelets stretch it, as they do the mirror
+    bool drawn = under > 0. && rp.w > .7 * px;
+    float j = hash(floor(still / px) + 9.1);
+    vec4 rd = vec4(0);
+    for (int k = 0; k < 6; k++) {
+      vec2 at = r - sway(r, m, up, float(k)); vec4 one = vec4(0);
+      if (drawn) for (int n = 0; n < 3; n++) {
+        float o = (float(n) + j) / 3. - .5;
+        one += reedAt(at + vec2(o * .3, o * 2.) * rp.w * under, float(k)) / 3.;
+      } else one = reedAt(at, float(k));
+      rd = one + rd * (1. - one.a);
     }
-    rd.rgb *= mix(1., rp.z, .85 * under);
+    rd.rgb *= mix(1., rp.z, .85 * under) / max(rd.a, 1e-3);
     // under a deck that the frame was not baked under, no sun on them
     float dull = smoothstep(.45, .9, weather.x) * (lsk > .1 ? .9 : .25) * sunny;
     rd.rgb = mix(rd.rgb, mix(vec3(dot(rd.rgb, LUM)), rd.rgb, .5) * .9, dull);

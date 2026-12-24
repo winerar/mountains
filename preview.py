@@ -62,9 +62,9 @@ def build(out, plans=None, full=()):
         dims = size(len(scenes))
         if (place, dims) not in depths: depths[place, dims] = url(dim.resize(dims, Image.NEAREST), 'PNG', optimize=True)
         color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize(dims, Image.LANCZOS)
-        # the near reeds' layer, with its alpha, in the frame's proportion
+        # the near reeds' strands, with their alpha
         rf = os.path.join(FRAMES, f'{place}-{t}-reeds.webp')
-        if os.path.exists(rf): r = Image.open(rf); p['stand'] = url(r.resize((dims[0], r.height * dims[0] // r.width)), 'WEBP', quality=90, exact=True)
+        if os.path.exists(rf): r = Image.open(rf); p['stand'] = url(r.resize((r.width * dims[0] // 1440, r.height * dims[0] // 1440)), 'WEBP', quality=90, exact=True)
         scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[place, dims], **p))
     src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
     open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('__FLAKES__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'flakes.png')).convert('RGB'), 'PNG')).replace('__BANKS__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'fog.png')).convert('RGB'), 'PNG')).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))

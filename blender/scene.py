@@ -885,6 +885,19 @@ def leaf_material(name, colour, through=.35):
     link(nt, d.outputs[0], mix.inputs[1]); link(nt, t.outputs[0], mix.inputs[2]); air(nt, mix.outputs[0])
     return mat
 
+STRANDS = 3   # the parts a clump's stems are told into, to sway each on its own, for each half of the stand by distance
+
+def told(nt, shader, now):
+    """shader, but to the camera and the mirror clear on every strand but the one now says (0: none is); it still
+    shades the rest"""
+    at = new(nt, 'ShaderNodeAttribute'); at.attribute_name = 'strand'; lp = new(nt, 'ShaderNodeLightPath')
+    want = new(nt, 'ShaderNodeValue'); want.name = 'now'; want.outputs[0].default_value = now
+    seen = math_node(nt, 'MAXIMUM', lp.outputs['Is Camera Ray'], lp.outputs['Is Glossy Ray'])
+    # what has no strand, the water, is always there
+    other = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', at.outputs['Fac'], .5), math_node(nt, 'GREATER_THAN', math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', at.outputs['Fac'], want.outputs[0])), .5))
+    mix = new(nt, 'ShaderNodeMixShader'); clear = new(nt, 'ShaderNodeBsdfTransparent')
+    link(nt, math_node(nt, 'MULTIPLY', seen, other), mix.inputs[0]); link(nt, shader, mix.inputs[1]); link(nt, clear.outputs[0], mix.inputs[2]); return mix.outputs[0]
+
 def quads(name, col, parts):
     """an object of flat four-cornered leaves: parts of (N, 4, 3) corners and their material"""
     v = np.concatenate([p for p, _ in parts]).reshape(-1, 3); n = len(v) // 4
@@ -926,7 +939,7 @@ def reed_kinds():
     green, dry, plume = leaf_material('reed', (.15, .25, .055), .45), leaf_material('reed-dry', (.5, .41, .26), .3), leaf_material('plume', (.3, .22, .15), .4)
     for v in range(10):
         last = v >= 5   # last year's: bare straw, the leaves gone
-        rng = np.random.default_rng(500 + v); parts = {0: [], 1: [], 2: []}
+        rng = np.random.default_rng(500 + v); parts = {0: [], 1: [], 2: []}; strand = {0: [], 1: [], 2: []}; now = 1
         def blade(root, to, bend, w, m, n=5, stem=False):
             """a strip from root along to, its tip pulled over by bend, w to either side at its foot. A stem is two
             crossed: one strip seen edge on was thinner than a pixel, and the depth map lost it in places"""
@@ -934,8 +947,9 @@ def reed_kinds():
             side = np.cross(to, rng.normal(size=3)); side /= np.linalg.norm(side)
             for s in (side, np.cross(to, side) / np.linalg.norm(to)) if stem else (side,):
                 q = s * w * (1 - t ** 2 * (.4 if stem else .9))
-                for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]])
-        for _ in range(26):
+                for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]]); strand[m].append(now)
+        for k in range(26):
+            now = 1 + k % STRANDS
             a, q = rng.uniform(0, 2 * math.pi), .24 * math.sqrt(rng.random()); root = np.array([q * math.cos(a), q * math.sin(a), 0.])
             H = rng.uniform(.65, 1.); lean = np.array([rng.normal(.02 if last else .14, .05), rng.normal(0, .05), H]); old = last or rng.random() < .15
             blade(root, lean, np.array([.02 if last else .12, 0, 0]), .003, int(old), stem=True)
@@ -946,6 +960,7 @@ def reed_kinds():
                 top = root + lean + np.array([.02 if last else .12, 0, 0])
                 for _ in range(16): blade(top - (0, 0, rng.uniform(0, .1)), np.array([rng.normal(.02, .015), rng.normal(0, .012), .07]), np.array([.02, 0, -.02]), .003, 2, 2)
         quads(f'r{v:02d}', col, [(np.array(parts[m]), mm) for m, mm in enumerate((green, dry, plume)) if parts[m]])
+        col.objects[f'r{v:02d}'].data.attributes.new('strand', 'FLOAT', 'FACE').data.foreach_set('value', np.array(sum((strand[m] for m in range(3)), []), np.float32))
     return col
 
 def tree_kind(T, i):
@@ -1631,10 +1646,14 @@ def sky():
 def reeds():
     if 'reeds' not in P or not len(P['reeds']): return
     T = P['reeds']; i = np.arange(len(T)); near = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2]) < 60; kinds = reed_kinds()
-    # all bent the wind's way. The nearest are drawn apart (stand)
-    for name, k in (('reeds', ~near), ('stand', near)):
+    # all bent the wind's way. The nearest are drawn apart (stand), the farther half of them and the nearer
+    far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2]); far = near & (far > np.median(far[near])) if near.any() else near
+    for name, k in (('reeds', ~near), ('stand0', far), ('stand1', near & ~far)):
         if k.any(): scatter(name, T[k], i[k], np.ones(k.sum()), i[k] % 5 + 5 * T[k, 4].astype(int), kinds, turn=.9)
-    if near.any(): bpy.data.objects['stand'].hide_render = True
+    if near.any():
+        for ob in standing(): ob.hide_render = True
+
+def standing(): return [bpy.data.objects[n] for n in ('stand0', 'stand1') if n in bpy.data.objects]
 
 def far_ridge():
     """the mountains towards a low sun, past the survey's edge (--ridge): a wall that only casts its
@@ -1736,7 +1755,7 @@ def render():
     bpy.ops.render.render(write_still=True)
     shown = [ob for ob in sc.objects if not ob.hide_render]
     gain = tone(exr, A.out, bare_sky())
-    if 'stand' in bpy.data.objects: stand(shown, gain)
+    if standing(): stand(shown, gain)
 
 def picture(path):
     im = bpy.data.images.load(os.path.abspath(path)); w, h = im.size
@@ -1745,35 +1764,47 @@ def picture(path):
 def stand(shown, gain):
     """the nearest reeds and their image in the water, alone: the phone lays them over the frame and
     sways them, with the water whole behind them. In the frame they left holes where they moved, and a
-    leaf thinner than a pixel came apart. Their colours go to OUT.stand.png, how much of each pixel they
-    cover to OUT.stand.cover.png"""
-    sc = bpy.context.scene; reeds = bpy.data.objects['stand']; reeds.hide_render = False
+    leaf thinner than a pixel came apart. And each strand of them alone, the farther first: swayed as one
+    picture they moved as one cloth. The others still shade it. Strand K's colours go to OUT.standK.png,
+    how much of each pixel it covers to OUT.standK.cover.png"""
+    sc = bpy.context.scene; halves = standing(); base = os.path.splitext(A.out)[0]; sc.render.film_transparent = True
     for ob in shown:
-        ob.hide_render = False
+        ob.hide_render = False   # the bare sky's picture hid them
         # all the rest is there for its light and shade only, and the water for its mirror
         if ob.type == 'MESH' and ob.name != 'water': ob.visible_camera = ob.visible_glossy = False
-    base = os.path.splitext(A.out)[0]; sc.render.film_transparent = True
-    def shot(name, samples, clean):
+    for ob in halves: ob.hide_render = False
+    wants = []
+    for name in ('reed', 'reed-dry', 'plume'):
+        nt = bpy.data.materials[name].node_tree; end = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL').inputs['Surface']
+        link(nt, told(nt, end.links[0].from_socket, 0.), end); wants.append(nt.nodes['now'])
+    sc.cycles.transparent_max_bounces = 128
+    # only their rows of the frame
+    r = sc.render; r.use_border = True; r.use_crop_to_border = False; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0., 1., .1, .5
+    def shot(half, strand, samples, clean):
+        """what one strand of one half shows, or, of none, what is behind"""
+        for k, ob in enumerate(halves): ob.visible_camera = ob.visible_glossy = k == half
+        for n in wants: n.outputs[0].default_value = strand
         sc.cycles.samples = samples; sc.cycles.use_denoising = clean
-        sc.render.filepath = os.path.abspath(base + '.stand.exr'); bpy.ops.render.render(write_still=True); return picture(base + '.stand.exr')
-    c = shot('reeds', A.samples, True)[..., :3]
-    reeds.hide_render = True; bare = shot('water', 32, True)[..., :3]; reeds.hide_render = False
+        r.filepath = os.path.abspath(base + '.stand.exr'); bpy.ops.render.render(write_still=True); return picture(base + '.stand.exr')[..., :3]
+    each = [(h, 1. + s) for h in range(len(halves)) for s in range(STRANDS)]
+    bare = shot(-1, 0., 32, True); colours = [shot(h, s, A.samples, True) for h, s in each]
     # how much they cover: white reeds under a black sky, in the mirror too
     m = bpy.data.materials.new('counted'); nt = nodes(m); lp = new(nt, 'ShaderNodeLightPath'); oa = new(nt, 'ShaderNodeAttribute')
     oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water'; em = new(nt, 'ShaderNodeEmission'); em.inputs['Color'].default_value = (1, 1, 1, 1)
     mirror = new(nt, 'ShaderNodeBsdfGlossy'); mirror.inputs['Roughness'].default_value = 0.; mirror.inputs['Color'].default_value = (1, 1, 1, 1)
     mix = new(nt, 'ShaderNodeMixShader'); out = new(nt, 'ShaderNodeOutputMaterial')
     link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), mix.inputs[0])
-    link(nt, em.outputs[0], mix.inputs[1]); link(nt, mirror.outputs[0], mix.inputs[2]); link(nt, mix.outputs[0], out.inputs['Surface'])
-    m.cycles.emission_sampling = 'NONE'; sc.view_layers[0].material_override = m
+    link(nt, em.outputs[0], mix.inputs[1]); link(nt, mirror.outputs[0], mix.inputs[2]); link(nt, told(nt, mix.outputs[0], 0.), out.inputs['Surface'])
+    m.cycles.emission_sampling = 'NONE'; sc.view_layers[0].material_override = m; wants.append(nt.nodes['now'])
     sc.world.node_tree.nodes.clear()
     for ob in sc.objects:
         if ob.type == 'LIGHT': ob.hide_render = True
-    a = np.clip(shot('cover', 128, False)[..., :1], 0, 1)
-    # their own colour, the water's taken out of the pixels they share
-    own = (c - bare * (1 - a)) / np.maximum(a, 1e-3)
-    save(base + '.stand.png', curve(by_moon(np.clip(own, 0, None) * gain))); save(base + '.stand.cover.png', np.repeat(a, 3, 2))
-    print('stand', float((a > .5).mean()))
+    for k, ((h, s), c) in enumerate(zip(each, colours)):
+        a = np.clip(shot(h, s, 128, False)[..., :1], 0, 1)
+        # its own colour, the water's taken out of the pixels they share
+        own = (c - bare * (1 - a)) / np.maximum(a, 1e-3)
+        save(f'{base}.stand{k}.png', curve(by_moon(np.clip(own, 0, None) * gain))); save(f'{base}.stand{k}.cover.png', np.repeat(a, 3, 2))
+        print('stand', k, float((a > .5).mean()))
 
 def bare_sky():
     """the sky alone, behind the land: its own quick frame, laid under by the land's alpha (tone), so

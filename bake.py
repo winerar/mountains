@@ -187,22 +187,25 @@ def lift(im):
     k = 1 + .1 * t * t * (3 - 2 * t)
     return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
 
-# the rows of a frame, as shares of its height, that the near reeds' layer holds: Parallax.kt has the same
-STAND = (.5, .9)
+# the near reeds' picture: six strands of them, two by two, each the frame's left and right ends side by side, so wide,
+# between these rows, all as shares of the frame: Parallax.kt has the same (reedAt)
+SIDE, ROWS = .26, (.53, .84)
 
 def reeds(out, frames, place, n):
-    """the near reeds' layer (scene.py, stand) as the phone reads it: the frame's look on their own
+    """the near reeds' strands (scene.py, stand) as the phone reads them: the frame's look on their own
     colours, spread out past their edges so no other colour runs in between the pixels, and their
     coverage as the picture's alpha"""
-    f = os.path.join(out, n + '.stand')
-    if not os.path.exists(f + '.png'): return
-    c = np.asarray(Image.open(f + '.png').convert('RGB'), np.float32) / 255; a = np.asarray(Image.open(f + '.cover.png').convert('L'))
-    H = len(a); y0, y1 = (round(H * s) for s in STAND)
-    if a[:y0].any() or a[y1:].any(): sys.exit(f'{n}: the reeds reach out of their rows: {np.nonzero(a.any(1))[0][[0, -1]]} of {H}')
-    _, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
-    im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
-    im = np.asarray(lift(im) if n.startswith('day') else im)
-    Image.fromarray(np.dstack([im, a])[y0:y1], 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=88, alpha_quality=100, method=6, exact=True)
+    f = os.path.join(out, n + '.stand%d'); cells = []
+    if not os.path.exists(f % 0 + '.png'): return
+    for k in range(6):
+        c = np.asarray(Image.open(f % k + '.png').convert('RGB'), np.float32) / 255; a = np.asarray(Image.open(f % k + '.cover.png').convert('L'))
+        H, W = a.shape; y0, y1 = (round(H * s) for s in ROWS); w = round(W * SIDE)
+        if a[:y0].any() or a[y1:].any() or a[:, w:W - w].any(): sys.exit(f'{n}: the reeds reach out of their room: rows {np.nonzero(a.any(1))[0][[0, -1]]} of {H}, columns {np.nonzero(a[:, :W // 2].any(0))[0].max()}, {W // 2 + np.nonzero(a[:, W // 2:].any(0))[0].min()} of {W}')
+        _, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
+        im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
+        im = np.dstack([np.asarray(lift(im) if n.startswith('day') else im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))
+    sheet = np.vstack([np.hstack(cells[k:k + 2]) for k in (0, 2, 4)])
+    Image.fromarray(sheet, 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=82, alpha_quality=90, method=6, exact=True)
 
 def main():
     ap = argparse.ArgumentParser()

@@ -34,6 +34,17 @@ def cirrus(w, q, up):
     field = vnoise(x * 2, 3., z * 4, 2)
     return smooth(.5, .85, n) * smooth(.75 - .5 * CIRRUS, 1., field + .3 * CIRRUS) * .45 * smooth(0, .03, q)[:, None]
 
+def steady(turn, al):
+    """one turn all over a cloud: strays in it, of what lies behind, came before the rest or after, as specks"""
+    whole, n = ndimage.label(al > .5); size = np.bincount(whole.ravel()); step = np.round(turn * 40).astype(int)
+    part = np.zeros(al.shape, int); last = 0
+    for v in np.unique(step[whole > 0]):
+        got, m = ndimage.label((step == v) & (whole > 0)); part[got > 0] = got[got > 0] + last; last += m
+    each = np.bincount(part.ravel(), minlength=last + 1); of = np.zeros(last + 1, int); of[part.ravel()] = whole.ravel()
+    keep = each > .04 * size[of]; keep[0] = False
+    at = ndimage.distance_transform_edt(~keep[part], return_distances=False, return_indices=True); part = part[tuple(at)]
+    return np.concatenate([[0.], ndimage.median(turn, part, np.arange(1, last + 1))])[part]
+
 def curve(c):
     # the frames' own (scene.py, tone)
     c = np.clip(c, 0, None); c = c * (1 + c / 4) / (1 + c)
@@ -84,9 +95,11 @@ def main():
     near = soft(seen); at = tuple(ndimage.distance_transform_edt(near < .3, return_distances=False, return_indices=True))
     lit = np.stack([light[..., i] / np.maximum(seen, 1e-3) * thick + (soft(light[..., i]) / np.maximum(near, 1e-3))[at] * (1 - thick) for i in range(3)], -1)
     # the turn of the cloud nearest by, past its edge too, or the two would mix there
-    at = ndimage.distance_transform_edt(al < .5, return_distances=False, return_indices=True); turn = ndimage.median_filter((np.clip(turn, 0, 1) / np.maximum(al, 1e-3))[tuple(at)], 7)
+    at = ndimage.distance_transform_edt(al < .5, return_distances=False, return_indices=True); turn = steady(np.clip(turn / np.maximum(al, 1e-3), 0, 1)[tuple(at)], al)
     lit = lit * T + haze[:, None] * (1 - T)
     al = al * (1 - smooth(70000, 130000, z))[:, None]   # gone into the haze before the horizon
+    # a shred of a few pixels, its cloud nowhere near, was a speck in the sky
+    bits, n = ndimage.label(al > .1); al = al * (np.bincount(bits.ravel()) >= 150)[bits]
     # toward a low sun the ice shines many times over its sky, which a frame shows as a burnt yellow: held
     # to where its colour still shows
     ice = ice * np.minimum(1, 3 * (sky @ LUM) / np.maximum(ice @ LUM, 1e-9))[:, None]
