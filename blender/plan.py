@@ -6,6 +6,7 @@ Usage: python3 -I plan.py DECK.npz FRAME DEPTH.png OUT.png --haze H"""
 import argparse
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 SPAN = 16000.                     # as in clouds.py
 CIRRUS = .5                       # how much of the sky the wisps take
@@ -93,6 +94,13 @@ def held(c):
     low = np.where(l > .4, .4 + .5 * (1 - np.exp(-(l - .4) / .5)), l)
     return c * (1 + (low / l - 1) * much)[..., None]
 
+def settled(plan):
+    """the few rays' grain out of a plan's clouds, H x W x (colour, opacity, depth): it stood along their
+    edges as a ragged fringe of dots, widest where the phone thins a cloud by its depth. Round across, as
+    the plan goes"""
+    soft = lambda v, s: ndimage.gaussian_filter(v, s, mode=('nearest', 'wrap'))
+    return np.stack([soft(plan[..., k], 1. if k < 4 else 3.) for k in range(5)], -1)
+
 def exposure(d, frame, depth, q, sky):
     """what turns the deck's light into the frame's: the clear sky is in both, at the same heights"""
     H, W = frame.shape[:2]; f = W / 2 / np.tan(np.radians(float(d['fov'])) / 2); pitch = float(d['pitch'])
@@ -134,13 +142,11 @@ def main():
     # high ice stands far behind the mountain, never before it
     if d['band']: thin = thin * smooth(.1, .15, q)[:, None]
     A = al + thin * (1 - al); C = curve(held(lit * k)) * al[..., None] + wisp[:, None] * (thin * (1 - al))[..., None]
-    for ax, r in ((1, 3), (0, 3)):   # the few rays' grain out of how deep it is; round across, as the plan goes
-        for _ in range(r): deep = (deep + np.roll(deep, 1, ax) + np.roll(deep, -1, ax)) / 3
     # the wisps over the clouds stay however few there are
     keep = np.where(al > .02, np.clip(deep * 1.5, 0, 1), thin > .02)
     # the overcast is soft: half as fine across is enough
     grey = overcast(w // 2, q, up, q0, q1); grey = np.asarray(Image.fromarray(grey.astype(np.float32)).resize((w, h), Image.BILINEAR))
-    out = np.concatenate([C, np.stack([A, keep, grey], -1)])
+    P = settled(np.concatenate([C, np.stack([A, keep], -1)], -1)); out = np.concatenate([P[..., :3], np.dstack([P[..., 3:], grey])])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 
 if __name__ == '__main__':
