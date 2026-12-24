@@ -114,7 +114,7 @@ def main():
     for n in ('deck', 'frame', 'depth', 'out'): ap.add_argument(n)
     ap.add_argument('--haze', type=float, default=.6); ap.add_argument('--gain', type=float, default=1.25)
     a = ap.parse_args(); d = np.load(a.deck)
-    light, al, turn = (d[k][::-1].astype(float) for k in ('light', 'alpha', 'turn')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
+    light, seen, al, turn = (d[k][::-1].astype(float) for k in ('light', 'seen', 'alpha', 'turn')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
     q = q1 - (np.arange(h) + .5) / h * (q1 - q0)
     row = lambda v: np.stack([np.interp(q, np.linspace(q0, q1, len(v)), v[:, k]) for k in range(3)], -1)
     sky, ice = row(d['sky']), row(d['ice'])
@@ -125,12 +125,13 @@ def main():
     # the air before a belt of clouds is the plain's haze, lit by the sky higher up, as the frame has it
     # (scene.py): by the fire at a sunset's horizon the clouds shone yellow before a dark mountain
     haze = np.stack([np.interp(np.maximum(q, .17), q[::-1], sky[::-1, i]) for i in range(3)], -1) if d['band'] else sky
-    # out at a thin edge the light and the opacity, each with its own grain, make a colour only together with
-    # those round it
-    soft = lambda v: ndimage.gaussian_filter(v, 2., mode=('nearest', 'wrap')); light = np.clip(light, 0, None); thick = smooth(.2, .7, al)
-    near = soft(al); lit = np.stack([light[..., i] / np.maximum(al, 1e-3) * thick + soft(light[..., i]) / np.maximum(near, 1e-3) * (1 - thick) for i in range(3)], -1)
+    # out at a thin edge the few rays that met the cloud tell its colour only together with those round it;
+    # and a shred that none met takes the nearest one's, or it stood black in the sky
+    soft = lambda v: ndimage.gaussian_filter(v, 2., mode=('nearest', 'wrap')); light = np.clip(light, 0, None); seen = np.clip(seen, 0, 1); thick = smooth(.95, 1., seen)
+    near = soft(seen); at = tuple(ndimage.distance_transform_edt(near < .3, return_distances=False, return_indices=True))
+    lit = np.stack([light[..., i] / np.maximum(seen, 1e-3) * thick + (soft(light[..., i]) / np.maximum(near, 1e-3))[at] * (1 - thick) for i in range(3)], -1)
     # the turn of the cloud nearest by, past its edge too, or the two would mix there
-    at = ndimage.distance_transform_edt(al < .5, return_distances=False, return_indices=True); turn = (np.clip(turn, 0, 1) / np.maximum(al, 1e-3))[tuple(at)]
+    at = ndimage.distance_transform_edt(al < .5, return_distances=False, return_indices=True); turn = ndimage.median_filter((np.clip(turn, 0, 1) / np.maximum(al, 1e-3))[tuple(at)], 7)
     lit = lit * T + haze[:, None] * (1 - T)
     al = al * (1 - smooth(70000, 130000, z))[:, None]   # gone into the haze before the horizon
     # toward a low sun the ice shines many times over its sky, which a frame shows as a burnt yellow: held

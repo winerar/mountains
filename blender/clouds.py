@@ -17,7 +17,7 @@ RE = 6371000.
 # whole number of voxels, or a cloud on its edge would not meet itself
 SHEETS = ((3000., 16000., 8.), (16000., 45000., 25.), (45000., 100000., 50.))
 SKIN = 48.                        # metres in from a cloud's edge, and out, that the grid tells apart
-BILLOWS = ((95., 60.), (42., 30.), (19., 14.), (9., 7.))   # the edge's own, too fine for the grid: size and height, metres
+BILLOWS = ((95., 46.), (42., 24.), (19., 11.))   # the edge's own, too fine for the grid: size and height, metres
 COARSE = 100.                     # metres a voxel of the grid that tells whose turn it is
 OPAQUE = .06                      # extinction a metre in the thick of it: opaque within some fifty metres
 
@@ -105,8 +105,8 @@ def material():
     for size, much in BILLOWS:
         v = new('ShaderNodeTexVoronoi'); v.inputs['Scale'].default_value = 1. / size; link(geo.outputs['Position'], v.inputs['Vector'])
         # more torn out than put on: what is put on past the cloud's edge hangs there as a ball
-        deep = calc('ADD', deep, calc('MULTIPLY', calc('SUBTRACT', .32, v.outputs['Distance']), much))
-    dens = calc('MULTIPLY', calc('DIVIDE', deep, 10., True), OPAQUE)
+        deep = calc('ADD', deep, calc('MULTIPLY', calc('SUBTRACT', .25, v.outputs['Distance']), much))
+    dens = calc('MULTIPLY', calc('DIVIDE', deep, 18., True), OPAQUE)
     sc = new('ShaderNodeVolumeScatter'); sc.inputs['Color'].default_value = (1, 1, 1, 1); link(dens, sc.inputs['Density'])
     # droplets throw the light forward: the bright rims round a cloud before the sun. Milder than the
     # real .85, which only takes more bounces to come out as soft
@@ -288,8 +288,9 @@ def wisps(out, eye):
     return soft(px[..., :3].sum(1)) / np.maximum(soft(px[..., 3:].sum(1)), 1e-6)
 
 def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5, base=None, rows=None, band=None, summer=False):
-    """OUT.npz: light (linear, times its opacity), opacity and the clouds' turns (as much),  the clear sky behind and
-    the high ice's light, bottom row first; and the view they are for"""
+    """OUT.npz: light (linear, times its opacity), the opacity its own rays met, the opacity drawn apart and
+    the clouds' turns (as much), the clear sky behind and the high ice's light, bottom row first; and the
+    view they are for"""
     global BASE, Q0, Q1, BAND, SHEETS
     BASE = base or BASE; Q0, Q1 = rows or (Q0, Q1)
     # as fine as a frame that looks at one belt through a long lens shows it
@@ -309,7 +310,7 @@ def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5
     a = joined(shoot(out + '.exr', samples, w + 2 * m, h, bounces), m)
     # how much they hide and whose turn it is, drawn as a glow: the renderer takes the grain out of a colour
     # but not out of its opacity, where it frayed every edge
-    unlit(); b = joined(shoot(out + '.turn.exr', max(16, samples // 2), w + 2 * m, h, 0), m)
+    unlit(); b = joined(shoot(out + '.turn.exr', 16, w + 2 * m, h, 0), m)
     r.use_border = False
     for ob in bpy.data.objects:
         if ob.type == 'VOLUME': ob.hide_render = True
@@ -317,5 +318,5 @@ def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5
     for ob in bpy.data.objects:
         if ob.type != 'CAMERA': ob.hide_render = True
     sky = np.median(shoot(out + '.sky.exr', 16, 32, 256, 0, False, False)[..., :3], 1)   # between the stars
-    np.savez_compressed(out, light=a[..., :3], alpha=b[..., 1], turn=b[..., 0], sky=sky, ice=ice, q0=Q0, q1=Q1, band=bool(BAND), up=BASE - eye, high=HIGH - eye,
+    np.savez_compressed(out, light=a[..., :3], seen=a[..., 3], alpha=b[..., 1], turn=b[..., 0], sky=sky, ice=ice, q0=Q0, q1=Q1, band=bool(BAND), up=BASE - eye, high=HIGH - eye,
                         fov=fov, pitch=math.atan2(target[2], math.hypot(*target[:2])))
