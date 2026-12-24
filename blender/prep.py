@@ -14,6 +14,7 @@ PLACE is a view in bake.json (its dem, near, w, h, fov, view, look...). Writes O
   boulders (N, 7): x, y, z of a boulder on the snow, its size, how far its foot stands over the
       nearest water, which scan it is and its turn (-1: any): the place's "stones" in bake.json, the half metre survey's lumps near the camera, and stones along the waterline
   trees (N, 4): x, y, z of the foot and the height, every tree of the lidar's canopy map
+  reeds (N, 5), fine_dip and trees (N, 5): a summer plain's ("flora": "plain" in bake.json)
   relief_box (x0, z0, width, depth in metres), relief_lo, relief_range: OUT-relief.png, the ground's
       heights at the detailed survey's spacing (16 bits from lo over range), for the light: the
       mesh far off is a few of its texels apart and smooth shaded, and the ribs and gullies were lost
@@ -23,7 +24,7 @@ import json, math, os, sys
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ground import Ground, EARTH, bilinear
+from ground import Ground, EARTH, bilinear, ramp
 
 RAY = 2.          # pixels between rays across the view
 NEAREST = .5      # metres: the survey's spacing
@@ -172,6 +173,75 @@ def eave_drifts(data, dem, x, z, step=.5):
     inside = (x > x0) & (z > z0) & (x < x0 + W * step) & (z < z0 + H * step)
     return np.where(inside, bank[j, i], 0.).astype(np.float32)
 
+def gullies(g, cones, x, z):
+    """metres to take off a volcano's sides: the gullies its meltwater has cut, running down from the
+    summit and joining on the way, which a 30 m height map has as a smooth cone. cones: [lat, lon,
+    metres from the summit where they begin, and where they end, and how deep]"""
+    from scipy import ndimage
+    cut = np.zeros(x.shape, np.float32)
+    for n, (lat, lon, r0, r1, deep) in enumerate(cones):
+        px, pz = g.merc(lat, lon); r = np.hypot(x - px, z - pz); t = np.arctan2(x - px, pz - z) / (2 * math.pi) + .5
+        rng = np.random.default_rng(700 + n)
+        for around, down, share in ((34, 3, .4), (80, 6, .35), (170, 12, .25)):
+            a = rng.random((down + 3, around)); a = np.concatenate([a[:, -2:], a, a[:, :3]], 1)
+            # their way down wanders a little; a crease where the noise crosses its middle is a gully
+            u = (t + .006 * np.sin(r / 420. + n) + .003 * np.sin(r / 170.)) * around + 2; v = np.clip(r / r1, 0, 1.2) * down
+            f = ndimage.map_coordinates(a, [v, u], order=3, mode='nearest')
+            cut += (deep * share * np.clip(1 - np.abs(f - .5) * 4.5, 0, 1) * ramp(r0, r0 + (r1 - r0) * .07, r) * ramp(r1, r0 + (r1 - r0) * .5, r)).astype(np.float32)
+    return cut
+
+def reeds(g, eye, head, w, fov, want, rng):
+    """reeds in the shallows, clumps of them as x, y, z of the foot and the height: along the ponds'
+    shores a few metres deep where the camera looks, and the stands set by hand, each [metres right,
+    metres ahead, radius, how much deeper than wide, clumps to a square metre and whether they are
+    last year's, dry]. x, y, z of the foot, the height and dry (1) or not"""
+    if g.det is None: return np.zeros((0, 5), np.float32)
+    s, c = math.sin(head), math.cos(head); half = math.tan(math.radians(fov / 2 + 1.5))
+    n = 900000; ahead = 60 + 900 * np.sqrt(rng.random(n)); right = (2 * rng.random(n) - 1) * ahead * half
+    r2, a2, old = [], [], [np.zeros(n)]
+    for r0, a0, rad, deep, thick, dry in want:
+        m = int(thick * math.pi * rad * rad * deep); t = rng.uniform(0, 2 * math.pi, m); q = rad * np.sqrt(rng.random(m))
+        rr, aa = r0 + q * np.cos(t), a0 + deep * q * np.sin(t)
+        # a wide stand has holes and a ragged edge
+        hole = np.sin(rr / 2.9 + 2 * np.sin(aa / 7.)) * np.sin(aa / 5.3 + 1.5 * np.sin(rr / 4.1)) + (q / rad) ** 3 * .9
+        ok = (hole < .35) | (rad < 3); r2.append(rr[ok]); a2.append(aa[ok]); old.append(np.full(ok.sum(), float(dry)))
+    k = len(right); right = np.concatenate([right, *r2]); ahead = np.concatenate([ahead, *a2]); old = np.concatenate(old)
+    x = eye[0] + ahead * s + right * c; z = eye[2] - ahead * c + right * s
+    lw, lv, ls = g.lake(x, z)
+    # the belt wanders, thins to gaps where the dam comes down to the water, and stands lower at its edge
+    belt = 7. + 2. * np.sin(right / 11.) + 1.5 * np.sin(right / 4.3 + 1.)
+    keep = (lw > .5) & (ls < belt); keep[k:] = lw[k:] > .5
+    x, z, lv, old = x[keep], z[keep], lv[keep], old[keep]
+    r = np.hypot(x - eye[0], z - eye[2])
+    tall = (1.9 + .9 * rng.random(len(x))) * (.8 + .2 * np.sin(x / 7.) * np.sin(z / 5.)) * (1 - old * (.35 + .35 * rng.random(len(x))))
+    return np.stack([x, lv - .1 - curve(r), z, tall, old], 1).astype(np.float32)
+
+def plain_trees(g, data, dem, eye, head, fov, rng):
+    """the plain's trees, that no survey counts: rows of poplars along the fields' edges and willows
+    and orchards in clumps, where the land cover has fields and woods; x, y, z of the foot, height
+    and kind (0 a poplar, 1 a broad crown)"""
+    cv = np.asarray(Image.open(os.path.join(data, dem + '-cover.png')).convert('L')); k = cv.shape[1] / g.meta['w']
+    out = []; half = math.radians(fov / 2 + 2)
+    for _ in range(420):
+        r = 700 * (16000 / 700) ** rng.random(); a = head + rng.uniform(-half, half)
+        x, z = eye[0] + r * math.sin(a), eye[2] - r * math.cos(a)
+        row = rng.random() < .3
+        if row:
+            # the fields lie along the valley, their edges two ways
+            t = math.radians(38) + (math.pi / 2 if rng.random() < .35 else 0); n = int(rng.integers(12, 60)); u = np.arange(n) * rng.uniform(3., 7.)
+            px = x + u * math.cos(t) + rng.normal(0, .5, n); pz = z + u * math.sin(t) + rng.normal(0, .5, n)
+            hh = rng.uniform(9, 19) * rng.uniform(.75, 1.1, n); kind = np.full(n, 0. if rng.random() < .4 else 1.)
+        else:
+            n = int(rng.integers(8, 70)); s = rng.uniform(8, 45)
+            px = x + rng.normal(0, s, n); pz = z + rng.normal(0, s, n); hh = rng.uniform(4, 11) * rng.uniform(.6, 1.2, n); kind = (rng.random(n) < .92) * 1.
+        out.append(np.stack([px, pz, hh, kind], 1))
+    t = np.concatenate(out); x, z = t[:, 0], t[:, 1]
+    i, j = (x / g.m * k).astype(int), (z / g.m * k).astype(int)
+    ok = (i >= 0) & (j >= 0) & (i < cv.shape[1]) & (j < cv.shape[0]); t, x, z = t[ok], x[ok], z[ok]
+    ok = np.isin(cv[j[ok], i[ok]], (10, 40, 50, 90)) & (g.lake(x, z)[0] < .02); t, x, z = t[ok], x[ok], z[ok]
+    r = np.hypot(x - eye[0], z - eye[2])
+    return np.stack([x, g.bare(x, z) - curve(r) - .1, z, t[:, 2], t[:, 3]], 1).astype(np.float32)
+
 def main():
     data, place, cfg, outp = sys.argv[1:5]
     conf = json.load(open(cfg))[place]
@@ -252,6 +322,17 @@ def main():
         Image.fromarray(np.round((hm - lo) / (hi - lo) * 65535).astype(np.uint16)).save(outp[:-4] + '-relief.png')
         relief = dict(relief_box=np.array([g.detm['x0'] * g.m, g.detm['y0'] * g.m, W * mpp, H * mpp]),
                       relief_lo=lo, relief_range=hi - lo)
+    if conf['blender'].get('flora') == 'plain':
+        rng = np.random.default_rng(11)
+        # how far each point lies under the ground 200 m round it: the snow stays there into the summer
+        from scipy import ndimage
+        dip = ndimage.gaussian_filter(g.dem, 200 / g.m) - ndimage.gaussian_filter(g.dem, 25 / g.m)
+        inside = (fx > 0) & (fz > 0) & (fx < g.meta['w'] * g.m) & (fz < g.meta['h'] * g.m)
+        cut = gullies(g, conf.get('gullies', []), fx, fz); fy = (fy - cut).astype(np.float32)
+        relief['fine_dip'] = (np.where(inside, bilinear(dip, fx / g.m - .5, fz / g.m - .5), 0) * .5 + cut).astype(np.float32)
+        relief['reeds'] = reeds(g, eye, head, w, fov, conf.get('reeds', []), rng)
+        trees = plain_trees(g, data, q['dem'], eye, head, fov, rng)
+        print(len(relief['reeds']), 'clumps of reeds')
     np.savez_compressed(outp, eye=eye, target=target, fov=fov, w=w, h=h, **relief,
                         fine_r=fr.astype(np.float32), fine_a=fa.astype(np.float32), fine_y=fy, fine_lake=lw, fine_level=lv, fine_shore=ls, fine_above=above, fine_sheet=sheet, boulders=boulders,
                         wide_r=wr.astype(np.float32), wide_a=wa.astype(np.float32), wide_y=wy, trees=trees)

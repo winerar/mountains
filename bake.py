@@ -178,6 +178,8 @@ def blender_args(cfg, n):
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
+    for k in ('snowline', 'hazetop'):
+        if k in b: a += ['--' + k, str(b[k])]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
     return a

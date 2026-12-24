@@ -39,6 +39,8 @@ def args():
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
     a.add_argument('--overcast', type=int, default=0)
+    a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
+    a.add_argument('--hazetop', type=float, default=0, help="metres over the eye in which the haze thins to a third; 0: the same all the way up")
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -134,7 +136,7 @@ def sky_node(nt):
     if -3 < A.sunel < .4: s.sun_intensity = max(0., 1 + (A.sunel - .4) / 3.4) ** 2
     s.sun_rotation = SUN_ROT(A.sunaz)
     s.altitude = float(EYE[1]); s.sun_disc = not A.overcast
-    s.air_density = 1.; s.aerosol_density = max(.3, A.haze * 1.5)
+    s.air_density = 1.; s.aerosol_density = .5 if A.hazetop else max(.3, A.haze * 1.5)
     return s
 
 def sky_colour(nt, d):
@@ -188,6 +190,12 @@ def air(nt, surface):
     geo = new(nt, 'ShaderNodeNewGeometry'); cam = new(nt, 'ShaderNodeCameraData')
     d = cam.outputs['View Distance']
     # visibility of some 60 km at haze 0.6, less in hazier air
+    if A.hazetop:
+        # a plain's dust lies low: a summit stands out of it, its foot sunk in it. The way to a point
+        # z over the eye through air thinning as exp(-z / top): the mean of that between 0 and z
+        hs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Position'], hs.inputs[0])
+        q = math_node(nt, 'DIVIDE', math_node(nt, 'MAXIMUM', hs.outputs[2], 1.), A.hazetop)
+        d = math_node(nt, 'MULTIPLY', d, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', 1., math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', q, -1.))), q))
     t = math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', d, -A.haze / 36000.))
     fog = math_node(nt, 'SUBTRACT', 1., t)
     ray = vmath(nt, 'SCALE', geo.outputs['Incoming']); ray.node.inputs['Scale'].default_value = -1
@@ -286,6 +294,17 @@ def ground_material(near=False):
     # blocks, at scales from tens of metres to a hand
     hsv = new(nt, 'ShaderNodeHueSaturation'); link(nt, base, hsv.inputs['Color'])
     hsv.inputs['Saturation'].default_value = .45; hsv.inputs['Value'].default_value = .45
+    if A.snowline:
+        # a summer's: the plain's fields green, the slopes over them burnt pale
+        zs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, zs.inputs[0])
+        for key, low, high in (('Saturation', 1.15, .45), ('Value', 1.1, .62)):
+            m = new(nt, 'ShaderNodeMapRange'); link(nt, zs.outputs[2], m.inputs['Value'])
+            for f, v in (('From Min', 40.), ('From Max', 300.), ('To Min', low), ('To Max', high)): m.inputs[f].default_value = v
+            link(nt, m.outputs['Result'], hsv.inputs[key])
+        # the lava's brown under the blue of forty kilometres of air came out mauve; with the thin
+        # pasture on it, it is an olive grey
+        olive = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); olive.inputs['Factor'].default_value = 1.
+        link(nt, base, olive.inputs['A']); olive.inputs['B'].default_value = (.84, 1., .82, 1); link(nt, olive.outputs['Result'], hsv.inputs['Color'])
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
     streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
@@ -365,6 +384,26 @@ def ground_material(near=False):
     # edge bare
     ba = new(nt, 'ShaderNodeAttribute'); ba.attribute_name = 'bare'
     hold = math_node(nt, 'MULTIPLY', hold, math_node(nt, 'SUBTRACT', 1., ba.outputs['Fac']))
+    if A.snowline:
+        # what the summer left: whole on the cap, lower down in tongues along the gullies and in
+        # patches, the ribs between melted out. Over the eye's sea level, the earth's curve added back
+        zs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, zs.inputs[0]); far = vmath(nt, 'LENGTH', pos)
+        alt = math_node(nt, 'ADD', math_node(nt, 'ADD', zs.outputs[2], float(EYE[1])), math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', far, far), .87 / (2 * 6371000.)))
+        da = new(nt, 'ShaderNodeAttribute'); da.attribute_name = 'dip'
+        # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its ice
+        lift = math_node(nt, 'ADD', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 22.), -260.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
+        # the edge itself frayed by rocks and runnels, down the slope more than across it
+        # and the cap over 4500 m is a glacier's, whole
+        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 350.), 0.), 1.5))
+        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.022, 6., (1., 1., .3), .7), .5), 900.))
+        left = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, lift), left.inputs['Value'])
+        left.inputs['From Min'].default_value = A.snowline; left.inputs['From Max'].default_value = A.snowline + 90.
+        # ice and old snow hold on steeper ground than the winter's
+        held.inputs['From Min'].default_value = .5; held.inputs['From Max'].default_value = .62
+        # the cap's ice hangs on walls the old snow slides off
+        ice = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.012, 6., (1., 1., .3), .7), .5), 500.)), ice.inputs['Value'])
+        ice.inputs['From Min'].default_value = A.snowline + 380.; ice.inputs['From Max'].default_value = A.snowline + 520.
+        hold = math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', hold, ice.outputs['Result']), left.outputs['Result'])
     mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)
     # wind packed and fresh snow a shade apart, in drifts
@@ -748,6 +787,78 @@ def tree_kinds():
         finish(f't{k:02d}', bm, larch_m); k += 1
     return col
 
+def leaf_material(name, colour, through=.35):
+    """leaves and reeds: a shade apart from one plant to the next, the sun coming through them"""
+    mat = bpy.data.materials.new(name); nt = nodes(mat); oi = new(nt, 'ShaderNodeObjectInfo')
+    tint = new(nt, 'ShaderNodeHueSaturation'); tint.inputs['Color'].default_value = (*colour, 1)
+    link(nt, math_node(nt, 'ADD', .48, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .035)), tint.inputs['Hue'])
+    link(nt, math_node(nt, 'ADD', .7, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .6)), tint.inputs['Value'])
+    d = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, tint.outputs['Color'], d.inputs['Base Color']); d.inputs['Roughness'].default_value = .55
+    t = new(nt, 'ShaderNodeBsdfTranslucent'); link(nt, tint.outputs['Color'], t.inputs['Color'])
+    mix = new(nt, 'ShaderNodeMixShader'); mix.inputs[0].default_value = through
+    link(nt, d.outputs[0], mix.inputs[1]); link(nt, t.outputs[0], mix.inputs[2]); air(nt, mix.outputs[0])
+    return mat
+
+def quads(name, col, parts):
+    """an object of flat four-cornered leaves: parts of (N, 4, 3) corners and their material"""
+    v = np.concatenate([p for p, _ in parts]).reshape(-1, 3); n = len(v) // 4
+    ob = mesh(name, v, np.arange(4 * n), np.full(n, 4))
+    bpy.context.scene.collection.objects.unlink(ob); col.objects.link(ob)
+    for _, m in parts: ob.data.materials.append(m)
+    ob.data.polygons.foreach_set('material_index', np.concatenate([np.full(len(p), k) for k, (p, _) in enumerate(parts)]).astype(np.int32))
+
+def plain_kinds():
+    """a plain's trees a metre tall: four poplars, narrow columns, and four broad crowns, willows and
+    apricots, each of a few thousand leaf sprays in lumps with the sky between them"""
+    col = bpy.data.collections.new('plain-kinds'); bark = tree_material('bark', (.09, .07, .05), bare=True)
+    greens = leaf_material('poplar', (.055, .1, .025)), leaf_material('willow', (.075, .115, .035))
+    for v in range(8):
+        rng = np.random.default_rng(400 + v); broad = v >= 4
+        lumps = 34 if broad else 30; t = rng.random(lumps)
+        z = .3 + .62 * t if broad else .12 + .8 * t
+        R = (.36 * np.sqrt(np.clip(1 - ((z - .58) / .42) ** 2, .02, 1)) if broad else .1 * np.sqrt(np.clip(1 - ((z - .45) / .56) ** 2, .02, 1)))
+        a = rng.uniform(0, 2 * math.pi, lumps); q = R * np.sqrt(rng.random(lumps)) * (.85 if broad else .5)
+        c = np.stack([q * np.cos(a), q * np.sin(a), z], 1); size = (.1 if broad else .06) * rng.uniform(.7, 1.2, lumps)
+        n = 4200; k = rng.integers(0, lumps, n); d = rng.normal(size=(n, 3)); d /= np.linalg.norm(d, axis=1)[:, None]
+        p = c[k] + d * (size[k] * rng.random(n) ** .35)[:, None] * ((1, 1, .85) if broad else (1, 1, 1.7))
+        # a spray looks outwards, more or less
+        nrm = d + rng.normal(0, .5, (n, 3)); nrm /= np.linalg.norm(nrm, axis=1)[:, None]
+        u = np.cross(nrm, rng.normal(size=(n, 3))); u /= np.linalg.norm(u, axis=1)[:, None]; w = np.cross(nrm, u)
+        s = (.016 if broad else .012) * rng.uniform(.6, 1.3, n)[:, None]
+        leaves = np.stack([p - u * s, p - w * s * .6, p + u * s, p + w * s * .6], 1)
+        h = .55 if broad else .85; b = []
+        for e in range(5):
+            f, g = 2 * math.pi * e / 5, 2 * math.pi * (e + 1) / 5; r0, r1 = .022, .006
+            b.append([(r0 * math.cos(f), r0 * math.sin(f), 0), (r0 * math.cos(g), r0 * math.sin(g), 0), (r1 * math.cos(g), r1 * math.sin(g), h), (r1 * math.cos(f), r1 * math.sin(f), h)])
+        quads(f'p{v:02d}', col, [(leaves, greens[broad]), (np.array(b), bark)])
+    return col
+
+def reed_kinds():
+    """clumps of reeds a metre tall and half that across, five green and five dry: stems, long leaves bending over with the wind
+    and, on one in three, last year's plume"""
+    col = bpy.data.collections.new('reed-kinds')
+    green, dry, plume = leaf_material('reed', (.15, .25, .055), .45), leaf_material('reed-dry', (.5, .41, .26), .3), leaf_material('plume', (.3, .22, .15), .4)
+    for v in range(10):
+        last = v >= 5   # last year's: bare straw, the leaves gone
+        rng = np.random.default_rng(500 + v); parts = {0: [], 1: [], 2: []}
+        def blade(root, to, bend, w, m, n=5):
+            """a strip from root along to, its tip pulled over by bend, w across at its foot"""
+            t = np.linspace(0, 1, n + 1)[:, None]; c = root + to * t + bend * t ** 2.2
+            side = np.cross(to, rng.normal(size=3)); side /= np.linalg.norm(side); q = side * w * (1 - t ** 2 * .9)
+            for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]])
+        for _ in range(26):
+            a, q = rng.uniform(0, 2 * math.pi), .24 * math.sqrt(rng.random()); root = np.array([q * math.cos(a), q * math.sin(a), 0.])
+            H = rng.uniform(.65, 1.); lean = np.array([rng.normal(.02 if last else .14, .05), rng.normal(0, .05), H]); old = last or rng.random() < .15
+            blade(root, lean, np.array([.02 if last else .12, 0, 0]), .0022, int(old))
+            for t in np.arange(.2, .97, .11) if not last else (.4, .7):
+                f = rng.uniform(0, 2 * math.pi); L = rng.uniform(.18, .32) if not last else .08
+                blade(root + lean * t, np.array([L * .5 * math.cos(f) + (.02 if last else .13), L * .6 * math.sin(f), L * .8]), np.array([.14, 0, -L * .6]), .0068, int(old or rng.random() < .06), 4)
+            if rng.random() < (.12 if last else .3):
+                top = root + lean + np.array([.02 if last else .12, 0, 0])
+                for _ in range(16): blade(top - (0, 0, rng.uniform(0, .1)), np.array([rng.normal(.02, .015), rng.normal(0, .012), .07]), np.array([.02, 0, -.02]), .003, 2, 2)
+        quads(f'r{v:02d}', col, [(np.array(parts[m]), mm) for m, mm in enumerate((green, dry, plume)) if parts[m]])
+    return col
+
 def tree_kind(T, i):
     """the kind of each tree, as the renderer's treeKind: some 28 in a hundred larches, stone pines
     for up to four in ten from 1800 m up to 2200, the rest spruce; then one of its shapes. I: the trees' numbers"""
@@ -804,6 +915,7 @@ def ground():
     above = P['fine_above'][::k, ::k] if 'fine_above' in P else np.full(y.shape, 99., np.float32)
     # wet a hand or two over the water; bare of snow at the very edge
     attrs = dict(wet=smooth(.35, .03, above), bare=smooth(.12, .02, above))
+    if 'fine_dip' in P: attrs['dip'] = P['fine_dip'][::k, ::k]
     # near: diced to the pixel and displaced by the scanned relief; one row shared with the rest
     n = min(int(np.searchsorted(r, NEAR_R)), len(r) - 1)
     # from the first ring the camera sees: the ground just under it is out of the frame but so near
@@ -1272,16 +1384,20 @@ def trees():
     i = np.nonzero((seen & (t <= a[-1])) | (d < 1500))[0]; T = T[i]
     print('trees in sight', len(T), 'of', len(P['trees']))
     if not len(T): return
-    p = local(T[:, 0].astype(np.float64), T[:, 1].astype(np.float64), T[:, 2].astype(np.float64))
-    me = bpy.data.meshes.new('tree-feet'); me.vertices.add(len(p)); me.vertices.foreach_set('co', p.astype(np.float32).ravel())
-    me.attributes.new('id', 'INT', 'POINT').data.foreach_set('value', i.astype(np.int32))
     wide = .85 + .3 * ((np.sin(i * 45.164) * 31758.5453) % 1)
+    if T.shape[1] > 4: scatter('trees', T, i, wide, 4 * T[:, 4].astype(int) + i % 4, plain_kinds())
+    else: scatter('trees', T, i, wide, tree_kind(T, i), tree_kinds())
+
+def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
+    """one of the collection's shapes at each foot in T (x, y, z, height), i their numbers, turned at random up to turn"""
+    p = local(T[:, 0].astype(np.float64), T[:, 1].astype(np.float64), T[:, 2].astype(np.float64))
+    me = bpy.data.meshes.new(name + '-feet'); me.vertices.add(len(p)); me.vertices.foreach_set('co', p.astype(np.float32).ravel())
+    me.attributes.new('id', 'INT', 'POINT').data.foreach_set('value', i.astype(np.int32))
     scale = np.stack([T[:, 3] * wide, T[:, 3] * wide, T[:, 3]], 1).astype(np.float32)
     sc = me.attributes.new('scale', 'FLOAT_VECTOR', 'POINT'); sc.data.foreach_set('vector', scale.ravel())
-    kd = me.attributes.new('kind', 'INT', 'POINT'); kd.data.foreach_set('value', tree_kind(T, i).astype(np.int32))
-    ob = bpy.data.objects.new('trees', me); bpy.context.scene.collection.objects.link(ob)
-    kinds = tree_kinds()
-    gn = bpy.data.node_groups.new('forest', 'GeometryNodeTree')
+    kd = me.attributes.new('kind', 'INT', 'POINT'); kd.data.foreach_set('value', kind.astype(np.int32))
+    ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
+    gn = bpy.data.node_groups.new(name, 'GeometryNodeTree')
     gn.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
     gn.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     gi = gn.nodes.new('NodeGroupInput'); go = gn.nodes.new('NodeGroupOutput')
@@ -1291,14 +1407,14 @@ def trees():
     ci.inputs['Separate Children'].default_value = True; ci.inputs['Reset Children'].default_value = True
     na = gn.nodes.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT_VECTOR'; na.inputs['Name'].default_value = 'scale'
     nk = gn.nodes.new('GeometryNodeInputNamedAttribute'); nk.data_type = 'INT'; nk.inputs['Name'].default_value = 'kind'
-    rnd = gn.nodes.new('FunctionNodeRandomValue'); rnd.data_type = 'FLOAT'; rnd.inputs['Max'].default_value = 6.2832
+    rnd = gn.nodes.new('FunctionNodeRandomValue'); rnd.data_type = 'FLOAT'; rnd.inputs['Max'].default_value = turn
     gn.links.new(gi.outputs[0], m2p.inputs['Mesh']); gn.links.new(m2p.outputs[0], inst.inputs['Points'])
     gn.links.new(ci.outputs[0], inst.inputs['Instance']); gn.links.new(na.outputs['Attribute'], inst.inputs['Scale'])
     gn.links.new(nk.outputs['Attribute'], inst.inputs['Instance Index'])
     ce = gn.nodes.new('ShaderNodeCombineXYZ'); gn.links.new(rnd.outputs['Value'], ce.inputs['Z'])
     gn.links.new(ce.outputs[0], inst.inputs['Rotation'])
     gn.links.new(inst.outputs[0], go.inputs[0])
-    mod = ob.modifiers.new('forest', 'NODES'); mod.node_group = gn
+    mod = ob.modifiers.new(name, 'NODES'); mod.node_group = gn
 
 def night_map():
     """the stars and the Milky Way that stand behind the view on a December evening, about nine by the
@@ -1422,6 +1538,12 @@ def sky():
         lamp.angle = math.radians(.5); lamp.color = (.66, .8, 1.)
         ob = bpy.data.objects.new('moon', lamp); bpy.context.scene.collection.objects.link(ob)
         ob.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+
+def reeds():
+    if 'reeds' not in P or not len(P['reeds']): return
+    T = P['reeds']; i = np.arange(len(T))
+    # all bent the wind's way
+    scatter('reeds', T, i, np.ones(len(T)), i % 5 + 5 * T[:, 4].astype(int), reed_kinds(), turn=.9)
 
 def far_ridge():
     """the mountains towards a low sun, past the survey's edge (--ridge): a wall that only casts its
@@ -1584,7 +1706,7 @@ if A.clouds:
     clear(); sky(); device()
     clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], float(P['fov']), *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop)
     sys.stdout.flush(); os._exit(0)
-clear(); ground(); buildings(); trees(); sky(); far_ridge(); lamps(); camera()
+clear(); ground(); buildings(); trees(); reeds(); sky(); far_ridge(); lamps(); camera()
 def probe():
     sc = bpy.context.scene; cam = sc.camera; dg = bpy.context.evaluated_depsgraph_get()
     W, H = float(P['w']), float(P['h']); f = (W / 2) / math.tan(math.radians(float(P['fov'])) / 2)
