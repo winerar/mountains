@@ -1,11 +1,38 @@
 package io.github.winerar.mountains.update
 
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
 /**
  * A release of this app on GitHub, as the releases API describes it. CI names each one
  * v0.1.N, where N is also the build's version code, and attaches one APK, whose SHA-256
  * GitHub works out itself and lists beside it.
  */
 data class Release(val code: Int, val name: String, val url: String, val size: Long, val sha256: String) {
+	/**
+	 * Copies the release's file from [from] to [to]; true if it is the very file, by its size and its
+	 * SHA-256. [progress] hears the share done, 0..100.
+	 */
+	fun save(from: InputStream, to: OutputStream, progress: (Int) -> Unit): Boolean {
+		val sha = MessageDigest.getInstance("SHA-256")
+		val buf = ByteArray(64 * 1024)
+		var got = 0L
+		var shown = -1
+		while (true) {
+			val n = from.read(buf)
+			if (n < 0) break
+			got += n
+			// a file larger than the release says is not that release
+			if (got > size) return false
+			sha.update(buf, 0, n)
+			to.write(buf, 0, n)
+			val p = (got * 100 / size.coerceAtLeast(1L)).toInt()
+			if (p != shown) { shown = p; progress(p) }
+		}
+		return got == size && hex(sha.digest()) == sha256
+	}
+
 	companion object {
 		const val API = "https://api.github.com/repos/winerar/mountains/releases/latest"
 

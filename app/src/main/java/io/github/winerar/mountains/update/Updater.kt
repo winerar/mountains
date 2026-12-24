@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.SigningInfo
+import android.os.Build
+import androidx.core.content.FileProvider
 import io.github.winerar.mountains.BuildConfig
 import java.io.File
 import java.net.HttpURLConnection
@@ -23,6 +25,8 @@ class Updater(private val context: Context) {
 	enum class Fail { Network, Checksum, NotThisApp, NotNewer, Key, Install }
 
 	class Failed(val why: Fail) : Exception(why.name)
+
+	private val journal = Journal(context)
 
 	private val file get() = File(context.cacheDir, "update.apk")
 
@@ -53,45 +57,28 @@ class Updater(private val context: Context) {
 		return Look.Unknown(why)
 	}
 
-	/** Downloads [r] and checks it; [progress] hears the share done, 0..100. */
+	/** Downloads [r] and checks it, unless it is here already; [progress] hears the share done, 0..100. */
 	fun fetch(r: Release, progress: (Int) -> Unit): File {
 		val f = file
-		val sha = MessageDigest.getInstance("SHA-256")
-		var got = 0L
-		try {
+		if (ready == r && f.length() == r.size) return f
+		ready = null
+		val why = try {
 			val c = open(r.url)
 			try {
 				if (c.responseCode != 200) throw Failed(Fail.Network)
-				c.inputStream.use { input ->
-					f.outputStream().use { out ->
-						val buf = ByteArray(64 * 1024)
-						var shown = -1
-						while (true) {
-							val n = input.read(buf)
-							if (n < 0) break
-							got += n
-							// a file larger than the release says is not that release
-							if (got > r.size) throw Failed(Fail.Checksum)
-							sha.update(buf, 0, n)
-							out.write(buf, 0, n)
-							val p = (got * 100 / r.size.coerceAtLeast(1L)).toInt()
-							if (p != shown) { shown = p; progress(p) }
-						}
-					}
-				}
+				val same = c.inputStream.use { from -> f.outputStream().use { r.save(from, it, progress) } }
+				if (same) check(f) else Fail.Checksum
 			} finally {
 				c.disconnect()
 			}
 		} catch (e: Failed) {
-			f.delete(); throw e
+			e.why
 		} catch (_: Exception) {
-			f.delete(); throw Failed(Fail.Network)
+			Fail.Network
 		}
-		val why = when {
-			got != r.size || !MessageDigest.isEqual(Release.hex(sha.digest()).toByteArray(), r.sha256.toByteArray()) -> Fail.Checksum
-			else -> check(f)
-		}
+		journal.add("fetch ${r.name} ${why ?: "ok"}")
 		if (why != null) { f.delete(); throw Failed(why) }
+		ready = r
 		return f
 	}
 
@@ -115,19 +102,29 @@ class Updater(private val context: Context) {
 	/** Whether Android lets this app install at all; the user allows it once, in settings. */
 	fun allowed(): Boolean = context.packageManager.canRequestPackageInstalls()
 
+	/** Whether this app installed its own last version: from then on Android need not ask. */
+	fun own(): Boolean = runCatching { context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName }.getOrNull() == context.packageName
+
 	/**
 	 * Hands the checked APK to Android's installer, off the main thread. Its answers, the
-	 * confirmation it needs and then how it went, come to [Installed].
+	 * confirmation if it needs one and then how it went, come to [Installed].
 	 */
 	fun install(f: File) {
+		abandon()
 		val installer = context.packageManager.packageInstaller
 		var id = -1
 		try {
 			val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
 				setAppPackageName(context.packageName)
 				setSize(f.length())
+				// asked for, not promised: Android asks all the same until this app has installed itself once,
+				// and Xiaomi's install protection always
+				setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setRequestUpdateOwnership(true)
 			}
 			id = installer.createSession(params)
+			session = id
+			journal.add("session $id own ${own()}")
 			installer.openSession(id).use { s ->
 				s.openWrite("base.apk", 0, f.length()).use { out ->
 					f.inputStream().use { it.copyTo(out) }
@@ -136,9 +133,11 @@ class Updater(private val context: Context) {
 				// to this app alone; mutable: the installer writes its answer into it
 				val back = Intent(context, Installed::class.java)
 				val pending = PendingIntent.getBroadcast(context, id, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+				stage = Stage.Asked
 				s.commit(pending.intentSender)
 			}
-		} catch (_: Exception) {
+		} catch (e: Exception) {
+			journal.add("session $id ${e.javaClass.simpleName} ${e.message.orEmpty()}")
 			// a session left open keeps its copy of the APK until the system clears it, days later
 			if (id >= 0) runCatching { installer.abandonSession(id) }
 			throw Failed(Fail.Install)
@@ -146,14 +145,31 @@ class Updater(private val context: Context) {
 	}
 
 	/**
-	 * An update left behind by an earlier run, the file and any session the installer still holds:
-	 * once installed, or abandoned, they are of no use. Not while one is under way.
+	 * The way round the session, whose dialog some of Xiaomi's systems never show: the APK opened in
+	 * the system's installer, as from a file manager. To be started by a screen in front.
 	 */
-	fun clean() {
-		if (busy) return
-		file.delete()
+	fun byHand(f: File): Intent {
+		abandon()
+		journal.add("by hand")
+		return Intent(Intent.ACTION_VIEW)
+			.setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", f), "application/vnd.android.package-archive")
+			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+	}
+
+	/** Gives up the sessions the installer still holds: each keeps its copy of the APK for days. */
+	fun abandon() {
+		confirm = null
+		session = GIVEN_UP
 		val installer = context.packageManager.packageInstaller
 		installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+	}
+
+	/** An update left behind by an earlier run, the file and its session. Not while one is under way. */
+	fun clean() {
+		if (stage != Stage.Idle) return
+		ready = null
+		file.delete()
+		abandon()
 	}
 
 	private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -162,14 +178,32 @@ class Updater(private val context: Context) {
 		setRequestProperty("User-Agent", "mountains-wallpaper")
 	}
 
+	/** [Loading]: the download and its checks, one at a time. [Asked]: the installer has it, and may never answer. */
+	enum class Stage { Idle, Loading, Asked }
+
 	companion object {
-		/** True from the download until the installer's last answer: kept for the process, not a screen. */
-		@Volatile var busy = false
+		/** Kept for the process, not a screen. */
+		@Volatile var stage = Stage.Idle
+
+		/** The session under way; [UNKNOWN] in a new process, whose first answer may be to a session of the last one. */
+		@Volatile var session = UNKNOWN
+		const val UNKNOWN = -1
+		private const val GIVEN_UP = -2
+
+		/** The release whose checked file is here. */
+		@Volatile private var ready: Release? = null
+
+		/** Starts an update; false if one is being downloaded. */
+		@Synchronized fun claim(): Boolean {
+			if (stage == Stage.Loading) return false
+			stage = Stage.Loading
+			return true
+		}
 
 		/** The installer's confirmation, until a settings screen in front opens it. */
 		@Volatile var confirm: Intent? = null
 
-		/** The settings screen alive now, told each answer of the installer (on the main thread). */
-		var answer: ((Int) -> Unit)? = null
+		/** The settings screen alive now, told each answer of the installer (on the main thread); true if the user sees it. */
+		var answer: ((Int) -> Boolean)? = null
 	}
 }

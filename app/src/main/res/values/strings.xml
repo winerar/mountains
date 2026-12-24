@@ -59,7 +59,7 @@
 	<string name="update_none">this is the newest version.</string>
 	<string name="update_to">update to %1$s →</string>
 	<string name="update_progress">downloading… %1$d%%</string>
-	<string name="update_checked">checked: the checksum and the signature match. android will ask to install it.</string>
+	<string name="update_checked">checked: the checksum and the signature match. android installs it, or asks you first.</string>
 	<string name="update_allow">allow installs from mountains, then tap update again.</string>
 	<string name="update_network">could not reach github.</string>
 	<string name="update_unknown">github did not answer (%1$s): could not check.</string>
@@ -69,4 +69,17 @@
 	<string name="update_key">the download is not signed with this app\'s key: deleted, nothing installed.</string>
 	<string name="update_failed">android did not install it.</string>
 	<string name="update_done">updated.</string>
+	<string name="update_auto">updates install themselves</string>
+	<string name="update_by_hand">install by hand →</string>
+	<string name="update_by_itself">install without the system\'s installer →</string>
+	<string name="update_channel">updates</string>
+	<string name="update_found">version %1$s is out: tap to update.</string>
+	<string name="update_ready">the update is ready: tap to confirm it.</string>
+	<string name="update_now">updated to %1$s.</string>
+	<string name="update_opened">confirm it in the system\'s installer.</string>
+	<string name="update_log">update log →</string>
+	<string name="update_log_none">nothing yet.</string>
+	<string name="update_help">if updates ask every time →</string>
+	<string name="update_steps">once, on a xiaomi phone:\n1. settings → apps → mountains → install unknown apps: allow.\n2. security → settings: turn off the check of apps being installed, and pure mode (settings → passwords and security). it guards every app you install, so turn it off only if you accept that.\n3. security → autostart: allow mountains, and battery: no restrictions.\n4. confirm the first update; the next ones can go without asking.\nthe names differ between versions of hyperos. where it still asks, install by hand.</string>
+	<string name="update_settings">open the app\'s settings →</string>
 </resources>

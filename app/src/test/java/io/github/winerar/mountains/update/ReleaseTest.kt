@@ -1,8 +1,13 @@
 package io.github.winerar.mountains.update
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 
 class ReleaseTest {
 	private val sha = "da59f6e1f43a95f6c4b103c880cc4b11b1b67c8d551965552cb1db903eca430c"
@@ -63,6 +68,20 @@ class ReleaseTest {
 		assertNull(Release.note(note(link = "https://example.com/mountains-0.1.58.apk")))
 		assertNull(Release.note("Not Found"))
 		assertNull(Release.note(note().replace(sha, "1234")))
+	}
+
+	@Test
+	fun onlyTheVeryFileIsSaved() {
+		val file = ByteArray(200_000) { (it % 251).toByte() }
+		val r = Release(1, "0.1.1", "", file.size.toLong(), Release.hex(MessageDigest.getInstance("SHA-256").digest(file)))
+		val out = ByteArrayOutputStream()
+		var last = 0
+		assertTrue(r.save(file.inputStream(), out) { last = it })
+		assertArrayEquals(file, out.toByteArray())
+		assertEquals(100, last)
+		assertFalse(r.save(file.copyOf(file.size - 1).inputStream(), ByteArrayOutputStream()) {})
+		assertFalse(r.save(file.copyOf(file.size + 1).inputStream(), ByteArrayOutputStream()) {})
+		assertFalse(r.save(file.copyOf().also { it[7] = 9 }.inputStream(), ByteArrayOutputStream()) {})
 	}
 
 	@Test

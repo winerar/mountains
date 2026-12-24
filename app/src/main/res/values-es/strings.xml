@@ -56,7 +56,7 @@
 	<string name="update_none">esta es la versión más reciente.</string>
 	<string name="update_to">actualizar a %1$s →</string>
 	<string name="update_progress">descargando… %1$d%%</string>
-	<string name="update_checked">comprobado: la suma de control y la firma coinciden. android pedirá instalarla.</string>
+	<string name="update_checked">comprobado: la suma de control y la firma coinciden. android la instala, o te pregunta antes.</string>
 	<string name="update_allow">permite instalar desde mountains y vuelve a tocar actualizar.</string>
 	<string name="update_network">no se pudo conectar con github.</string>
 	<string name="update_unknown">github no respondió (%1$s): no se pudo comprobar.</string>
@@ -66,4 +66,17 @@
 	<string name="update_key">la descarga no está firmada con la clave de esta aplicación: borrada, no se instaló nada.</string>
 	<string name="update_failed">android no la instaló.</string>
 	<string name="update_done">actualizada.</string>
+	<string name="update_auto">las actualizaciones se instalan solas</string>
+	<string name="update_by_hand">instalar a mano →</string>
+	<string name="update_by_itself">instalar sin el instalador del sistema →</string>
+	<string name="update_channel">actualizaciones</string>
+	<string name="update_found">ha salido la versión %1$s: toca para actualizar.</string>
+	<string name="update_ready">la actualización está lista: toca para confirmarla.</string>
+	<string name="update_now">actualizada a %1$s.</string>
+	<string name="update_opened">confírmala en el instalador del sistema.</string>
+	<string name="update_log">registro de actualizaciones →</string>
+	<string name="update_log_none">nada todavía.</string>
+	<string name="update_help">si las actualizaciones preguntan siempre →</string>
+	<string name="update_steps">una vez, en un teléfono xiaomi:\n1. ajustes → aplicaciones → mountains → instalar aplicaciones desconocidas: permitir.\n2. seguridad → ajustes: desactiva el análisis de las aplicaciones que se instalan y el modo puro (ajustes → contraseñas y seguridad). protege todas las aplicaciones que instalas: desactívalo solo si lo aceptas.\n3. seguridad → inicio automático: permite mountains, y batería: sin restricciones.\n4. confirma la primera actualización; las siguientes pueden ir sin preguntar.\nlos nombres cambian según la versión de hyperos. donde siga preguntando, instala a mano.</string>
+	<string name="update_settings">abrir los ajustes de la aplicación →</string>
 </resources>

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.app.WallpaperManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -36,8 +37,11 @@ import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.update.Journal
+import io.github.winerar.mountains.update.Notices
 import io.github.winerar.mountains.update.Release
 import io.github.winerar.mountains.update.Updater
+import io.github.winerar.mountains.update.Watch
 import io.github.winerar.mountains.wallpaper.Dial
 import io.github.winerar.mountains.wallpaper.Painter
 import io.github.winerar.mountains.wallpaper.Wallpapers
@@ -55,6 +59,10 @@ private const val PREVIEW_SHARE = 0.45f
 
 /** Another screen that opens does so within this, in ms. */
 private const val NOTHING_MS = 1500L
+
+/** The permissions asked for, by what for. */
+private const val LOCATION = 1
+private const val NOTICES = 2
 
 /** At most this many cities are offered for what was typed. */
 private const val CITIES = 8
@@ -89,31 +97,44 @@ class SettingsActivity : Activity() {
 	private var status: TextView? = null
 	private val updater by lazy { Updater(this) }
 	private var release: Release? = null
-	private var updating = false
+	private val journal by lazy { Journal(this) }
+	private val notices by lazy { Notices(this) }
 	private var updateLink: TextView? = null
+	private var otherLink: TextView? = null
 	private var updateNote: TextView? = null
 	private var updateText = ""
+	private var helpOpen = false
+	private var logOpen = false
 	/**
 	 * The installer's answers. Its confirmation is opened from here, a screen in front: opened by a
 	 * screen of its own, HyperOS held it back as started from the background until the app was
 	 * reopened. One that comes while this screen is behind others, or gone, waits in [Updater].
 	 */
-	private val installed: (Int) -> Unit = { status ->
+	private val installed: (Int) -> Boolean = { status ->
 		when (status) {
 			PackageInstaller.STATUS_PENDING_USER_ACTION -> if (!paused) askConfirm()
-			PackageInstaller.STATUS_SUCCESS -> { updating = false; note(R.string.update_done) }
-			else -> { updating = false; updater.clean(); note(R.string.update_failed); showUpdate() }
+			PackageInstaller.STATUS_SUCCESS -> note(R.string.update_done)
+			// the file stays, for a try by hand
+			else -> { updater.abandon(); note(R.string.update_failed) }
 		}
+		!paused
 	}
 
 	private fun askConfirm() {
 		val c = Updater.confirm ?: return
 		Updater.confirm = null
+		notices.clear()
+		open(c)
+	}
+
+	/** Opens the installer's screen, the session's or the system's own. */
+	private fun open(installer: Intent) {
 		try {
-			startActivity(c)
-		} catch (_: ActivityNotFoundException) {
-			updating = false
-			Updater.busy = false
+			startActivity(installer)
+			journal.add("opened")
+		} catch (e: ActivityNotFoundException) {
+			journal.add("not opened ${e.message.orEmpty()}")
+			Updater.stage = Updater.Stage.Idle
 			note(R.string.update_failed)
 		}
 	}
@@ -129,9 +150,9 @@ class SettingsActivity : Activity() {
 		picking = savedInstanceState?.getBoolean(PICKING) ?: false
 		typed = savedInstanceState?.getString(TYPED).orEmpty()
 		window.decorView.setBackgroundColor(PAGE)
-		updater.clean()
 		// a download or an install from a screen before this one, rotated or left, goes on
-		updating = Updater.busy
+		updater.clean()
+		Watch.keep(this)
 		Updater.answer = installed
 		unlisten = prefs.listen(::showScene)
 		painter.act { it.go(Stage.Home, SystemClock.uptimeMillis(), jump = true) }
@@ -152,7 +173,7 @@ class SettingsActivity : Activity() {
 			startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
 		else {
 			prefs.askedLocation = true
-			requestPermissions(arrayOf(p), 1)
+			requestPermissions(arrayOf(p), LOCATION)
 		}
 	}
 
@@ -164,6 +185,7 @@ class SettingsActivity : Activity() {
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+		if (requestCode != LOCATION) return
 		// here, in the foreground, is where finding the phone works best
 		sync.refresh(force = true)
 		render()
@@ -174,6 +196,7 @@ class SettingsActivity : Activity() {
 		paused = false
 		painter.show(true)
 		askConfirm()
+		showUpdate()
 		if (settingLive) {
 			settingLive = false
 			// some systems, Xiaomi's Chinese HyperOS among them, drop a live wallpaper whose app may not start on its own
@@ -335,8 +358,24 @@ class SettingsActivity : Activity() {
 		status = text("", 13f, MUTE).also { root.addView(it) }
 		root.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 12f, MUTE).apply { setPadding(0, dp(S5), 0, 0) })
 		updateLink = link(R.string.update_check) {}.also { root.addView(it) }
+		otherLink = link(R.string.update_by_hand) {}.also { root.addView(it) }
 		updateNote = text(updateText, 13f, MUTE).also { root.addView(it) }
 		showUpdate()
+		root.addView(toggle(R.string.update_auto, journal.auto) { on -> journal.auto = on; if (on) askNotices() })
+		if (Build.MANUFACTURER.equals("xiaomi", ignoreCase = true)) {
+			root.addView(link(R.string.update_help) { helpOpen = !helpOpen; render() })
+			if (helpOpen) {
+				root.addView(text(getString(R.string.update_steps), 13f, MUTE))
+				root.addView(link(R.string.update_settings) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())) })
+			}
+		}
+		root.addView(link(R.string.update_log) { logOpen = !logOpen; render() })
+		if (logOpen) root.addView(text(journal.lines.ifEmpty { getString(R.string.update_log_none) }, 12f, MUTE).apply { setTextIsSelectable(true) })
+	}
+
+	/** An update done or found in the background can only be told of; denied twice, Android asks no more. */
+	private fun askNotices() {
+		if (!Notices.allowed(this)) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTICES)
 	}
 
 	/**
@@ -404,7 +443,7 @@ class SettingsActivity : Activity() {
 
 	/** Asks GitHub for a newer release; [quiet] says nothing when there is none or no answer. */
 	private fun look(quiet: Boolean) {
-		if (updating) return
+		if (Updater.stage == Updater.Stage.Loading) return
 		if (!quiet) note(R.string.update_checking)
 		thread {
 			val l = updater.look()
@@ -426,8 +465,15 @@ class SettingsActivity : Activity() {
 		val link = updateLink ?: return
 		val r = release
 		link.text = if (r != null) getString(R.string.update_to, r.name) else getString(R.string.update_check)
-		link.alpha = if (updating) .4f else 1f
-		link.setOnClickListener { if (!updating) { if (r != null) update(r) else look(quiet = false) } }
+		val loading = Updater.stage == Updater.Stage.Loading
+		link.alpha = if (loading) .4f else 1f
+		link.setOnClickListener { if (r != null) update(r) else look(quiet = false) }
+		// beside it from the start: where the session's dialog never comes, nothing tells the app so
+		otherLink?.apply {
+			visibility = if (r != null && !loading) View.VISIBLE else View.GONE
+			text = getString(if (journal.byHand) R.string.update_by_itself else R.string.update_by_hand)
+			setOnClickListener { if (r != null) { journal.byHand = !journal.byHand; update(r) } }
+		}
 		updateNote?.text = updateText
 	}
 
@@ -436,7 +482,7 @@ class SettingsActivity : Activity() {
 		showUpdate()
 	}
 
-	/** Downloads [r], checks it, and hands it to Android's installer. */
+	/** Downloads [r], checks it, and hands it to Android's installer, the way the user last chose. */
 	private fun update(r: Release) {
 		if (!updater.allowed()) {
 			// once: Android lets an app install others only when the user says so
@@ -444,18 +490,23 @@ class SettingsActivity : Activity() {
 			startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
 			return
 		}
-		updating = true
-		Updater.busy = true
+		if (!Updater.claim()) return
+		askNotices()
 		note(R.string.update_progress, 0)
 		thread {
 			try {
 				val f = updater.fetch(r) { p -> runOnUiThread { note(R.string.update_progress, p) } }
-				runOnUiThread { note(R.string.update_checked) }
-				updater.install(f)
+				if (journal.byHand) {
+					val i = updater.byHand(f)
+					Updater.stage = Updater.Stage.Idle
+					runOnUiThread { note(R.string.update_opened); if (!paused) open(i) else Updater.confirm = i }
+				} else {
+					runOnUiThread { note(R.string.update_checked) }
+					updater.install(f)
+				}
 			} catch (e: Updater.Failed) {
-				Updater.busy = false
+				Updater.stage = Updater.Stage.Idle
 				runOnUiThread {
-					updating = false
 					note(when (e.why) {
 						Updater.Fail.Network -> R.string.update_network
 						Updater.Fail.Checksum -> R.string.update_checksum
