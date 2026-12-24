@@ -11,7 +11,7 @@
 	<string name="place_ararat">ararat</string>
 
 	<string name="time_title">luz</string>
-	<string name="time_auto">reloj</string>
+	<string name="time_auto">según el reloj</string>
 	<string name="time_day">día</string>
 	<string name="time_sunrise">amanecer</string>
 	<string name="time_evening">atardecer</string>
@@ -19,11 +19,11 @@
 	<string name="time_night">noche</string>
 
 	<string name="breathing_title">la cámara respira</string>
-	<string name="pages_title">las páginas la giran</string>
+	<string name="pages_title">las páginas giran la vista</string>
 	<string name="pages_silent">tu launcher no dice qué pantalla de inicio está abierta (envía %1$s): la vista no puede girar y el reloj sale en todas</string>
 	<string name="life_title">agua, nubes y luces se mueven</string>
-	<string name="snowfall_title">nieva</string>
-	<string name="rainfall_title">llueve</string>
+	<string name="snowfall_title">nevada</string>
+	<string name="rainfall_title">lluvia</string>
 	<string name="grade_title">estilo</string>
 	<string name="grade_natural">natural</string>
 	<string name="grade_cinema">cine</string>
@@ -41,8 +41,6 @@
 	<string name="sync_here">el tiempo es el de donde estás, a unos 10 km. solo ese lugar redondeado va a open-meteo. la hora del día sigue el reloj del teléfono.</string>
 	<string name="sync_zermatt">sin tu ubicación, el tiempo es el de zermatt.</string>
 	<string name="sync_ask">usar mi ubicación →</string>
-	<string name="on">sí</string>
-	<string name="off">no</string>
 
 	<string name="set_live">poner como fondo →</string>
 	<string name="lock_note">si hyperos no permite un fondo animado en la pantalla de bloqueo, pon allí la imagen quieta.</string>
@@ -81,4 +79,37 @@
 	<string name="update_help">si las actualizaciones preguntan siempre →</string>
 	<string name="update_steps">una vez, en un teléfono xiaomi:\n1. ajustes → aplicaciones → mountains → instalar aplicaciones desconocidas: permitir.\n2. seguridad → ajustes: desactiva el análisis de las aplicaciones que se instalan y el modo puro (ajustes → contraseñas y seguridad). protege todas las aplicaciones que instalas: desactívalo solo si lo aceptas.\n3. seguridad → inicio automático: permite mountains, y batería: sin restricciones.\n4. confirma la primera actualización; las siguientes pueden ir sin preguntar.\nlos nombres cambian según la versión de hyperos. donde siga preguntando, instala a mano.</string>
 	<string name="update_settings">abrir los ajustes de la aplicación →</string>
+
+	<string name="part_view">vista</string>
+	<string name="part_weather">tiempo</string>
+	<string name="part_motion">movimiento</string>
+	<string name="part_colour">color</string>
+	<string name="part_clock">reloj</string>
+	<string name="part_app">app</string>
+	<string name="reset">volver a lo habitual →</string>
+	<string name="percent">%1$d%%</string>
+	<string name="sunrise_at">el amanecer empieza</string>
+	<string name="evening_at">el atardecer empieza</string>
+	<string name="fall_note">donde cae, el cielo se nubla solo.</string>
+	<string name="wind_title">viento: olas, nubes y juncos</string>
+	<string name="trees_title">nieve en los árboles</string>
+	<string name="mist_title">bruma en el valle</string>
+	<string name="close_title">cercanía en la pantalla de bloqueo</string>
+	<string name="step_title">avance al desbloquear</string>
+	<string name="speed_title">velocidad al desbloquear</string>
+	<string name="rate_title">imágenes por segundo</string>
+	<string name="rate_note">más es más fluido y gasta más batería.</string>
+	<string name="look_amount">cuánto del estilo</string>
+	<string name="brightness_title">brillo</string>
+	<string name="contrast_title">contraste</string>
+	<string name="saturation_title">saturación</string>
+	<string name="warmth_title">calidez</string>
+	<string name="glow_title">resplandor de las luces</string>
+	<string name="vignette_title">esquinas oscuras</string>
+	<string name="grain_title">grano</string>
+	<string name="size_title">tamaño</string>
+	<string name="ink_title">opacidad</string>
+	<string name="clock_move">arrastra el reloj en la vista previa para moverlo.</string>
+	<string name="front_title">delante de las montañas</string>
+	<string name="clock_everywhere">tu launcher no dice qué pantalla de inicio está abierta: este reloj sale en todas.</string>
 </resources>

@@ -1771,7 +1771,7 @@ def stand(shown, gain):
     a = np.clip(shot('cover', 128, False)[..., :1], 0, 1)
     # their own colour, the water's taken out of the pixels they share
     own = (c - bare * (1 - a)) / np.maximum(a, 1e-3)
-    save(base + '.stand.png', curve(np.clip(own, 0, None) * gain)); save(base + '.stand.cover.png', np.repeat(a, 3, 2))
+    save(base + '.stand.png', curve(by_moon(np.clip(own, 0, None) * gain))); save(base + '.stand.cover.png', np.repeat(a, 3, 2))
     print('stand', float((a > .5).mean()))
 
 def bare_sky():
@@ -1805,6 +1805,12 @@ def blur(a, r):
             a = (np.take(c, range(2 * r + 1, c.shape[axis]), axis) - np.take(c, range(0, c.shape[axis] - 2 * r - 1), axis)) / (2 * r + 1)
     return a
 
+def by_moon(c):
+    """by the moon the eye sees next to no colour, and that blue: a summer's green stood out of the night"""
+    if not A.snowline or A.sunel >= -6: return c
+    l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
+    k = .7 * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array([.72, .95, 1.45], np.float32) * k
+
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
     puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape. Returns
@@ -1818,11 +1824,7 @@ def tone(exr, png, back):
     # their pools on the snow left out, or a lit village set the dusk mountains near black
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
-    c = px * (A.key / key) * 2 ** A.exposure
-    if A.snowline and A.sunel < -6:
-        # by the moon the eye sees next to no colour, and that blue: a summer's green stood out of the night
-        l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
-        k = .7 * np.clip(1 - (l - .3) / .5, 0, 1); c = c * (1 - k) + l * np.array([.72, .95, 1.45], np.float32) * k
+    c = by_moon(px * (A.key / key) * 2 ** A.exposure)
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
     hot = np.clip(c - 1.5 * alpha, 0, None)

@@ -44,7 +44,7 @@ class MountainWallpaper : WallpaperService() {
 		private var pagesHeard = false
 		private var said = "nothing"
 
-		/** The settings changed: once for a burst, as the weather writes six at a time. */
+		/** The settings changed: once for a burst, as a slider under a finger writes. */
 		private val changed = Runnable {
 			look()
 			scene()
@@ -90,7 +90,7 @@ class MountainWallpaper : WallpaperService() {
 			ContextCompat.registerReceiver(this@MountainWallpaper, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 			unlisten = prefs.listen {
 				main.removeCallbacks(changed)
-				main.post(changed)
+				main.postDelayed(changed, 200L)
 			}
 			// where the phone is now: the picker's preview and a fresh start are on the home screen
 			val stage = when {
@@ -113,7 +113,7 @@ class MountainWallpaper : WallpaperService() {
 		private fun scene() = prefs.sky().let { painter.scene(prefs.place, it.light(prefs.timeNow()), it.trees) }
 
 		/** The clock as set, in the phone's language and its 12 or 24 hours, which may change while hidden. */
-		private fun clock() = painter.clock(prefs.clock, DateFormat.is24HourFormat(this@MountainWallpaper), prefs.second, resources.configuration.locales[0])
+		private fun clock() = painter.clock(prefs.face(DateFormat.is24HourFormat(this@MountainWallpaper), resources.configuration.locales[0]))
 
 		override fun onDestroy() {
 			unlisten()

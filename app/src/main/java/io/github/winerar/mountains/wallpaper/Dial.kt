@@ -11,9 +11,16 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+/** The clock as set: shown or not, 24 hours or 12, a second city's time zone or none, its size, how
+ * solid its ink, where its middle is ([x], [y]: as CLOCK_Y), and whether it stands before the mountains. */
+data class Face(
+	val on: Boolean, val h24: Boolean, val second: String?, val locale: Locale,
+	val size: Float, val ink: Float, val x: Float, val y: Float, val front: Boolean,
+)
+
 /**
  * The clock's face for the shader: white digits on clear, the time large, a second city's above it
- * small. Its layout matches Place.clockAt: the digits' feet are near its bottom edge.
+ * small. Its layout matches CLOCK_Y: the digits' feet are near its bottom edge.
  */
 class Dial(val locale: Locale) {
 	private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply {

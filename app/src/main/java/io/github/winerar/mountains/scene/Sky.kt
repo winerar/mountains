@@ -24,14 +24,9 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 		const val OVERCAST = 0.9f
 		const val SNOW_FOG = 0.3f
 
-		/** A sky built from the settings' switches. */
-		fun of(clouds: Boolean, fog: Boolean, snow: Boolean): Sky = settled(
-			clouds = if (clouds) 0.55f else 0f,
-			fog = if (fog) 0.35f else 0f,
-			snow = if (snow) 0.7f else 0f,
-			wind = 0.3f,
-			trees = if (snow) 1f else 0f,
-		)
+		/** A sky set by hand, on the settings' sliders: the trees as told, whatever falls. */
+		fun of(clouds: Float, fog: Float, snow: Float, wind: Float = 0.3f, trees: Float = 0f): Sky =
+			settled(clouds, fog, snow, wind, trees).copy(trees = trees.coerceIn(0f, 1f))
 
 		/**
 		 * The sky for a WMO weather code with the cloud cover (%), the visibility (m) and the

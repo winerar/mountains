@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotionTest {
-	private val still = Look(step = 15f, side = 8f, breathing = false, pages = true)
+	private val still = Look(step = 15f, side = 8f, breath = 0f, pages = 1f)
 
 	@Test
 	fun easeStartsAndStopsSoftly() {
@@ -72,13 +72,26 @@ class MotionTest {
 	fun pagesTurnOnlyAtHome() {
 		val m = Motion(still)
 		m.go(Stage.Lock, 0, jump = true)
-		m.scroll(1f)
+		m.scroll(1f, 0.25f)
 		assertEquals(0f, m.at(0).tx, 1e-6f)
 		m.go(Stage.Home, 0, jump = true)
 		assertEquals(8f, m.at(0).tx, 1e-4f)
-		m.look = still.copy(pages = false)
-		m.scroll(1f)
+		m.look = still.copy(first = 0f, last = -1f)
+		assertEquals(-8f, m.at(0).tx, 1e-4f)
+		m.look = still.copy(pages = 0f)
 		assertEquals(0f, m.at(0).tx, 1e-6f)
+	}
+
+	@Test
+	fun anOffsetThatNeverMovesTurnsNothing() {
+		val m = Motion(still)
+		m.go(Stage.Home, 0, jump = true)
+		m.scroll(0f)
+		m.scroll(0f)
+		assertEquals(0f, m.at(0).tx, 1e-6f)
+		m.scroll(0.5f)
+		m.scroll(1f)
+		assertEquals(8f, m.at(0).tx, 1e-4f)
 	}
 
 	@Test
@@ -90,7 +103,7 @@ class MotionTest {
 		assertEquals(0.5f, m.at(0).first, 1e-6f)
 		m.scroll(0.25f, 0.25f)
 		assertEquals(0f, m.at(0).first, 1e-6f)
-		m.look = still.copy(pages = false)
+		m.look = still.copy(pages = 0f)
 		m.scroll(0.5f, 0.25f)
 		assertEquals(0f, m.at(0).first, 1e-6f)
 		// no step, or one screen: the launcher's offset says nothing
@@ -113,7 +126,7 @@ class MotionTest {
 		m.look = still
 		m.go(Stage.Home, 0, jump = true)
 		assertFalse(m.alive(0))
-		m.look = still.copy(sky = Sky.of(clouds = false, fog = false, snow = true))
+		m.look = still.copy(sky = Sky.of(clouds = 0f, fog = 0f, snow = 0.7f))
 		assertTrue(m.alive(0))
 		assertEquals(0.7f, m.at(0).snow, 1e-6f)
 	}
@@ -135,7 +148,7 @@ class MotionTest {
 
 	@Test
 	fun savingTheBatteryStandsStillButStillAnswers() {
-		val m = Motion(still.copy(breathing = true, life = true, sky = Sky(clouds = 1f, fog = 1f, snow = 1f)))
+		val m = Motion(still.copy(breath = 1f, life = true, sky = Sky(clouds = 1f, fog = 1f, snow = 1f)))
 		m.go(Stage.Lock, 0, jump = true)
 		assertTrue(m.alive(10_000) && m.breathing(10_000) && m.snowing(10_000))
 		m.look = m.look.copy(saving = true)

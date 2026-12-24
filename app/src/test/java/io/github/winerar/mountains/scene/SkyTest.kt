@@ -9,7 +9,7 @@ import org.junit.Test
 class SkyTest {
 	@Test
 	fun snowNeverFallsFromAClearSky() {
-		val s = Sky.of(clouds = false, fog = false, snow = true)
+		val s = Sky.of(clouds = 0f, fog = 0f, snow = 0.7f)
 		assertTrue(s.clouds >= Sky.OVERCAST)
 		assertTrue(s.fog > 0f)
 		// a service may say snow with a clear sky; the sky is clouded all the same
@@ -40,9 +40,9 @@ class SkyTest {
 	@Test
 	fun anOvercastDayHasNoSunOnTheLand() {
 		assertEquals(Time.Overcast, Sky.of(3, 100f, 30_000f, 0f).light(Time.Day))
-		assertEquals(Time.Overcast, Sky.of(clouds = false, fog = false, snow = true).light(Time.Day))
+		assertEquals(Time.Overcast, Sky.of(clouds = 0f, fog = 0f, snow = 0.7f).light(Time.Day))
 		// between a few clouds there is sun
-		assertEquals(Time.Day, Sky.of(clouds = true, fog = false, snow = false).light(Time.Day))
+		assertEquals(Time.Day, Sky.of(clouds = 0.55f, fog = 0f, snow = 0f).light(Time.Day))
 		assertEquals(Time.OvercastEvening, Sky.of(3, 100f, 30_000f, 0f).light(Time.Evening))
 		assertEquals(Time.OvercastSunrise, Sky.of(3, 100f, 30_000f, 0f).light(Time.Sunrise))
 		// no sun to hide
@@ -52,7 +52,7 @@ class SkyTest {
 	@Test
 	fun onlyCloudsAndSnowKeepFramesComing() {
 		assertFalse(Sky().moving)
-		assertFalse(Sky.of(clouds = false, fog = true, snow = false).moving)
-		assertTrue(Sky.of(clouds = true, fog = false, snow = false).moving)
+		assertFalse(Sky.of(clouds = 0f, fog = 0.35f, snow = 0f).moving)
+		assertTrue(Sky.of(clouds = 0.55f, fog = 0f, snow = 0f).moving)
 	}
 }

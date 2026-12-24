@@ -6,7 +6,10 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.app.WallpaperManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -28,15 +31,22 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
 import io.github.winerar.mountains.BuildConfig
+import io.github.winerar.mountains.Level
 import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.R
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
+import io.github.winerar.mountains.scene.CLOCK_LOW
+import io.github.winerar.mountains.scene.OVER
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.clockRoom
 import io.github.winerar.mountains.update.Journal
 import io.github.winerar.mountains.update.Notices
 import io.github.winerar.mountains.update.Release
@@ -47,15 +57,31 @@ import io.github.winerar.mountains.wallpaper.Painter
 import io.github.winerar.mountains.wallpaper.Wallpapers
 import io.github.winerar.mountains.weather.Sync
 import kotlin.concurrent.thread
+import java.util.Calendar
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Space in dp. */
 private const val S2 = 8
 private const val S4 = 16
 private const val S5 = 24
 
-/** The preview takes this share of the screen's height. */
-private const val PREVIEW_SHARE = 0.45f
+/** The preview takes this share of the screen's height, or of its width when that is the longer. */
+private const val PREVIEW_SHARE = 0.44f
+
+/** A slider goes from its least to its most in this many steps. */
+private const val STEPS = 100
+
+/** The screen's parts, each with its tab, and the sliders each puts back. */
+private enum class Part(val title: Int, val levels: List<Level>) {
+	View(R.string.part_view, listOf(Level.Sunrise, Level.Evening)),
+	Weather(R.string.part_weather, listOf(Level.Clouds, Level.Fall, Level.Fog, Level.Wind, Level.Trees, Level.Mist)),
+	Motion(R.string.part_motion, listOf(Level.Turn, Level.Breath, Level.Close, Level.Step, Level.Speed)),
+	Colour(R.string.part_colour, listOf(Level.LookAmount, Level.Brightness, Level.Contrast, Level.Saturation, Level.Warmth, Level.Glow, Level.Vignette, Level.Grain)),
+	Clock(R.string.part_clock, listOf(Level.ClockSize, Level.ClockInk, Level.ClockX, Level.ClockY)),
+	App(R.string.part_app, emptyList()),
+}
 
 /** Another screen that opens does so within this, in ms. */
 private const val NOTHING_MS = 1500L
@@ -71,6 +97,9 @@ private const val CITIES = 8
 private const val PICKING = "picking"
 private const val TYPED = "typed"
 
+/** And of the part shown. */
+private const val PART = "part"
+
 /** Tap targets are at least this tall, in dp. */
 private const val TARGET = 48
 
@@ -79,8 +108,8 @@ private const val MUTE = 0xFF8A93A3.toInt()
 private const val PAGE = 0xFF0B0F16.toInt()
 
 /**
- * The app's one screen: the frame as the wallpaper will show it, the settings, and the ways
- * to put it on the home and lock screens. Plain views, so the APK stays small.
+ * The app's one screen: the wallpaper as it will be, always in sight, over it all; under it the settings,
+ * a part at a time, and at the foot the way to put it on the phone. Plain views, so the APK stays small.
  */
 class SettingsActivity : Activity() {
 	private val prefs by lazy { Prefs(this) }
@@ -90,6 +119,10 @@ class SettingsActivity : Activity() {
 	private val painter by lazy { Painter(assets, Motion(prefs.look())) }
 	private val preview by lazy { previewView() }
 	private val body by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+	private val scroll by lazy { ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) } }
+	private val tabs by lazy { HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false } }
+	private val foot by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+	private var part = Part.View
 	private var unlisten: () -> Unit = {}
 	/** Set when the user went to set the wallpaper, to see on return whether it stayed. */
 	private var settingLive = false
@@ -149,6 +182,7 @@ class SettingsActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		picking = savedInstanceState?.getBoolean(PICKING) ?: false
 		typed = savedInstanceState?.getString(TYPED).orEmpty()
+		part = Part.entries[savedInstanceState?.getInt(PART) ?: 0]
 		window.decorView.setBackgroundColor(PAGE)
 		// a download or an install from a screen before this one, rotated or left, goes on
 		updater.clean()
@@ -181,6 +215,7 @@ class SettingsActivity : Activity() {
 		super.onSaveInstanceState(out)
 		out.putBoolean(PICKING, picking)
 		out.putString(TYPED, typed)
+		out.putInt(PART, part.ordinal)
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -200,7 +235,7 @@ class SettingsActivity : Activity() {
 		if (settingLive) {
 			settingLive = false
 			// some systems, Xiaomi's Chinese HyperOS among them, drop a live wallpaper whose app may not start on its own
-			if (WallpaperManager.getInstance(this).wallpaperInfo?.packageName != packageName) status?.text = getString(R.string.live_not_set)
+			if (WallpaperManager.getInstance(this).wallpaperInfo?.packageName != packageName) say(R.string.live_not_set)
 		}
 	}
 
@@ -222,19 +257,23 @@ class SettingsActivity : Activity() {
 		val look = prefs.look()
 		painter.act { it.look = look }
 		painter.scene(prefs.place, look.sky.light(prefs.timeNow()), look.sky.trees)
-		painter.clock(prefs.clock, DateFormat.is24HourFormat(this), prefs.second, locale())
+		painter.clock(prefs.face(DateFormat.is24HourFormat(this), locale()))
 	}
 
 	private fun locale() = resources.configuration.locales[0]
 
 	/**
 	 * The preview: one surface kept across redraws of the screen, in the phone's own shape. A tap
-	 * goes between the home and the lock screen, a swipe turns the pages.
+	 * goes between the home and the lock screen, a swipe turns the pages, or moves the clock while its part is open.
 	 */
 	private fun previewView() = object : SurfaceView(this) {
 		private val slop = ViewConfiguration.get(context).scaledTouchSlop
 		private var downX = 0f
+		private var downY = 0f
 		private var from = .5f
+		/** Where the clock was as the finger came down. */
+		private var clockX = 0f
+		private var clockY = 0f
 		private var offset = .5f
 		private var swiped = false
 
@@ -249,16 +288,37 @@ class SettingsActivity : Activity() {
 
 		override fun onTouchEvent(e: MotionEvent): Boolean {
 			when (e.actionMasked) {
-				MotionEvent.ACTION_DOWN -> { downX = e.x; from = offset; swiped = false }
-				MotionEvent.ACTION_MOVE -> if (swiped || abs(e.x - downX) > slop) {
+				MotionEvent.ACTION_DOWN -> {
+					downX = e.x
+					downY = e.y
+					from = offset
+					swiped = false
+					val room = clockRoom(width.toFloat() / height, prefs[Level.ClockSize])
+					clockX = prefs[Level.ClockX].coerceIn(-room, room)
+					clockY = prefs[Level.ClockY]
+				}
+				MotionEvent.ACTION_MOVE -> if (part == Part.Clock && prefs.clock) {
+					if (swiped || hypot(e.x - downX, e.y - downY) > slop) {
+						swiped = true
+						carry(e)
+					}
+				} else if (swiped || abs(e.x - downX) > slop) {
 					swiped = true
 					offset = (from - (e.x - downX) / width).coerceIn(0f, 1f)
 					val o = offset
 					painter.act { it.scroll(o) }
 				}
-				MotionEvent.ACTION_UP -> if (!swiped) performClick()
+				// the way back to the usual place shows once it has moved
+				MotionEvent.ACTION_UP -> if (!swiped) performClick() else if (part == Part.Clock) render()
 			}
 			return true
+		}
+
+		/** The clock goes with the finger, as far as it stays whole and in sight. */
+		private fun carry(e: MotionEvent) {
+			val room = clockRoom(width.toFloat() / height, prefs[Level.ClockSize])
+			prefs[Level.ClockX] = (clockX + (e.x - downX) / height / OVER).coerceIn(-room, room)
+			prefs[Level.ClockY] = (clockY - (e.y - downY) / height / OVER).coerceIn(if (prefs.clockFront) Level.ClockY.min else CLOCK_LOW, Level.ClockY.max)
 		}
 
 		override fun performClick(): Boolean {
@@ -274,32 +334,98 @@ class SettingsActivity : Activity() {
 		painter.act { it.go(if (it.target == Stage.Home) Stage.Lock else Stage.Home, now) }
 	}
 
+	/** The lock screen at once, for a slider that changes it; [leave] then unlocks. */
+	private fun lock(leave: Boolean) {
+		val now = SystemClock.uptimeMillis()
+		painter.act {
+			if (leave || it.target != Stage.Lock) it.go(Stage.Lock, now, jump = true)
+			if (leave) it.go(Stage.Home, now)
+		}
+	}
+
 	/**
-	 * The screen once: the preview stays put while the settings below it are redrawn, so its surface
-	 * and its frame loop live on through every change.
+	 * The screen once: the preview stays put while the settings beside it are redrawn, so its surface
+	 * and its frame loop live on through every change. Over the settings, or left of them on a wide screen.
 	 */
 	private fun page() {
-		val root = LinearLayout(this).apply {
+		val screen = resources.displayMetrics
+		val wide = screen.widthPixels > screen.heightPixels
+		foot.addView(text("", 13f, MUTE).also { status = it; it.visibility = View.GONE })
+		foot.addView(text(getString(R.string.set_live), 16f, PAGE).apply {
+			gravity = Gravity.CENTER
+			minHeight = dp(TARGET)
+			background = pill(INK)
+			// the direct preview first; a system without it, or that refuses it, gets the list of live
+			// wallpapers, then its own wallpaper picker
+			setOnClickListener { setLive(listOf(wallpapers.livePreview(), wallpapers.liveChooser(), wallpapers.systemPicker())) }
+		})
+		val panel = LinearLayout(this).apply {
 			orientation = LinearLayout.VERTICAL
+			addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+			addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+			addView(foot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+		}
+		val long = if (wide) screen.widthPixels else screen.heightPixels
+		val short = if (wide) screen.heightPixels else screen.widthPixels
+		val size = (long * PREVIEW_SHARE).toInt()
+		val across = size * short / long
+		val root = LinearLayout(this).apply {
+			orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+			addView(preview, (if (wide) LinearLayout.LayoutParams(size, across) else LinearLayout.LayoutParams(across, size)).apply { gravity = Gravity.CENTER })
+			addView(panel, if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(S4) } else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(S2) })
 			setOnApplyWindowInsetsListener { v, insets ->
-				val bars = insets.getInsets(WindowInsets.Type.systemBars())
-				v.setPadding(dp(S5), bars.top + dp(S4), dp(S5), bars.bottom + dp(S5))
+				val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+				v.setPadding(bars.left + dp(S4), bars.top + dp(S2), bars.right + dp(S4), bars.bottom + dp(S2))
+				// typing a city leaves little room: all of it for the names found
+				val typing = insets.isVisible(WindowInsets.Type.ime())
+				tabs.visibility = if (typing) View.GONE else View.VISIBLE
+				foot.visibility = tabs.visibility
 				insets
 			}
 		}
-		val screen = resources.displayMetrics
-		val h = (screen.heightPixels * PREVIEW_SHARE).toInt()
-		root.addView(preview, LinearLayout.LayoutParams(h * screen.widthPixels / screen.heightPixels, h).apply { gravity = Gravity.CENTER_HORIZONTAL })
-		root.addView(text(getString(R.string.preview_hint), 12f, MUTE).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(S2), 0, 0) })
-		root.addView(body)
-		setContentView(ScrollView(this).apply { addView(root) })
+		// Android 15 does this by itself; before it the system keeps the bars and the keyboard from the listener
+		WindowCompat.enableEdgeToEdge(window)
+		setContentView(root)
 	}
 
+	/** The part shown, built anew; the scroll stays where it was unless the part is another. */
 	private fun render() {
-		val root = body
-		root.removeAllViews()
-		root.addView(text(getString(R.string.app_name), 24f, INK).apply { setPadding(0, dp(S4), 0, dp(S2)) })
+		val at = scroll.scrollY
+		showTabs()
+		body.removeAllViews()
+		body.setPadding(0, dp(S2), 0, dp(S5))
+		updateLink = null
+		otherLink = null
+		updateNote = null
+		when (part) {
+			Part.View -> view()
+			Part.Weather -> weather()
+			Part.Motion -> motion()
+			Part.Colour -> colour()
+			Part.Clock -> clock()
+			Part.App -> app()
+		}
+		if (part.levels.any { prefs[it] != it.usual }) body.addView(link(R.string.reset) { prefs.reset(part.levels); render() })
+		scroll.post { scroll.scrollTo(0, at) }
+	}
 
+	private fun showTabs() {
+		val names = Part.entries.map { getString(it.title) + if (it == Part.App && release != null) " •" else "" }
+		val at = tabs.scrollX
+		tabs.removeAllViews()
+		val words = options(names, part.ordinal, pad = 10) {
+			if (part == Part.Motion) painter.act { m -> if (m.target != Stage.Home) m.go(Stage.Home, SystemClock.uptimeMillis()) }
+			part = Part.entries[it]
+			// the clock is only on the home screen
+			if (part == Part.Clock) painter.act { m -> if (m.target != Stage.Home) m.go(Stage.Home, SystemClock.uptimeMillis()) }
+			picking = false
+			scroll.scrollTo(0, 0)
+		}
+		tabs.addView(words)
+		tabs.post { tabs.scrollTo(at, 0); reveal(tabs, words.getChildAt(part.ordinal)) }
+	}
+
+	private fun view() {
 		val places = PLACES.map {
 			getString(when (it.id) {
 				"zermatt" -> R.string.place_zermatt
@@ -307,76 +433,104 @@ class SettingsActivity : Activity() {
 				else -> R.string.place_ararat
 			})
 		}
-		root.addView(choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] })
+		choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] }
+		val times = listOf(null, Time.Sunrise, Time.Day, Time.Evening, Time.Twilight, Time.Night)
+		choice(R.string.time_title, listOf(R.string.time_auto, R.string.time_sunrise, R.string.time_day, R.string.time_evening, R.string.time_twilight, R.string.time_night).map(::getString), times.indexOf(prefs.time)) { prefs.time = times[it] }
+		if (prefs.time == null) {
+			slider(Level.Sunrise, R.string.sunrise_at)
+			slider(Level.Evening, R.string.evening_at)
+		}
+		body.addView(note(R.string.preview_hint))
+	}
 
-		val times = listOf(null, Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night)
-		val timeNames = listOf(R.string.time_auto, R.string.time_day, R.string.time_sunrise, R.string.time_evening, R.string.time_twilight, R.string.time_night).map(::getString)
-		root.addView(text(getString(R.string.time_title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })
-		root.addView(HorizontalScrollView(this).apply {
-			isHorizontalScrollBarEnabled = false
-			addView(options(timeNames, times.indexOf(prefs.time)) { prefs.time = times[it] })
-		})
-
-		root.addView(toggle(R.string.breathing_title, prefs.breathing) { prefs.breathing = it })
-		root.addView(toggle(R.string.pages_title, prefs.pages) { prefs.pages = it })
-		if (prefs.pages && prefs.launcherPages == false) root.addView(text(getString(R.string.pages_silent, prefs.launcherSaid), 13f, MUTE))
-		root.addView(toggle(R.string.life_title, prefs.life) { prefs.life = it })
-		val grades = listOf(R.string.grade_natural, R.string.grade_cinema, R.string.grade_film, R.string.grade_vivid, R.string.grade_mono, R.string.grade_faded)
-		root.addView(text(getString(R.string.grade_title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })
-		root.addView(HorizontalScrollView(this).apply {
-			isHorizontalScrollBarEnabled = false
-			addView(options(grades.map(::getString), prefs.grade) { prefs.grade = it })
-		})
-
-		root.addView(toggle(R.string.clock_title, prefs.clock) { prefs.clock = it })
-		if (prefs.clock) city(root)
-
-		root.addView(toggle(R.string.sync_title, prefs.sync) { on ->
+	private fun weather() {
+		toggle(R.string.sync_title, prefs.sync) { on ->
 			prefs.sync = on
 			if (on && !Sync.allowed(this)) askLocation()
 			else sync.refresh(force = true)
-		})
+		}
 		if (prefs.sync) {
 			val here = Sync.allowed(this)
-			root.addView(text(getString(if (here) R.string.sync_here else R.string.sync_zermatt), 13f, MUTE))
-			if (!here) root.addView(link(R.string.sync_ask) { askLocation() })
+			body.addView(note(if (here) R.string.sync_here else R.string.sync_zermatt))
+			if (!here) body.addView(link(R.string.sync_ask) { askLocation() })
 		} else {
-			// by hand: the weather from the switches; snow brings its own clouds
-			root.addView(toggle(R.string.clouds_title, prefs.clouds) { prefs.clouds = it })
-			root.addView(toggle(R.string.fog_title, prefs.fog) { prefs.fog = it })
-			root.addView(toggle(if (prefs.place.summer) R.string.rainfall_title else R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
+			slider(Level.Clouds, R.string.clouds_title)
+			slider(Level.Fall, if (prefs.place.summer) R.string.rainfall_title else R.string.snowfall_title)
+			body.addView(note(R.string.fall_note))
+			slider(Level.Fog, R.string.fog_title)
+			slider(Level.Wind, R.string.wind_title)
+			if (prefs.place.snowyTrees) slider(Level.Trees, R.string.trees_title)
 		}
+		slider(Level.Mist, R.string.mist_title)
+	}
 
-		root.addView(link(R.string.set_live) {
-			// the direct preview first; a system without it, or that refuses it, gets the list of live
-			// wallpapers, then its own wallpaper picker
-			setLive(listOf(wallpapers.livePreview(), wallpapers.liveChooser(), wallpapers.systemPicker()))
-		}.apply { setPadding(0, dp(S5), 0, 0) })
-		root.addView(text(getString(R.string.lock_note), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
-		root.addView(link(R.string.set_still) {
+	private fun motion() {
+		toggle(R.string.life_title, prefs.life) { prefs.life = it }
+		slider(Level.Turn, R.string.pages_title)
+		if (prefs[Level.Turn] > 0f && prefs.launcherPages == false) body.addView(text(getString(R.string.pages_silent, prefs.launcherSaid), 13f, MUTE))
+		slider(Level.Breath, R.string.breathing_title)
+		slider(Level.Close, R.string.close_title, moved = { lock(leave = false) })
+		slider(Level.Step, R.string.step_title, left = { lock(leave = true) })
+		slider(Level.Speed, R.string.speed_title, left = { lock(leave = true) })
+		choice(R.string.rate_title, Prefs.RATES.map { it.toString() }, Prefs.RATES.indexOf(prefs.rate)) { prefs.rate = Prefs.RATES[it] }
+		body.addView(note(R.string.rate_note))
+	}
+
+	private fun colour() {
+		val grades = listOf(R.string.grade_natural, R.string.grade_cinema, R.string.grade_film, R.string.grade_vivid, R.string.grade_mono, R.string.grade_faded)
+		choice(R.string.grade_title, grades.map(::getString), prefs.grade) { prefs.grade = it }
+		if (prefs.grade > 0) slider(Level.LookAmount, R.string.look_amount)
+		slider(Level.Brightness, R.string.brightness_title)
+		slider(Level.Contrast, R.string.contrast_title)
+		slider(Level.Saturation, R.string.saturation_title)
+		slider(Level.Warmth, R.string.warmth_title)
+		slider(Level.Glow, R.string.glow_title)
+		slider(Level.Vignette, R.string.vignette_title)
+		slider(Level.Grain, R.string.grain_title)
+	}
+
+	private fun clock() {
+		toggle(R.string.clock_title, prefs.clock) { prefs.clock = it }
+		if (!prefs.clock) return
+		if (prefs.launcherPages == false) body.addView(note(R.string.clock_everywhere))
+		body.addView(note(R.string.clock_move))
+		toggle(R.string.front_title, prefs.clockFront) { prefs.clockFront = it }
+		slider(Level.ClockSize, R.string.size_title)
+		slider(Level.ClockInk, R.string.ink_title)
+		city(body)
+	}
+
+	private fun app() {
+		body.addView(note(R.string.lock_note))
+		body.addView(link(R.string.set_still) {
 			val place = prefs.place
 			val time = prefs.timeNow()
 			thread {
 				val ok = wallpapers.setStillLock(place, time)
-				runOnUiThread { status?.text = getString(if (ok) R.string.still_done else R.string.still_failed) }
+				runOnUiThread { say(if (ok) R.string.still_done else R.string.still_failed) }
 			}
 		})
-		status = text("", 13f, MUTE).also { root.addView(it) }
-		root.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 12f, MUTE).apply { setPadding(0, dp(S5), 0, 0) })
-		updateLink = link(R.string.update_check) {}.also { root.addView(it) }
-		otherLink = link(R.string.update_by_hand) {}.also { root.addView(it) }
-		updateNote = text(updateText, 13f, MUTE).also { root.addView(it) }
+		body.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
+		updateLink = link(R.string.update_check) {}.also { body.addView(it) }
+		otherLink = link(R.string.update_by_hand) {}.also { body.addView(it) }
+		updateNote = text(updateText, 13f, MUTE).also { body.addView(it) }
 		showUpdate()
-		root.addView(toggle(R.string.update_auto, journal.auto) { on -> journal.auto = on; if (on) askNotices() })
+		toggle(R.string.update_auto, journal.auto) { on -> journal.auto = on; if (on) askNotices() }
 		if (Build.MANUFACTURER.equals("xiaomi", ignoreCase = true)) {
-			root.addView(link(R.string.update_help) { helpOpen = !helpOpen; render() })
+			body.addView(link(R.string.update_help) { helpOpen = !helpOpen; render() })
 			if (helpOpen) {
-				root.addView(text(getString(R.string.update_steps), 13f, MUTE))
-				root.addView(link(R.string.update_settings) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())) })
+				body.addView(note(R.string.update_steps))
+				body.addView(link(R.string.update_settings) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())) })
 			}
 		}
-		root.addView(link(R.string.update_log) { logOpen = !logOpen; render() })
-		if (logOpen) root.addView(text(journal.lines.ifEmpty { getString(R.string.update_log_none) }, 12f, MUTE).apply { setTextIsSelectable(true) })
+		body.addView(link(R.string.update_log) { logOpen = !logOpen; render() })
+		if (logOpen) body.addView(text(journal.lines.ifEmpty { getString(R.string.update_log_none) }, 12f, MUTE).apply { setTextIsSelectable(true) })
+	}
+
+	/** Says how setting a wallpaper went, over the button. */
+	private fun say(res: Int) {
+		status?.text = getString(res)
+		status?.visibility = View.VISIBLE
 	}
 
 	/** An update done or found in the background can only be told of; denied twice, Android asks no more. */
@@ -390,7 +544,7 @@ class SettingsActivity : Activity() {
 	 */
 	private fun city(root: LinearLayout) {
 		val chosen = prefs.second?.let { Dial.cityName(it, locale()) } ?: getString(R.string.city_none)
-		root.addView(choice(R.string.city_title, listOf(chosen), 0) { picking = !picking; typed = "" })
+		choice(R.string.city_title, listOf(chosen), 0) { picking = !picking; typed = "" }
 		if (!picking) return
 		val all = Dial.cities(locale())
 		val found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -429,7 +583,7 @@ class SettingsActivity : Activity() {
 		val way = ways.firstOrNull()
 		if (way == null) {
 			settingLive = false
-			status?.text = getString(R.string.live_not_set)
+			say(R.string.live_not_set)
 			return
 		}
 		settingLive = true
@@ -455,6 +609,7 @@ class SettingsActivity : Activity() {
 			val l = updater.look()
 			runOnUiThread {
 				release = (l as? Updater.Look.Newer)?.release
+				showTabs()
 				when {
 					quiet -> {}
 					l is Updater.Look.Newer -> note(null)
@@ -526,32 +681,106 @@ class SettingsActivity : Activity() {
 		}
 	}
 
-	/** A row of words, one of them chosen; a tap chooses another and redraws the screen. */
-	private fun choice(title: Int, options: List<String>, chosen: Int, pick: (Int) -> Unit): View {
-		val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(TARGET) }
-		row.addView(text(getString(title), 15f, MUTE), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-		words(row, options, chosen, pick)
-		return row
+	/** A title and under it its words, one of them chosen; a tap chooses another and redraws the part. */
+	private fun choice(title: Int, options: List<String>, chosen: Int, pick: (Int) -> Unit) {
+		body.addView(text(getString(title), 15f, MUTE).apply { setPadding(0, dp(S2), 0, 0) })
+		val row = HorizontalScrollView(this)
+		row.isHorizontalScrollBarEnabled = false
+		val words = options(options, chosen, pick = pick)
+		row.addView(words)
+		body.addView(row)
+		row.post { words.getChildAt(chosen)?.let { reveal(row, it) } }
 	}
 
-	/** The words alone, for a row too long to share with its title. */
-	private fun options(options: List<String>, chosen: Int, pick: (Int) -> Unit): View =
-		LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }.also { words(it, options, chosen, pick) }
+	/** The chosen word may be past the row's edge. */
+	private fun reveal(row: HorizontalScrollView, word: View) {
+		if (word.right > row.scrollX + row.width) row.scrollTo(word.right - row.width, 0)
+		else if (word.left < row.scrollX) row.scrollTo(word.left, 0)
+	}
 
-	private fun words(row: LinearLayout, options: List<String>, chosen: Int, pick: (Int) -> Unit) {
-		options.forEachIndexed { i, name ->
-			row.addView(text(name, 15f, if (i == chosen) INK else MUTE).apply {
-				setPadding(dp(S2), dp(S2), dp(S2), dp(S2))
-				minHeight = dp(TARGET)
-				gravity = Gravity.CENTER_VERTICAL
-				isSelected = i == chosen
-				setOnClickListener { pick(i); render() }
-			}, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+	private fun options(options: List<String>, chosen: Int, pad: Int = S4, pick: (Int) -> Unit): LinearLayout =
+		LinearLayout(this).apply {
+			orientation = LinearLayout.HORIZONTAL
+			gravity = Gravity.CENTER_VERTICAL
+			options.forEachIndexed { i, name ->
+				addView(text(name, 15f, if (i == chosen) PAGE else INK).apply {
+					minHeight = dp(TARGET)
+					gravity = Gravity.CENTER_VERTICAL
+					isSelected = i == chosen
+					// the pill is lower than the target a finger needs
+					if (i == chosen) background = InsetDrawable(pill(INK), 0, dp(6), 0, dp(6))
+					// after the background, which brings a padding of its own
+					setPadding(dp(pad), 0, dp(pad), 0)
+					setOnClickListener { pick(i); render() }
+				}, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+			}
+		}
+
+	private fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(TARGET) / 2f }
+
+	private fun toggle(title: Int, on: Boolean, set: (Boolean) -> Unit) {
+		body.addView(Switch(this).apply {
+			text = getString(title)
+			setTextColor(INK)
+			setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+			minHeight = dp(TARGET)
+			isChecked = on
+			val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+			thumbTintList = ColorStateList(states, intArrayOf(INK, MUTE))
+			trackTintList = ColorStateList(states, intArrayOf(INK, MUTE))
+			setOnCheckedChangeListener { _, now -> set(now); render() }
+		}, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+	}
+
+	/**
+	 * A slider for [level], its value beside its title. The preview follows the finger: [moved] on every
+	 * step, [left] once it is let go.
+	 */
+	private fun slider(level: Level, title: Int, moved: () -> Unit = {}, left: () -> Unit = {}) {
+		val value = text(said(level), 15f, INK).apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT) }
+		body.addView(LinearLayout(this).apply {
+			setPadding(0, dp(S2), 0, 0)
+			addView(text(getString(title), 15f, MUTE), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+			addView(value)
+		})
+		val span = level.max - level.min
+		body.addView(SeekBar(this).apply {
+			contentDescription = getString(title)
+			stateDescription = value.text
+			max = STEPS
+			progress = ((prefs[level] - level.min) / span * STEPS).roundToInt()
+			thumbTintList = ColorStateList.valueOf(INK)
+			progressTintList = ColorStateList.valueOf(INK)
+			progressBackgroundTintList = ColorStateList.valueOf(MUTE)
+			setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+				override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+					if (!fromUser) return
+					prefs[level] = level.min + span * progress / STEPS
+					value.text = said(level)
+					stateDescription = value.text
+					moved()
+				}
+				override fun onStartTrackingTouch(bar: SeekBar) {}
+				// what depends on the value, such as the way back to the usual ones, shows once it is set
+				override fun onStopTrackingTouch(bar: SeekBar) { left(); render() }
+			})
+		}, LinearLayout.LayoutParams(MATCH_PARENT, dp(TARGET - S2)))
+	}
+
+	/** A slider's value in words: an hour, or a percentage of its scale. */
+	private fun said(level: Level): String {
+		val v = prefs[level]
+		return when (level) {
+			Level.Sunrise, Level.Evening -> {
+				val at = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, v.toInt() / 60); set(Calendar.MINUTE, v.toInt() % 60) }
+				DateFormat.getTimeFormat(this).format(at.time)
+			}
+			Level.Vignette, Level.Grain -> getString(R.string.percent, (v / level.max * 100f).roundToInt())
+			else -> getString(R.string.percent, (v * 100f).roundToInt())
 		}
 	}
 
-	private fun toggle(title: Int, on: Boolean, set: (Boolean) -> Unit): View =
-		choice(title, listOf(getString(R.string.on), getString(R.string.off)), if (on) 0 else 1) { set(it == 0) }
+	private fun note(res: Int) = text(getString(res), 13f, MUTE)
 
 	private fun link(label: Int, go: () -> Unit) = text(getString(label), 16f, INK).apply {
 		minHeight = dp(TARGET)

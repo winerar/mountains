@@ -12,9 +12,22 @@ enum class Time(val clouds: Float, val clear: Time? = null) {
 	Day(0f), Sunrise(0.35f), Evening(0.5f), Twilight(0f), Night(0f),
 	Overcast(0f, Day), OvercastSunrise(0.35f, Sunrise), OvercastEvening(0.5f, Evening);
 
+	/** What an overcast's light is at this hour: a cold, clear morning with a rosy gap, a plain noon, a dark evening burning low. */
+	val gloom: Gloom get() = when (this) {
+		Sunrise, OvercastSunrise -> Gloom(Rgb(1f, 0.74f, 0.66f), 0.7f, Rgb(1f, 1.03f, 1.1f))
+		Evening, OvercastEvening -> Gloom(Rgb(0.95f, 0.5f, 0.28f), 0.85f, Rgb(0.7f, 0.67f, 0.74f))
+		Day, Overcast -> Gloom(Rgb(1f, 1f, 1f), 0f, Rgb(1.06f, 1.06f, 1.06f))
+		Twilight, Night -> Gloom(Rgb(1f, 1f, 1f), 0f, Rgb(1f, 1f, 1f))
+	}
+
 	/** This light once the clouds hide the sun; in the twilight and at night there is none to hide. */
 	val sunless: Time get() = entries.firstOrNull { it.clear == this } ?: this
 }
+
+data class Rgb(val r: Float, val g: Float, val b: Float)
+
+/** An overcast's light: the sun's colour [low] in the gap over the horizon, how strong, and the [tint] of all the rest. */
+data class Gloom(val low: Rgb, val strength: Float, val tint: Rgb)
 
 /**
  * A view baked from the tools in this repository: one frame per [times], all from the same
@@ -42,6 +55,10 @@ data class Place(
 	val snowyTrees: Boolean = false,
 	/** A summer's view: what falls there is rain, not snow. */
 	val summer: Boolean = false,
+	/** The disparity of the reeds that stand near, at the frame's left and right: a layer of their own, to sway in the wind. */
+	val reeds: Pair<Float, Float>? = null,
+	/** Where the camera looks on the first home screen and on the last, as shares of [turn] and [side]: -1 to the right, 1 to the left. */
+	val pages: Pair<Float, Float> = -1f to 1f,
 	val peakAt: Pair<Float, Float> = 0f to 0f,
 	val lockZoom: Float = 1f,
 	val lockY: Float = 0f,
@@ -65,12 +82,6 @@ data class Place(
 	val turn: Float get() = TURN * tan(Math.toRadians(vfov / 2.0)).toFloat()
 
 	/**
-	 * The middle of the clock's face, as [peakAt]: over the summit, low enough that the digits'
-	 * feet, a third of their height, stand behind it (the face's layout is Dial's).
-	 */
-	val clockAt: Pair<Float, Float> get() = peakAt.first to peakAt.second + 0.035f
-
-	/**
 	 * The frame for [time]; a place without a twilight shows its night, and one without a night or
 	 * evening frame its sunrise.
 	 */
@@ -86,6 +97,8 @@ data class Place(
 
 	/** The frame for [time] with fresh snow on the trees. */
 	fun snowyAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}-snowy.jpg"
+	/** The near reeds in the frame for [time]. */
+	fun reedsAsset(time: Time) = reeds?.let { "frames/$id-${frame(time).name.lowercase()}-reeds.webp" }
 	val depthAsset get() = "frames/$id-depth.png"
 
 	/** The cloud deck over the frame for [time], as blender/clouds.py and plan.py draw it. */
@@ -107,6 +120,21 @@ private const val TURN = 10.58f
 
 /** The clock's face is this wide, as a share of the frame's height, and half as tall. */
 const val CLOCK_W = 0.3f
+
+/**
+ * How high over the screen's middle the middle of the clock's face is until it is moved, as a share of the
+ * frame's height, the same in every view: where Zermatt's summit hides the digits' feet, a third of their height (the layout is Dial's).
+ */
+const val CLOCK_Y = 0.3275f
+
+/** The shader draws the frame this much larger than the screen, for the turns' sake. */
+const val OVER = 1.1f
+
+/** How far from the middle a clock [size] times its own size can go and stay whole on a screen [aspect] times as wide as high. */
+fun clockRoom(aspect: Float, size: Float): Float = maxOf(0.5f * aspect / OVER * 0.96f - CLOCK_W / 2f * size, 0f)
+
+/** The lowest a clock behind the mountains may stand: lower, there is no sky in any view to show it. */
+const val CLOCK_LOW = 0.1f
 
 val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
@@ -132,35 +160,33 @@ val PLACES = listOf(
 		pitch = 3.18f, deckAbove = 5_200f - 2_758f,
 	),
 	// both Ararats in summer over the ponds of Armash: a longer lens, 43 km to the higher summit.
-	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes
+	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes.
+	// The first home screen has both summits, and the pages turn from there to the higher one
 	Place(
 		"ararat", Time.entries, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
-		mist = Mist(distance = 25_000f, y = -0.02f, height = 0.03f, amount = 0.4f), horizon = -0.0195f, eye = 1.8f, summer = true,
+		mist = Mist(distance = 25_000f, y = -0.0179f, height = 0.0268f, amount = 0.4f), horizon = -0.0175f, eye = 1.8f, summer = true, reeds = 0.294f to 0.36f, pages = 0f to -1f,
 		// the higher summit stands right of the middle; the lock screen comes to it
-		peakAt = 0.152f to 0.155f, lockX = 0.05f, lockZoom = 1.4f, lockY = 0.12f, lockSide = 0f,
-		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.34f, behindDeck = 25_000f, vfov = 34.3f,
+		peakAt = 0.136f to 0.1387f, lockX = 0.05f, lockZoom = 1.56f, lockY = 0.12f, lockSide = 0f,
+		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.39f, behindDeck = 25_000f, vfov = 38.08f,
 	),
 )
 
 fun place(id: String?): Place = PLACES.firstOrNull { it.id == id } ?: PLACES.first()
 
 /**
- * The light for a moment of the day, in minutes after midnight. Morning and evening differ: the
- * Matterhorn faces the morning sun, and the evening sun sets behind it.
+ * The light for a moment of the day, in minutes after midnight, with the [sunrise] and the [evening]
+ * beginning when they do; twilight goes an hour before the one and follows the other. Morning and evening
+ * differ: the Matterhorn faces the morning sun, and the evening sun sets behind it.
  */
-fun timeAt(minutes: Int): Time = when (minutes.mod(24 * 60)) {
-	in 0 until DAWN -> Time.Night
-	in DAWN until SUNRISE -> Time.Twilight
-	in SUNRISE until MORNING -> Time.Sunrise
-	in MORNING until EVENING -> Time.Day
-	in EVENING until DUSK -> Time.Evening
-	in DUSK until NIGHT -> Time.Twilight
+fun timeAt(minutes: Int, sunrise: Int = SUNRISE, evening: Int = EVENING): Time = when (minutes.mod(24 * 60)) {
+	in 0 until sunrise - 60 -> Time.Night
+	in sunrise - 60 until sunrise -> Time.Twilight
+	in sunrise until sunrise + 90 -> Time.Sunrise
+	in sunrise + 90 until evening -> Time.Day
+	in evening until evening + 90 -> Time.Evening
+	in evening + 90 until evening + 180 -> Time.Twilight
 	else -> Time.Night
 }
 
-private const val DAWN = 5 * 60 + 30
-private const val SUNRISE = 6 * 60 + 30
-private const val MORNING = 8 * 60
-private const val EVENING = 17 * 60 + 30
-private const val DUSK = 19 * 60
-private const val NIGHT = 20 * 60 + 30
+const val SUNRISE = 6 * 60 + 30
+const val EVENING = 17 * 60 + 30

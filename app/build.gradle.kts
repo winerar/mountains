@@ -61,7 +61,7 @@ android {
 	androidResources {
 		localeFilters += listOf("en", "es")
 		// the frames are JPEG and PNG already: storing them again compressed gains nothing
-		noCompress += listOf("jpg", "png")
+		noCompress += listOf("jpg", "png", "webp")
 	}
 }
 

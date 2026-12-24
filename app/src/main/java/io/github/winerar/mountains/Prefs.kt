@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.github.winerar.mountains.motion.Look
+import io.github.winerar.mountains.motion.Tune
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Sky
 import io.github.winerar.mountains.scene.Time
 import io.github.winerar.mountains.scene.place
 import io.github.winerar.mountains.scene.timeAt
+import io.github.winerar.mountains.wallpaper.Face
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * The settings, in SharedPreferences. The wallpaper runs in the same process as the
@@ -28,15 +31,31 @@ class Prefs(context: Context) {
 		get() = Time.entries.firstOrNull { it.name == sp.getString(TIME, null) }
 		set(v) = sp.edit { putString(TIME, v?.name) }
 
-	/** The camera moves a little at rest. */
-	var breathing: Boolean
-		get() = sp.getBoolean(BREATHING, true)
-		set(v) = sp.edit { putBoolean(BREATHING, v) }
+	/** A slider's value. What the switches before the sliders said still holds until its slider is moved. */
+	operator fun get(level: Level): Float =
+		if (sp.contains(key(level))) sp.getFloat(key(level), level.usual).coerceIn(level.min, level.max)
+		else when (level) {
+			Level.Clouds -> if (sp.getBoolean("clouds", false)) 0.55f else level.usual
+			Level.Fog -> if (sp.getBoolean("fog", false)) 0.35f else level.usual
+			Level.Fall -> if (sp.getBoolean("snowfall", false)) 0.7f else level.usual
+			// where it snows, the trees are white, unless told otherwise
+			Level.Trees -> if (this[Level.Fall] > 0f) 1f else level.usual
+			Level.Breath -> if (sp.getBoolean("breathing", true)) level.usual else 0f
+			Level.Turn -> if (sp.getBoolean("pages", true)) level.usual else 0f
+			else -> level.usual
+		}
 
-	/** The home screens' pages turn the view. */
-	var pages: Boolean
-		get() = sp.getBoolean(PAGES, true)
-		set(v) = sp.edit { putBoolean(PAGES, v) }
+	operator fun set(level: Level, v: Float) = sp.edit { putFloat(key(level), v) }
+
+	/** All of [levels] as they were at first. */
+	fun reset(levels: List<Level>) = sp.edit { for (l in levels) { remove(key(l)); OLD[l]?.let { remove(it) } } }
+
+	private fun key(level: Level) = "level_" + level.name.lowercase()
+
+	/** How often a calm view is drawn, in frames a second: one of [RATES]. */
+	var rate: Int
+		get() = sp.getInt(RATE, RATES.first())
+		set(v) = sp.edit { putInt(RATE, v) }
 
 	/**
 	 * Whether the launcher says which home screen is open, null until the wallpaper has been on it.
@@ -56,21 +75,6 @@ class Prefs(context: Context) {
 		get() = sp.getBoolean(LIFE, true)
 		set(v) = sp.edit { putBoolean(LIFE, v) }
 
-	/** Snow falls; it brings its clouds with it. */
-	var snowfall: Boolean
-		get() = sp.getBoolean(SNOWFALL, false)
-		set(v) = sp.edit { putBoolean(SNOWFALL, v) }
-
-	/** Clouds over the sky. */
-	var clouds: Boolean
-		get() = sp.getBoolean(CLOUDS, false)
-		set(v) = sp.edit { putBoolean(CLOUDS, v) }
-
-	/** Fog in the distance. */
-	var fog: Boolean
-		get() = sp.getBoolean(FOG, false)
-		set(v) = sp.edit { putBoolean(FOG, v) }
-
 	/** The colour look: 0 natural, then cinema, film, vivid, black and white, faded. */
 	var grade: Int
 		get() = sp.getInt(GRADE, 0).coerceIn(0, GRADES - 1)
@@ -80,6 +84,11 @@ class Prefs(context: Context) {
 	var clock: Boolean
 		get() = sp.getBoolean(CLOCK, false)
 		set(v) = sp.edit { putBoolean(CLOCK, v) }
+
+	/** The clock stands before the mountains, not behind them. */
+	var clockFront: Boolean
+		get() = sp.getBoolean(CLOCK_FRONT, false)
+		set(v) = sp.edit { putBoolean(CLOCK_FRONT, v) }
 
 	/** A second city's time zone over the clock, or null for none. */
 	var second: String?
@@ -116,17 +125,29 @@ class Prefs(context: Context) {
 		putLong(WEATHER_AT, at)
 	}
 
-	/** The sky to show: the weather when it is followed and fresh enough, else the switches. */
+	/** The sky to show: the weather when it is followed and fresh enough, else the sliders. */
 	fun sky(now: Long = System.currentTimeMillis()): Sky =
 		if (sync && now - weatherAt < STALE_MS) runCatching {
 			Sky(sp.getFloat(W_CLOUDS, 0f), sp.getFloat(W_FOG, 0f), sp.getFloat(W_SNOW, 0f), sp.getFloat(W_WIND, 0.3f), sp.getFloat(W_TREES, 0f))
 		}.getOrElse { Sky() }
-		else Sky.of(clouds, fog, snowfall)
+		else Sky.of(this[Level.Clouds], this[Level.Fog], this[Level.Fall], this[Level.Wind], this[Level.Trees])
 
 	/** The light to show now. */
-	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
+	fun timeNow(): Time = time ?: Calendar.getInstance().let { timeAt(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE), this[Level.Sunrise].toInt(), this[Level.Evening].toInt()) }
 
-	fun look(): Look = place.let { Look(it.step, it.side, breathing, pages, life, sky(), grade, it.lockZoom, it.lockSide, it.peak, it.turn) }
+	fun look(): Look = place.let {
+		Look(
+			step = it.step, side = it.side, breath = this[Level.Breath], pages = this[Level.Turn], life = life, sky = sky(), grade = grade,
+			lockZoom = it.lockZoom, lockSide = it.lockSide, peak = it.peak, turn = it.turn, first = it.pages.first, last = it.pages.second,
+			stepIn = this[Level.Step], speed = this[Level.Speed], close = this[Level.Close], rate = rate,
+			tune = Tune(
+				brightness = this[Level.Brightness], contrast = this[Level.Contrast], saturation = this[Level.Saturation], warmth = this[Level.Warmth],
+				look = this[Level.LookAmount], glow = this[Level.Glow], vignette = this[Level.Vignette], grain = this[Level.Grain], mist = this[Level.Mist],
+			),
+		)
+	}
+
+	fun face(h24: Boolean, locale: Locale) = Face(clock, h24, second, locale, this[Level.ClockSize], this[Level.ClockInk], this[Level.ClockX], this[Level.ClockY], clockFront)
 
 	/**
 	 * Calls [onChange] after every change until the returned function is called. The
@@ -148,19 +169,23 @@ class Prefs(context: Context) {
 		/** How many colour looks there are. */
 		const val GRADES = 6
 
+		/** The rates a calm view can be drawn at: more is smoother, and drains more. */
+		val RATES = listOf(20, 30, 60)
+
+		/** The switches that were before the sliders. */
+		private val OLD = mapOf(Level.Clouds to "clouds", Level.Fog to "fog", Level.Fall to "snowfall", Level.Breath to "breathing", Level.Turn to "pages")
+
+		private const val RATE = "rate"
+
 		private const val PLACE = "place"
 		private const val TIME = "time"
-		private const val BREATHING = "breathing"
-		private const val PAGES = "pages"
 		private const val LAUNCHER_PAGES = "launcher_pages"
 		private const val LAUNCHER_SAID = "launcher_said"
 		private const val LIFE = "life"
-		private const val SNOWFALL = "snowfall"
-		private const val CLOUDS = "clouds"
-		private const val FOG = "fog"
 		private const val GRADE = "grade"
 		private const val SYNC = "sync"
 		private const val CLOCK = "clock"
+		private const val CLOCK_FRONT = "clock_front"
 		private const val ASKED = "asked_location"
 		private const val SECOND = "second"
 		private const val LAT = "lat"

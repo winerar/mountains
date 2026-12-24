@@ -36,7 +36,7 @@ class PlacesTest {
 		val assets = File("src/main/assets")
 		for (p in PLACES) {
 			assertTrue(p.depthAsset, File(assets, p.depthAsset).isFile)
-			for (t in Time.entries) for (f in listOfNotNull(p.colorAsset(t), p.cloudAsset(t), if (p.snowyTrees) p.snowyAsset(t) else null)) assertTrue(f, File(assets, f).isFile)
+			for (t in Time.entries) for (f in listOfNotNull(p.colorAsset(t), p.cloudAsset(t), p.reedsAsset(t), if (p.snowyTrees) p.snowyAsset(t) else null)) assertTrue(f, File(assets, f).isFile)
 		}
 	}
 }

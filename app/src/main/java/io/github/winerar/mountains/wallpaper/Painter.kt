@@ -20,11 +20,8 @@ import kotlin.math.roundToInt
 /** Frames come at most this often while the camera moves, in ns. */
 private const val FAST_NS = 1_000_000_000L / 60 - 1_000_000L
 
-/** And this often while it breathes, or water and clouds drift: all slow enough for 20. */
-private const val SLOW_NS = 1_000_000_000L / 20 - 1_000_000L
-
-/** And this often while snow falls. */
-private const val SNOW_NS = 1_000_000_000L / 30 - 1_000_000L
+/** And at least this often while snow falls, a second; what is slower comes at the rate set (Look.rate). */
+private const val SNOW_RATE = 30
 
 /** How long before a slow frame is due the loop wakes to catch the screen's beat, in ms. */
 private const val WAKE_AHEAD_MS = 4L
@@ -56,6 +53,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	/** The snow on the trees in the textures, in tenths: finer steps would not show. */
 	private var trees = 0
 	private var fadeStart = -1L
+	/** The light that fades out. */
+	private var was: Time? = null
 
 	/**
 	 * The hour the water, snow and clouds count their seconds from: set while hidden, where its turn
@@ -70,13 +69,11 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	/** The place, frame and snow last put in the textures: a scene set while there was no surface differs. */
 	private var drawn: String? = null
 
-	/** The clock on the home screen: whether it shows, 24 hours or 12, a second city's time zone. */
-	private var clockOn = false
-	private var h24 = true
-	private var second: String? = null
+	/** The clock on the home screen. */
+	private var clock: Face? = null
 	private var dial: Dial? = null
 	/** What the face in the texture says. */
-	private var face: String? = null
+	private var says: String? = null
 	private val tick = Runnable { minute() }
 
 	private fun key(place: Place, time: Time, tenths: Int) = "${place.id}/${place.frame(time)}/$tenths"
@@ -132,6 +129,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		val tenths = if (place.snowyTrees) (snowOnTrees.coerceIn(0f, 1f) * 10f).roundToInt() else 0
 		val samePlace = this.place?.id == place.id
 		val sameFrame = samePlace && this.time?.let { place.frame(it) } == place.frame(time) && tenths == trees
+		if (samePlace && !sameFrame) was = this.time
 		this.place = place
 		this.time = time
 		this.trees = tenths
@@ -140,28 +138,27 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		frame()
 	}
 
-	/** The clock: shown or not, 24 hours or 12, and a second city's time zone or none. */
-	fun clock(on: Boolean, h24: Boolean, second: String?, locale: Locale) = onGl {
-		clockOn = on
-		this.h24 = h24
-		this.second = second
+	fun clock(face: Face) = onGl {
+		clock = face
 		// the face is redrawn only if its text turns: the hours, the city's name in the new language
-		if (dial?.locale != locale) dial = Dial(locale)
+		if (dial?.locale != face.locale) dial = Dial(face.locale)
 		minute()
+		frame()
 	}
 
 	/** The face again if its text turned, then again at the next minute, while seen. */
 	private fun minute() {
 		gl.removeCallbacks(tick)
-		if (!clockOn || !shown || !egl.ready) return
+		val c = clock ?: return
+		if (!c.on || !shown || !egl.ready) return
 		val now = System.currentTimeMillis()
 		val d = dial ?: return
-		val text = d.text(now, h24, second)
-		if (text != face) {
+		val text = d.text(now, c.h24, c.second)
+		if (text != says) {
 			val b = d.draw(text)
 			parallax.clock(b)
 			b.recycle()
-			face = text
+			says = text
 			frame()
 		}
 		gl.postDelayed(tick, 60_000L - now % 60_000L + 50L)
@@ -196,7 +193,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, decode(place.cloudAsset(time)), place.frame(time).clear == null, fade)
+		load(place, color, decode(place.cloudAsset(time)), place.reedsAsset(time)?.let { decode(it) }, place.frame(time).clear == null, fade)
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
@@ -222,14 +219,14 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 	}
 
-	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, sunlit: Boolean, fade: Boolean) {
+	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean, fade: Boolean) {
 		if (fade) {
-			parallax.next(color, clouds, sunlit)
+			parallax.next(color, clouds, reeds, sunlit)
 			fadeStart = SystemClock.uptimeMillis()
 		} else {
 			val depth = decode(place.depthAsset)
 			if (depth != null) {
-				parallax.frame(color, depth, clouds, sunlit)
+				parallax.frame(color, depth, clouds, reeds, sunlit)
 				depth.recycle()
 				loaded = place.id
 				fadeStart = -1L
@@ -237,6 +234,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 		color.recycle()
 		clouds?.recycle()
+		reeds?.recycle()
 	}
 
 	private fun decode(path: String, mutable: Boolean = false): Bitmap? = runCatching {
@@ -262,7 +260,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
 		// a whole day in sight would lose the float's fine steps: then the count turns over in view, once
-		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, if (clockOn && face != null) 1f else 0f)
+		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, was ?: time ?: Time.Day, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, clock?.takeIf { it.on && says != null })
 		egl.swap()
 	}
 
@@ -286,7 +284,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		val now = SystemClock.uptimeMillis()
 		val fast = motion.moving(now) || fadeStart >= 0
 		val slow = motion.alive(now) || motion.breathing(now)
-		val gap = if (fast) FAST_NS else if (motion.snowing(now)) SNOW_NS else SLOW_NS
+		val gap = if (fast) FAST_NS else 1_000_000_000L / (if (motion.snowing(now)) maxOf(SNOW_RATE, motion.look.rate) else motion.look.rate) - 1_000_000L
 		// the last frame of a move is always drawn, however soon after the one before
 		if (!(fast || slow) || frameTimeNanos - last >= gap) {
 			last = frameTimeNanos

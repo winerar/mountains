@@ -5,10 +5,16 @@ import android.opengl.GLES30
 import android.opengl.GLUtils
 import androidx.core.graphics.createBitmap
 import io.github.winerar.mountains.motion.Shot
+import io.github.winerar.mountains.scene.CLOCK_LOW
 import io.github.winerar.mountains.scene.CLOCK_W
+import io.github.winerar.mountains.scene.CLOCK_Y
 import io.github.winerar.mountains.scene.DECK_SPAN
+import io.github.winerar.mountains.scene.Gloom
 import io.github.winerar.mountains.scene.Place
+import io.github.winerar.mountains.scene.Sky
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.clockRoom
+import io.github.winerar.mountains.wallpaper.Face
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.tan
@@ -25,7 +31,7 @@ class Parallax {
 	private var program = 0
 	private var glowProgram = 0
 	private val fbo = IntArray(1)
-	private val tex = IntArray(9)       // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes
+	private val tex = IntArray(11)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
@@ -41,17 +47,17 @@ class Parallax {
 	fun start(flakes: Bitmap) {
 		program = link(VERTEX, FRAGMENT)
 		glowProgram = link(VERTEX, GLOW)
-		GLES30.glGenTextures(9, tex, 0)
+		GLES30.glGenTextures(11, tex, 0)
 		GLES30.glGenFramebuffers(1, fbo, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "glow", "glown", "flk", "sunny", "rain")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "rds", "rdsn", "sunny", "rain")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 		upload(tex[8], flakes, GLES30.GL_LINEAR)
 		mipmaps(tex[8])
 	}
 
-	/** Shows [color], [sunlit] or baked under an overcast, with [depth] and its cloud deck [clouds] (none: a clear sky); all are recycled by the caller. */
-	fun frame(color: Bitmap, depth: Bitmap, clouds: Bitmap?, sunlit: Boolean) {
+	/** Shows [color], [sunlit] or baked under an overcast, with [depth], its cloud deck [clouds] (none: a clear sky) and its near [reeds]; all are recycled by the caller. */
+	fun frame(color: Bitmap, depth: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean) {
 		sunny = if (sunlit) 1f else 0f
 		srcW = color.width
 		srcH = color.height
@@ -60,16 +66,18 @@ class Parallax {
 		mipmaps(tex[0])
 		glow(tex[6], tex[0], color, sunny)
 		deck(tex[3], clouds)
+		if (reeds != null) upload(tex[9], reeds, GLES30.GL_LINEAR)
 		hasNext = false
 	}
 
-	/** Loads the frame to fade to, from the same camera, and its deck; [fade] in [draw] blends to them. */
-	fun next(color: Bitmap, clouds: Bitmap?, sunlit: Boolean) {
+	/** Loads the frame to fade to, from the same camera, its deck and its reeds; [fade] in [draw] blends to them. */
+	fun next(color: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean) {
 		sunnyNext = if (sunlit) 1f else 0f
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
 		glow(tex[7], tex[1], color, sunnyNext)
 		deck(tex[4], clouds)
+		if (reeds != null) upload(tex[10], reeds, GLES30.GL_LINEAR)
 		hasNext = true
 	}
 
@@ -86,6 +94,7 @@ class Parallax {
 		var t = tex[0]; tex[0] = tex[1]; tex[1] = t
 		t = tex[3]; tex[3] = tex[4]; tex[4] = t
 		t = tex[6]; tex[6] = tex[7]; tex[7] = t
+		t = tex[9]; tex[9] = tex[10]; tex[10] = t
 		sunny = sunnyNext
 		hasNext = false
 	}
@@ -132,13 +141,15 @@ class Parallax {
 		if (clouds == null) b.recycle()
 	}
 
-	/** [seconds] runs the water, mist and snow; it may turn over now and then. [clock] shows the clock's face, 0 to 1. */
-	fun draw(width: Int, height: Int, shot: Shot, fade: Float, seed: Float, place: Place, time: Time, seconds: Float, clock: Float) {
+	/** [seconds] runs the water, mist and snow; it may turn over now and then. [was]: the light before [time], while one
+	 * fades into the other. [clock]: how the clock's face shows, null not at all. */
+	fun draw(width: Int, height: Int, shot: Shot, fade: Float, seed: Float, place: Place, was: Time, time: Time, seconds: Float, clock: Face?) {
 		GLES30.glViewport(0, 0, width, height)
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
 		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
+		bind(9, tex[9], "rds"); bind(10, if (hasNext) tex[10] else tex[9], "rdsn")
 		val focal = (srcH / 2f) / tan(Math.toRadians(place.vfov / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -149,14 +160,14 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("zoom"), shot.zoom)
 		val (sx, sy) = place.peakAt
 		val atX = place.lockX ?: sx
-		val atY = place.lockY + (sy - place.lockY) * shot.home
-		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, (atX + (sx - atX) * shot.home) * srcH, atY * srcH)
+		val atY = sy + (place.lockY - sy) * shot.near
+		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, (sx + (atX - sx) * shot.near) * srcH, atY * srcH)
 		GLES30.glUniform3f(u.getValue("T"), shot.tx, shot.ty, shot.tz)
 		GLES30.glUniform1f(u.getValue("yaw"), shot.yaw)
 		GLES30.glUniform1f(u.getValue("awake"), shot.awake)
 		GLES30.glUniform1f(u.getValue("bloom"), shot.bloom)
-		GLES30.glUniform1f(u.getValue("vign"), 0.25f)
-		GLES30.glUniform1f(u.getValue("grain"), 0.02f)
+		GLES30.glUniform1f(u.getValue("vign"), shot.tune.vignette)
+		GLES30.glUniform1f(u.getValue("grain"), shot.tune.grain)
 		GLES30.glUniform1f(u.getValue("seed"), seed)
 		GLES30.glUniform1f(u.getValue("fade"), if (hasNext) fade else 0f)
 		GLES30.glUniform1f(u.getValue("sunny"), if (hasNext) sunny + (sunnyNext - sunny) * fade else sunny)
@@ -165,26 +176,39 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("snow"), if (place.summer) 0f else shot.snow)
 		GLES30.glUniform1f(u.getValue("rain"), if (place.summer) shot.snow else 0f)
 		// the scene's own few clouds at dawn and dusk, more as the weather has them
-		GLES30.glUniform3f(u.getValue("weather"), maxOf(shot.sky.clouds, place.frame(time).clouds), shot.sky.fog, shot.sky.wind)
+		// the rain has a veil of its own, thinner than the snow's: the fog Sky adds for snow is taken out again
+		val falls = if (place.summer) Sky.SNOW_FOG * shot.sky.snow else 0f
+		GLES30.glUniform3f(u.getValue("weather"), maxOf(shot.sky.clouds, place.frame(time).clouds), (shot.sky.fog - falls) / (1f - falls), shot.sky.wind)
 		GLES30.glUniform3f(u.getValue("deck"), Math.toRadians(place.pitch.toDouble()).toFloat(), place.deckAbove, if (place.behindDeck > 0f) 10f / place.behindDeck else 0f)
 		GLES30.glUniform3f(u.getValue("deckQ"), place.deckRows.first, place.deckRows.second, DECK_SPAN)
 		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
+		val t = shot.tune
+		GLES30.glUniform1f(u.getValue("gradeK"), t.look)
+		GLES30.glUniform4f(u.getValue("tune"), t.brightness, t.contrast, t.saturation, t.warmth)
+		// one hour's overcast turns into the next's with the frames
+		val k = if (hasNext) fade else 1f
+		val a = was.gloom
+		val b = time.gloom
+		fun mixed(get: (Gloom) -> Float) = get(a) + (get(b) - get(a)) * k
+		GLES30.glUniform4f(u.getValue("low"), mixed { it.low.r }, mixed { it.low.g }, mixed { it.low.b }, mixed { it.strength })
+		GLES30.glUniform3f(u.getValue("tint"), mixed { it.tint.r }, mixed { it.tint.g }, mixed { it.tint.b })
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
+		GLES30.glUniform2f(u.getValue("reedy"), place.reeds?.first ?: 0f, place.reeds?.second ?: 0f)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
-		// the clock stands in the sky over the summit, its digits' feet behind it
-		val (cx, cy) = place.clockAt
-		// the first page looks aside, and the clock went over the screen's edge with it: it stays a margin
-		// in from it (the shader draws the frame a tenth larger, and the clock moves half as far as the sky)
-		val half = 0.5f * width / height / 1.1f
+		// the clock stands at one place of the screen in every view, whatever the pages turn: the shader turns
+		// it half as far as the sky, which is taken out here
 		val drift = shot.yaw * 0.008727f * focal / srcH
-		val room = maxOf(half * 0.92f - CLOCK_W / 2f, 0f)
-		val inside = (cx + drift).coerceIn(-room, room) - drift
-		GLES30.glUniform4f(u.getValue("clkBox"), inside * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
-		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home * shot.first)
+		val size = clock?.size ?: 1f
+		val room = clockRoom(width.toFloat() / height, size)
+		val cx = (clock?.x ?: 0f).coerceIn(-room, room) - drift
+		val cy = maxOf(clock?.y ?: CLOCK_Y, if (clock?.front == true) -1f else CLOCK_LOW)
+		GLES30.glUniform4f(u.getValue("clkBox"), cx * srcH, cy * srcH, CLOCK_W / 2f * size * srcH, CLOCK_W / 4f * size * srcH)
+		GLES30.glUniform1f(u.getValue("clkOn"), (clock?.ink ?: 0f) * shot.home * shot.first)
+		GLES30.glUniform1f(u.getValue("clkFront"), if (clock?.front == true) 1f else 0f)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
 		val thick = when (time) { Time.Day, Time.Overcast -> 0.55f; Time.Sunrise, Time.Evening, Time.OvercastSunrise, Time.OvercastEvening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
-		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
+		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick * t.mist)
 		quad()
 	}
 
@@ -247,15 +271,21 @@ uniform vec2 src, view;
 uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
 uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, fade, px;
 uniform float time, life, snow, rain, horizon, eye;   // snow or rain falling, how thick
+uniform sampler2D rds, rdsn;   // the near reeds, a layer of their own, and the next frame's
+uniform vec2 reedy;      // their disparity at the frame's left and right, 0 where there are none
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
 uniform sampler2D cld, cldn;   // the cloud deck's plan, and the next frame's
 uniform vec3 deck;     // the camera's tilt up (radians), the deck's base over it (metres), and the disparity below which land stands behind it (0: none does)
 uniform vec3 deckQ;    // the plan's rows: deck height per metre ahead at its bottom and top; and its span across, metres
 uniform int grade;
+uniform float gradeK;    // how much of the look is laid over
+uniform vec4 tune;       // the user's own brightness, contrast, saturation and warmth, -1 to 1, 0 as baked
 uniform sampler2D clk;   // the clock's face: white digits on clear
+uniform vec4 low;        // under an overcast, the low sun's colour in the gap over the horizon, and how strong
+uniform vec3 tint;       // and what its light takes on at this hour
 uniform vec4 clkBox;     // its middle and half size in the frame, frame pixels, y up
-uniform float clkOn;
+uniform float clkOn, clkFront;   // how solid, and 1 where it stands before the mountains
 uniform sampler2D flk;   // the snowflakes' shapes, four by four: how much of the light behind it each hides
 uniform float sunny;     // 1 a frame with the sun's light in it, 0 one baked under an overcast
 const vec3 LUM = vec3(.2126, .7152, .0722);
@@ -290,10 +320,11 @@ float fbm(vec2 x) {
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
   return s;
 }
-// how much of the pixel at q the mountain covers: the depth map's blue is 255 on water, 0 in the sky
-// and the coverage, out of 127, elsewhere
+// how much of the pixel at q the mountain covers: the depth map's blue is 0 in the sky and the coverage,
+// out of 127, on land; on water it goes on from 128, the sky's image, to 255, wholly the land's
 float cover(vec2 q) { float b = depAt(q).b; return b > .5 ? 1. : min(b * 255. / 127., 1.); }
 // the same for a ridge nearer than thr: what is behind it, sky or a farther mountain, covers nothing
+float imaged(vec2 q) { return clamp((depAt(q).b * 255. - 128.) / 127., 0., 1.); }
 float coverOver(vec2 q, float thr) { return disp(q) > thr ? cover(q) : 0.; }
 vec2 ring(int k) { float a = float(k) * .7854; return vec2(cos(a), sin(a)); }
 float clkAt(vec2 k, float lod) {
@@ -334,6 +365,40 @@ vec3 noised(vec2 x) {
   float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + 1.);
   return vec3(a + (b - a) * s.x + (c - a) * s.y + (a - b - c + d) * s.x * s.y, ds * (vec2(b - a, c - a) + (a - b - c + d) * s.yx));
 }
+// the air comes and goes over a minute or two: a mirror calm, a light air that ruffles a patch
+// here and there, a breeze over the whole lake. The hour of time goes round a circle, so the
+// hour's turn is seamless; a real wind never falls calm
+float airs() {
+  float ta = time * 6.2832 / 3600.;
+  return mix(smoothstep(.22, .78, noise(vec2(cos(ta), sin(ta)) * 6.4 + 17.)), 1., smoothstep(.35, .8, weather.z));
+}
+// how far the wind has moved what shows at q of the near reeds' layer, in frame pixels, m of them to a
+// metre: reeds bend like rods held at the foot, the tips most, leaning with each gust that runs through the
+// stand and swinging back past upright at a reed's own pace, neighbours nearly together; leaves tremble.
+// up is how high over the foot, and below it their image in the water does the same
+vec2 sway(vec2 q, float m, float up) {
+  float h = min(abs(up) / m, 3.), x = q.x / m;
+  float wind = (.3 + .7 * weather.z) * mix(.4, 1., airs());
+  float gust = noise(vec2((x - time * (1.5 + 5. * wind)) * .22, time * .13));
+  gust = mix(gust, smoothstep(.2, .8, gust), .6);
+  // the paces are the same all over and only the beats differ: paces of their own would drift apart, and
+  // tear one leaf from the next
+  float beat = noise(vec2(x * 1.7, 3.1)) * 5. + noise(vec2(x * 5.3, 8.7)) * 1.8 - h * .5;
+  float swing = .65 * sin(time * 4.6 + beat) + .35 * sin(time * 7.1 + beat * 1.6 + 2.);
+  float bend = pow(h / 2.4, 1.7) * wind * (.42 * gust - .09 + (.05 + .17 * gust) * swing);
+  vec2 leaf = vec2(x, h) * 4.5;
+  vec2 tremble = vec2(sin(time * 15. + noise(leaf) * 9.), sin(time * 12. + noise(leaf + 31.) * 9.)) * .009 * wind * (.3 + gust) * min(h, 1.);
+  // a rod that leans is lower
+  return vec2(bend + tremble.x, (tremble.y - .6 * bend * bend / max(h, .3)) * (up < 0. ? -1. : 1.)) * m * life;
+}
+// the layer holds the frame's rows from half its height down to nine tenths (STAND in bake.py)
+vec4 reedAt(vec2 q) {
+  vec2 uv = uvOf(q); uv.y = (uv.y - .5) / .4;
+  if (uv.y <= 0. || uv.y >= 1.) return vec4(0);
+  vec4 c = textureLod(rds, uv, 0.);
+  if (fade > 0.) { vec4 n = textureLod(rdsn, uv, 0.); c = vec4(mix(c.rgb, n.rgb, fade), mix(c.a, n.a, fade)); }
+  return c;
+}
 // still water: the lake's plane, eye metres below the lens. Wave trains spread about the wind
 // and a ruffle of noise give the surface's slope; slopes shift the mirrored image (mostly up and
 // down, as a grazing mirror does), and Fresnel makes a facet tilted toward the eye darker, one
@@ -345,13 +410,7 @@ vec4 ripple(vec2 p) {
   float z = he * f / dy;
   vec2 w = vec2(p.x * z / f, z), fp = vec2(z / f, z * z / (f * he));
   vec2 wd = vec2(.48, -.88);
-  float wind = weather.z;
-  // the air comes and goes over a minute or two: a mirror calm, a light air that ruffles a patch
-  // here and there, a breeze over the whole lake. The hour of time goes round a circle, so the
-  // hour's turn is seamless; a real wind never falls calm
-  float ta = time * 6.2832 / 3600.;
-  float air = smoothstep(.22, .78, noise(vec2(cos(ta), sin(ta)) * 6.4 + 17.));
-  air = mix(air, 1., smoothstep(.35, .8, wind));
+  float wind = weather.z, air = airs();
   // gusts: cat's paws, patches of ruffled water that drift with the wind between calm streaks,
   // fewer and smaller in a light air
   float gust = smoothstep(.3 + .35 * (1. - air), .85 + .1 * (1. - air), noise((w - wd * time * 1.2) * vec2(.06, .035)));
@@ -385,7 +444,7 @@ vec4 ripple(vec2 p) {
   // rain: each drop sends out a ring, a few short waves that widen and die within a second. One drop to
   // a cell of a grid on the water at a time, three grids across one another. Where the rings are finer
   // than a pixel they roughen the mirror instead
-  float drop = 0.;
+  float drop = 0.; vec2 rings = vec2(0);
   if (rain > 0.) {
     const float wave = .03;
     for (int j = 0; j < 3; j++) {
@@ -399,7 +458,7 @@ vec4 ripple(vec2 p) {
       float r = length(l), off = r - t * .3 * cs;
       vec2 out2 = l / max(r, 1e-3);
       float fd = length(out2 * fp), keep = smoothstep(fd, 3. * fd, wave);
-      g += out2 * cos(off * 6.2832 / wave) * exp(-off * off / 4e-4) * (1. - t) * (1. - t) * smoothstep(0., .08, t) * .07 * keep;
+      rings += out2 * cos(off * 6.2832 / wave) * exp(-off * off / 4e-4) * (1. - t) * (1. - t) * smoothstep(0., .08, t) * .05 * keep;
       // the splash itself, a bright bead for a moment
       vec2 bead = l / max(fp, vec2(.012));
       drop += exp(-dot(bead, bead)) * (1. - smoothstep(.04, .14, t)) * min(.012 / fp.x, 1.);
@@ -407,8 +466,11 @@ vec4 ripple(vec2 p) {
     lost = length(vec2(lost, .012 * rain * smoothstep(5., 30., z)));
   }
   // a tilt toward the eye raises the mirrored ray: the image under the horizon moves down
-  float th = atan(he, z), sh = sin(th + 2. * g.y), s0 = sin(th);
+  float th = atan(he, z), sh = sin(th + 2. * (g.y + rings.y)), s0 = sin(th);
   float r1 = .02 + .98 * pow(1. - clamp(sh, 0., 1.), 5.), r0 = .02 + .98 * pow(1. - s0, 5.);
+  // a ring shows by its shade: its steep little waves threw the mirror so far that rows of pixels of the
+  // reeds stood in the open water, and holes of sky in the reeds
+  g += rings * .02;
   vec2 shift = vec2(2. * f * g.x * (s0 + .25), -2. * f * g.y);
   return vec4(shift, clamp(r1 / r0, .55, 1.7) + .5 * drop, min(.6 * f * lost, 24. * px));
 }
@@ -495,14 +557,14 @@ void main() {
   // this screen pixel, in frame pixels from the centre, y up
   // a little over the full frame, so the camera's moves never bring its edge in
   vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.1 - vec2(yaw * f * .01745, 0.);
+  vec2 still = q;
   solve(q);
   // ripples tilt the mirror: this pixel shows what a still lake would a little way off. Looked for anew
   // from there, so that edges, clouds and fog in the water move with it, not the colour alone: a ridge's
   // outline stood still in moving water. The waves lie on the lake itself, at its own distance
   vec4 rp = vec4(0, 0, 1, 0);
-  vec2 still = q;
   if (life > 0. && wet(p)) {
-    rp = ripple(q + D * min(10. * max(horizon * src.y - q.y, 0.) / ((eye > 0. ? eye : 2.) * f), .06));
+    rp = ripple(still + D * min(10. * max(horizon * src.y - still.y, 0.) / ((eye > 0. ? eye : 2.) * f), .06));
     // a ripple never reaches over the shore: toward it, the shift shrinks
     q = still + rp.xy * life; solve(q);
     if (!wet(p)) { q = still + rp.xy * .4 * life; solve(q); }
@@ -605,8 +667,15 @@ void main() {
   bool water = wet(p);
   if (water) v = disp(p);
   // how much of the sky the water shows here, and that sky: ripples mix it with a reed's image or a ridge's
-  float wsk = water && v == 0. ? 1. : 0.;
+  float wsk = water ? 1. - imaged(p) : 0.;
   vec3 wback = c;
+  // a pixel of the water that is part reed's image holds the reed's own colour (matte.py): the sky's image
+  // beside it goes behind
+  if (wsk > 0. && v > 0.) {
+    vec4 s = vec4(0);
+    for (int k = 0; k < 8; k++) { vec2 t = p + ring(k) * 3. * px; if (wet(t) && disp(t) == 0.) s += vec4(colAt(t), 1.); }
+    if (s.a > 0.) { wback = s.rgb / s.a; c = mix(c, wback, wsk); } else wsk = 0.;
+  }
   if (life > 0.) {
     vec3 c0 = colAt(p);
     // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
@@ -621,13 +690,13 @@ void main() {
       // reflection over a tall streak, a little to the sides too, at taps jittered from pixel to
       // pixel so a long streak is a smear and not a stack of copies. A bright light breaks up into
       // glints along its streak, each wavelet catching it for a moment
-      vec3 m = c * 2., ms = c * 2. * wsk; float mw = 2., mws = 2. * wsk;
+      vec3 m = c * 2., ms = wback * 2. * wsk; float mw = 2., mws = 2. * wsk;
       float j = hash(floor(p / px) + 3.7), gl = 0.;
       // a streak shorter than a pixel is no streak
       for (int k = 0; k < 6 && rp.w > .7 * px; k++) {
         float o = (float(k) + j) / 6. - .5;
         vec2 t = p + vec2(o * .3, o * 2.) * rp.w;
-        if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; if (disp(t) == 0.) { ms += ct; mws += 1.; } gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
+        if (wet(t)) { vec3 ct = colAt(t); float a = 1. - imaged(t); vec3 cs = disp(t) == 0. ? ct : wback; m += mix(ct, cs, a); mw += 1.; ms += cs * a; mws += a; gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
       }
       vec3 mm = m / mw;
       float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
@@ -691,6 +760,7 @@ void main() {
   // the light under a cloud or in a fog: grey, and brighter than the deep blue overhead it hides
   vec3 grey = mix(sky, vec3(lsk), lsk > .12 ? .93 : .8) * vec3(.985, 1., 1.02);
   grey *= min(lsk * 1.75 + .02, .66) / max(dot(grey, LUM), 1e-3);
+  grey *= mix(vec3(1.), tint, smoothstep(.45, .9, cl));
   // this pixel's ray, tilted with the camera: right, up and ahead, level
   vec2 pr = (v == 0. || v < deck.z) && !water ? ps : p;
   vec3 ray = normalize(vec3(pr.x, water ? 2. * horizon * src.y - pr.y : pr.y, f));
@@ -714,6 +784,9 @@ void main() {
       land = mix(land, mix(vec3(l), land, .35) * even, dull);
       if (water) back = mix(back, mix(vec3(dot(back, LUM)), back, .35) * even, dull);
     }
+    // the land takes the hour's light from the clouds over it: by the frames alone, baked under one grey
+    // sky, an overcast morning, noon and evening could not be told apart
+    land *= mix(vec3(1.), tint * mix(vec3(1.), low.rgb / dot(low.rgb, LUM), .07 * low.a), over);
     // a mountain far behind the deck, whose clouds pass before its slopes
     bool before = v < deck.z;
     // in the water, thin reeds' mirror images stand before it: the depth map's whole pixels of them
@@ -762,7 +835,11 @@ void main() {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
         // where it is thin, at a patch's edge, the light comes through
         sheet *= 1. + .55 * (1. - sh) * (1. - .5 * pl.b);
-        // the low sun's colours come through it, faint
+        // before the sun is up over the clouds or as it goes under them it shines through the gap over the
+        // horizon, and lights the bellies from below, less and less overhead
+        float under = low.a * (.85 * smoothstep(.2, .03, w.y) + .22 * smoothstep(.5, .1, w.y) * smoothstep(.35, .75, pl.b));
+        sheet = mix(sheet, low.rgb * (.45 + .6 * pl.b), min(under, .9));
+        // the frame's own low sun comes through it, faint
         sheet *= mix(vec3(1.), back / max(dot(back, LUM), 1e-3), .45 * clamp((back.r - back.b) * 2., 0., 1.));
         back = mix(back, sheet, sh * (water ? .85 : 1.));
         // the deck's own clouds stand before it while it closes, their sunny sides going grey
@@ -774,7 +851,7 @@ void main() {
     }
     c = mix(land + back * sk, passing.rgb, passing.a);
   }
-  if (fg > 0.) {
+  if (fg > 0. || rain > 0.) {
     // fog lies in the valley and thins upward: the way through it to this point, or out of its top
     // where there is only sky, so a mountain fades into the same air as the sky beside it. With snow
     // or rain falling it fills the air higher up
@@ -785,28 +862,53 @@ void main() {
     float bank = .75 + .5 * noise(vec2(pr.x / (220. * px) + time * .01, pr.y / (70. * px)));
     float range = 350. * pow(30., 1. - fg);
     float k = (1. - exp(-way * bank / range)) * min(fg * 4., 1.);
+    // rain is a thin veil: a mountain forty kilometres off pales behind it, and still stands there
+    k = 1. - (1. - k) * exp(-way * bank * rain / 26000.);
     c = mix(c, grey * 1.06, k);
     veil = max(veil, k * (1. - cov));
   }
-  // the clock on the home screen, in the sky behind the mountains: the summit stands in front of
-  // its digits and the lake mirrors them; it turns with the pages half as far as the sky, so the
-  // summit slides across it. Its ink is the sky's own colour, lightened; at night it glows a little.
+  // the clock on the home screen, in the sky behind the mountains: what stands as high hides
+  // its digits, and the lake mirrors them; it keeps its place on the screen as the pages turn. Its ink is the sky's own colour, lightened; at night it glows a little.
   // A cloud or fog in front only dims it: the ink goes white, with no shade behind (any read as an
   // outline round the digits). Drawn over the fog: a clock lost in it would be no clock
   if (clkOn > 0.) {
     vec2 drift = vec2(yaw * f * .008727, 0.);
     float ls = dot(sky, LUM);
-    vec3 ink = ls < .5 ? sky * .25 + .75 : sky * .35 + .62;
-    float sk = 1. - cov;
+    // by day all but white: tinted like the sky, it was lost where the sky is pale
+    vec3 ink = ls < .5 ? sky * .25 + .75 : sky * .1 + .9;
+    float sk = max(1. - cov, clkFront);
     if (sk > 0.) {
       float a = clkAt(ps + drift, 0.), b = clkAt(ps + drift, 4.), g = b * (1. - smoothstep(.1, .4, ls));
       vec3 lit = mix(ink, vec3(1.), veil);
-      c = mix(c, lit, a * (ls < .5 ? .92 : .85) * sk * clkOn) + lit * g * .25 * sk * clkOn;
+      c = mix(c, lit, a * .95 * sk * clkOn) + lit * g * .25 * sk * clkOn;
     }
-    if (water) {
+    if (water && clkFront == 0.) {
       vec2 m = vec2(p.x, 2. * horizon * src.y - p.y);
-      if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn);
+      if (disp(m) == 0.) c = mix(c, mix(ink, vec3(1.), veil) * .8, clkAt(m + drift, 0.) * .55 * (1. - .3 * veil) * clkOn * wsk);
     }
+  }
+  // the near reeds, over all that. Ground nearer than 170 m moves as if it were there, as in solve
+  if (reedy.x > 0. && still.y < .03 * src.y && still.y > -.43 * src.y) {
+    vec2 r = still + (f * T.xy - still * T.z) * .006;
+    float m = mix(reedy.x, reedy.y, smoothstep(-.1, .1, r.x / src.y)) * f / 10., up = r.y - horizon * src.y + eye * m;
+    // under the foot it is their image, and ripples with the water
+    float under = life * smoothstep(0., .3 * m, -up);
+    r += rp.xy * under; r -= sway(r, m, up);
+    vec4 rd = reedAt(r);
+    if (under > 0. && rp.w > .7 * px) {
+      // the unseen wavelets stretch it, as they do the mirror
+      float j = hash(floor(still / px) + 9.1), n = 1.; rd.rgb *= rd.a;
+      for (int k = 0; k < 6; k++) {
+        float o = (float(k) + j) / 6. - .5;
+        vec4 t = reedAt(r + vec2(o * .3, o * 2.) * rp.w * under); rd += vec4(t.rgb * t.a, t.a); n += 1.;
+      }
+      rd = vec4(rd.rgb / max(rd.a, 1e-3), rd.a / n);
+    }
+    rd.rgb *= mix(1., rp.z, .85 * under);
+    // under a deck that the frame was not baked under, no sun on them
+    float dull = smoothstep(.45, .9, weather.x) * (lsk > .1 ? .9 : .25) * sunny;
+    rd.rgb = mix(rd.rgb, mix(vec3(dot(rd.rgb, LUM)), rd.rgb, .5) * .9, dull);
+    c = mix(c, rd.rgb, rd.a);
   }
   // falling snow, in five sheets 2.5, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
   // near ones fall faster across the screen, smear a little along their path in a frame's time and are
@@ -907,7 +1009,12 @@ void main() {
     // the glow of a bright clear sky does not come through the overcast over it: it tinted the clouds
     c += bloom * bl * (1. - .9 * veil * smoothstep(.45, .9, weather.x));
   }
-  if (grade > 0) c = graded(c);
+  if (grade > 0) c = mix(c, graded(c), gradeK);
+  if (tune != vec4(0)) {
+    c *= exp2(tune.x * .8) * vec3(1. + .14 * tune.w, 1., 1. - .18 * tune.w);
+    c = max(mix(vec3(.42), c, 1. + .45 * tune.y), 0.);
+    c = max(mix(vec3(dot(c, LUM)), c, 1. + tune.z), 0.);
+  }
   // screen off: a dim, cold silhouette
   float l = dot(c, LUM);
   c = mix(pow(max(l, 0.), 1.4) * vec3(.5, .6, .8) * .22, c, awake);

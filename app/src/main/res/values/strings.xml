@@ -14,7 +14,7 @@
 	<string name="place_ararat">ararat</string>
 
 	<string name="time_title">light</string>
-	<string name="time_auto">clock</string>
+	<string name="time_auto">by the clock</string>
 	<string name="time_day">day</string>
 	<string name="time_sunrise">sunrise</string>
 	<string name="time_evening">evening</string>
@@ -22,11 +22,11 @@
 	<string name="time_night">night</string>
 
 	<string name="breathing_title">camera breathes</string>
-	<string name="pages_title">pages turn it</string>
+	<string name="pages_title">the pages turn the view</string>
 	<string name="pages_silent">your launcher does not say which home screen is open (it sends %1$s): the view cannot turn, and the clock shows on every screen</string>
 	<string name="life_title">water, clouds and lights move</string>
-	<string name="snowfall_title">snow falls</string>
-	<string name="rainfall_title">rain falls</string>
+	<string name="snowfall_title">snowfall</string>
+	<string name="rainfall_title">rain</string>
 	<string name="grade_title">look</string>
 	<string name="grade_natural">natural</string>
 	<string name="grade_cinema">cinema</string>
@@ -44,8 +44,6 @@
 	<string name="sync_here">the weather is the one where you are, to about 10 km. only that rounded place goes to open-meteo. the time of day follows the phone\'s clock.</string>
 	<string name="sync_zermatt">without your location, the weather is zermatt\'s.</string>
 	<string name="sync_ask">use my location →</string>
-	<string name="on">on</string>
-	<string name="off">off</string>
 
 	<string name="set_live">set as wallpaper →</string>
 	<string name="lock_note">if hyperos gives the lock screen no live wallpaper, put the still frame there.</string>
@@ -84,4 +82,37 @@
 	<string name="update_help">if updates ask every time →</string>
 	<string name="update_steps">once, on a xiaomi phone:\n1. settings → apps → mountains → install unknown apps: allow.\n2. security → settings: turn off the check of apps being installed, and pure mode (settings → passwords and security). it guards every app you install, so turn it off only if you accept that.\n3. security → autostart: allow mountains, and battery: no restrictions.\n4. confirm the first update; the next ones can go without asking.\nthe names differ between versions of hyperos. where it still asks, install by hand.</string>
 	<string name="update_settings">open the app\'s settings →</string>
+
+	<string name="part_view">view</string>
+	<string name="part_weather">weather</string>
+	<string name="part_motion">motion</string>
+	<string name="part_colour">colour</string>
+	<string name="part_clock">clock</string>
+	<string name="part_app">app</string>
+	<string name="reset">back to the usual →</string>
+	<string name="percent">%1$d%%</string>
+	<string name="sunrise_at">sunrise begins</string>
+	<string name="evening_at">evening begins</string>
+	<string name="fall_note">where it falls, the sky clouds over by itself.</string>
+	<string name="wind_title">wind: ripples, clouds and reeds</string>
+	<string name="trees_title">snow on the trees</string>
+	<string name="mist_title">mist in the valley</string>
+	<string name="close_title">how close the lock screen is</string>
+	<string name="step_title">step in on unlocking</string>
+	<string name="speed_title">speed of unlocking</string>
+	<string name="rate_title">frames a second</string>
+	<string name="rate_note">more is smoother and uses more battery.</string>
+	<string name="look_amount">how much of the look</string>
+	<string name="brightness_title">brightness</string>
+	<string name="contrast_title">contrast</string>
+	<string name="saturation_title">saturation</string>
+	<string name="warmth_title">warmth</string>
+	<string name="glow_title">glow of the lights</string>
+	<string name="vignette_title">darker corners</string>
+	<string name="grain_title">grain</string>
+	<string name="size_title">size</string>
+	<string name="ink_title">opacity</string>
+	<string name="clock_move">drag the clock on the preview to move it.</string>
+	<string name="front_title">in front of the mountains</string>
+	<string name="clock_everywhere">your launcher does not say which home screen is open, so this clock shows on all of them.</string>
 </resources>

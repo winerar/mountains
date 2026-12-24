@@ -109,7 +109,7 @@ const U = n => gl.getUniformLocation(prog, n);
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const texs = [gl.createTexture(), gl.createTexture(), null, gl.createTexture()];
+const texs = Array.from({ length: 10 }, () => gl.createTexture());
 function tex(unit, img, filter, wrap, mip){
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[unit]);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -142,6 +142,10 @@ const load = s => {
 
 // for checking the shader without a hand on it (preview.py --shots): ?scene=3&stage=2&page=0&clouds=0.7&fog=0.3&snow=1&t=100
 const ask = new URLSearchParams(location.search);
+const wind = +(ask.get("wind") || .3);
+const tune = (ask.get("tune") || "0,0,0,0").split(",").map(Number);
+// as Parallax.draw: a summer's rain has a veil of its own, and the fog that comes with snow is taken out
+const fall = (fog, own) => (fog - own) / (1 - own);
 const cloudAmount = +(ask.get("clouds") || .55), fogAmount = +(ask.get("fog") || .35), fixedTime = ask.has("t") ? +ask.get("t") : null;
 // stage: 0 screen off, 1 lock screen, 2 home screen
 let unlocked = 1, unlockTo = 1, page = 0, pageTo = 0, drag = null, life = true, snow = ask.has("snow"), clouds = ask.has("clouds"), fog = ask.has("fog"), grade = 0;
@@ -159,10 +163,11 @@ $("dots").innerHTML = Array.from({ length: PAGES }, () => "<u></u>").join("");
 
 async function show(i){
   const s = SCENES[i];
-  const [c, dp, cl] = await Promise.all([load(s.color), load(s.depth), load(s.plan)]);
+  const [c, dp, cl, rd] = await Promise.all([load(s.color), load(s.depth), load(s.plan), s.stand && load(s.stand)]);
   // the cloud deck's plan wraps round across, as its pattern does
   // mipmapped as in the app: the snowflakes are lit by the frame blurred
   tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
+  if (rd) tex(9, rd, gl.LINEAR);
   drawGlow(c.width, c.height, s.sunny);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(s.vfov / 2 * Math.PI / 180);
   scene = s;
@@ -231,7 +236,7 @@ tick(); setInterval(tick, 10000);
 load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINEAR, 0, true); return show(+(ask.get("scene") || 0)); }).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8); gl.uniform1i(U("rds"), 9); gl.uniform1i(U("rdsn"), 9);
   let faced = false;
   document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -248,7 +253,7 @@ load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINE
     gl.uniform2f(U("src"), srcW, srcH); gl.uniform1f(U("f"), focal); gl.uniform1f(U("px"), srcH / 900);
     gl.uniform2f(U("view"), srcH * w / h, srcH);
     const eL = Math.min(1, unlocked), e = Math.max(0, unlocked - 1);
-    const o = (page - (PAGES - 1) / 2) / ((PAGES - 1) / 2);
+    const o = scene.pages[0] + (scene.pages[1] - scene.pages[0]) * page / (PAGES - 1);
     const ts = fixedTime ?? now / 1000, br = reduce ? 0 : knob("kBr") * eL;
     // the lock screen: the same frame closer about the summit, the camera aside and turned back onto it
     const aside = (scene.lockSide || 0) * (1 - e), back = aside * scene.peak / 10 / .017453292;
@@ -269,18 +274,17 @@ load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINE
     const sn = snow && !reduce ? .7 : 0;
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), scene.summer ? 0 : sn * eL); gl.uniform1f(U("rain"), scene.summer ? sn * eL : 0);
     // and the scene's own few clouds at dawn and dusk
-    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
+    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), fall(Math.max(fog ? fogAmount : 0, .3 * sn), scene.summer ? .3 * sn : 0), wind);
     gl.uniform3f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove, scene.behindDeck ? 10 / scene.behindDeck : 0); gl.uniform3f(U("deckQ"), ...scene.deckRows, DECK_SPAN);
     gl.uniform1i(U("grade"), grade);
-    // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall
-    // and held a margin in from the screen's edge, as Parallax.draw
-    const drift = (o * turn * e + back) * .008727 * focal / srcH, room = Math.max(.5 * w / h / 1.1 * .92 - .15, 0);
-    const inside = Math.min(Math.max(pk[0] + drift, -room), room) - drift;
-    gl.uniform4f(U("clkBox"), inside * srcH, (pk[1] + .035) * srcH, .15 * srcH, .075 * srcH);
+    gl.uniform1f(U("gradeK"), 1); gl.uniform4f(U("tune"), ...tune); gl.uniform4f(U("low"), ...scene.low); gl.uniform3f(U("tint"), ...scene.tint);
+    // as Parallax.draw: the clock keeps its place on the screen, CLOCK_W wide, half as tall, at CLOCK_Y
+    const drift = (o * turn * e + back) * .008727 * focal / srcH;
+    gl.uniform4f(U("clkBox"), -drift * srcH, .3275 * srcH, .15 * srcH, .075 * srcH);
     // only on the first home screen, as Motion.first: gone by the second
     const fp = Math.min(Math.max(page, 0), 1), ez = fp < .5 ? 4 * fp ** 3 : 1 - (2 - 2 * fp) ** 3 / 2;
-    gl.uniform1f(U("clkOn"), e * (1 - ez));
-    gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
+    gl.uniform1f(U("clkOn"), e * (1 - ez)); gl.uniform1f(U("clkFront"), 0);
+    gl.uniform2f(U("reedy"), ...(scene.stand ? scene.reeds : [0, 0])); gl.uniform1f(U("horizon"), scene.horizon); gl.uniform1f(U("eye"), scene.eye); gl.uniform4f(U("mist"), ...scene.mist);
     [...$("dots").children].forEach((u, i) => u.className = Math.round(pageTo) === i ? "on" : "");
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     // a shot is one picture, held for preview.py: without a GPU a frame takes seconds

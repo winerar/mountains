@@ -18,6 +18,7 @@ enum class Stage(val value: Float) { Off(0f), Lock(1f), Home(2f) }
  * clouds, mist and lights move, and [snow] how thick the snowfall is, both 0 to 1; [sky] is
  * the weather; [grade] the colour look, 0 natural; [home] how far the unlock has come, 0 on the
  * lock screen to 1 at home, eased; [zoom] how much the frame is magnified about the summit;
+ * [near] how much of the lock screen's closer view is left, 1 to 0; [tune] the user's own colours;
  * [first] 1 on the first home screen, fading to 0 on the way to the second.
  */
 data class Shot(
@@ -34,14 +35,34 @@ data class Shot(
 	val home: Float = 0f,
 	val zoom: Float = 1f,
 	val first: Float = 1f,
+	val near: Float = 0f,
+	val tune: Tune = Tune(),
+)
+
+/**
+ * The user's own hand on the colours: [brightness], [contrast], [saturation] and [warmth] from -1 to 1, 0 as
+ * baked; how much of the colour [look] is laid over, and of the [glow] and the valley's [mist]; the
+ * [vignette] and the [grain] as the shader has them.
+ */
+data class Tune(
+	val brightness: Float = 0f,
+	val contrast: Float = 0f,
+	val saturation: Float = 0f,
+	val warmth: Float = 0f,
+	val look: Float = 1f,
+	val glow: Float = 1f,
+	val vignette: Float = 0.25f,
+	val grain: Float = 0.02f,
+	val mist: Float = 1f,
 )
 
 /** The settings that shape the motion. */
 data class Look(
 	val step: Float,
 	val side: Float,
-	val breathing: Boolean,
-	val pages: Boolean,
+	/** How much the camera breathes at rest and how much of [turn] the pages turn it, 0 not at all. */
+	val breath: Float,
+	val pages: Float,
 	val life: Boolean = false,
 	val sky: Sky = Sky(),
 	val grade: Int = 0,
@@ -52,8 +73,18 @@ data class Look(
 	val peak: Float = 0f,
 	/** The turn across all home screens, in degrees each way: Place.turn. */
 	val turn: Float = 4.2f,
+	/** Where the camera looks on the first home screen and on the last: Place.pages. */
+	val first: Float = -1f,
+	val last: Float = 1f,
 	/** The phone saves its battery: the camera still answers the unlock and the pages, all else stands still. */
 	val saving: Boolean = false,
+	/** How much of [step] the camera takes on unlocking, how fast, and how much of the lock screen's closer view there is. */
+	val stepIn: Float = 1f,
+	val speed: Float = 1f,
+	val close: Float = 1f,
+	/** Frames a second while all that moves is slow. */
+	val rate: Int = 20,
+	val tune: Tune = Tune(),
 )
 
 /** How long a move from one stage to the next takes, in ms. */
@@ -84,11 +115,17 @@ class Motion(var look: Look) {
 	private var to = Stage.Lock.value
 	private var start = 0L
 
-	/** -1 at the first home screen, 1 at the last. */
-	private var page = 0f
+	/** Where the pages turn the camera, -1 to the right, 1 to the left. */
+	private val page: Float get() = if (!told) 0f else (look.first + (look.last - look.first) * offset) * look.pages
+
+	/** The last offset heard, and whether it tells one page from another. */
+	private var offset = Float.NaN
+	private var told = false
 
 	/** 1 on the first home screen, 0 from the second on. */
 	private var first = 1f
+
+	private val stageMs: Float get() = STAGE_MS / look.speed
 
 	/** The stage being moved to. */
 	val target: Stage get() = Stage.entries.first { it.value == to }
@@ -103,12 +140,15 @@ class Motion(var look: Look) {
 	/**
 	 * The launcher's scroll across the home screens, 0 at the first and 1 at the last, [step] apart.
 	 * A launcher that does not say how far apart (0), or has one screen, may hold any offset, often the
-	 * middle: there every screen is the first.
+	 * middle: there every screen is the first, and until the offset moves the view stays as it was
+	 * composed: held at 0 it stood turned aside for good, its second summit out of sight.
 	 */
-	fun scroll(offset: Float, step: Float = 0f) {
-		val o = offset.coerceIn(0f, 1f)
-		page = if (look.pages) o * 2f - 1f else 0f
-		first = if (step <= 0f || step >= 1f) 1f else 1f - ease((o / step).coerceIn(0f, 1f))
+	fun scroll(to: Float, step: Float = 0f) {
+		val o = to.coerceIn(0f, 1f)
+		val untold = step <= 0f || step >= 1f
+		told = !untold || told || (!offset.isNaN() && o != offset)
+		offset = o
+		first = if (untold) 1f else 1f - ease((o / step).coerceIn(0f, 1f))
 	}
 
 	/**
@@ -121,7 +161,7 @@ class Motion(var look: Look) {
 		val wake = waking()
 		if (e < wake) return from + (awoken() - from) * ease(e / wake)
 		val a = awoken()
-		val span = STAGE_MS * abs(to - a)
+		val span = stageMs * abs(to - a)
 		return a + (to - a) * if (span <= 0f) 1f else ease(((e - wake) / span).coerceIn(0f, 1f))
 	}
 
@@ -132,10 +172,10 @@ class Motion(var look: Look) {
 	private fun waking(): Float = WAKE_MS * (awoken() - from)
 
 	/** True while a stage move is under way: frames must come at the full rate. */
-	fun moving(now: Long): Boolean = now - start < waking() + STAGE_MS * abs(to - awoken())
+	fun moving(now: Long): Boolean = now - start < waking() + stageMs * abs(to - awoken())
 
 	/** True while the camera breathes: slow frames are enough. */
-	fun breathing(now: Long): Boolean = look.breathing && !look.saving && stageAt(now) > 0f
+	fun breathing(now: Long): Boolean = look.breath > 0f && !look.saving && stageAt(now) > 0f
 
 	/** True while water, clouds or snow move: frames come steadily, though not at the full rate. */
 	fun alive(now: Long): Boolean = (look.life || look.sky.moving) && !look.saving && stageAt(now) > 0f
@@ -152,26 +192,29 @@ class Motion(var look: Look) {
 		val reach = min(1f, look.step / FULL_STEP)
 		// in doubles: after weeks without a restart a float of seconds steps the breathing visibly
 		val t = now / 1000.0
-		val br = if (look.breathing && !look.saving) awake else 0f
+		val br = if (!look.saving) awake * look.breath else 0f
 		// the lock screen's camera, aside and turned back so the summit stays where it is: a move of
 		// T moves a point of disparity v by f T v / 10 pixels, a turn by f · degrees · π / 180
-		val aside = look.lockSide * (1f - home)
+		val near = (1f - home) * look.close
+		val aside = look.lockSide * near
 		val back = aside * look.peak / 10f / 0.017453292f
 		return Shot(
 			tx = page * look.side * home + aside + sin(t * 0.7).toFloat() * 0.8f * br * reach,
 			ty = (-DIP * home + sin(t * 0.5).toFloat() * 0.4f * br) * reach,
-			tz = look.step * home + (-OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br) * reach,
+			tz = look.step * look.stepIn * home + (-OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br) * reach,
 			yaw = page * look.turn * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
 			awake = awake,
-			bloom = BLOOM * awake,
+			bloom = BLOOM * look.tune.glow * awake,
 			life = if (look.life && !look.saving) awake else 0f,
 			// flakes hanging in the air would look broken
 			snow = if (look.saving) 0f else look.sky.snow * awake,
 			sky = look.sky,
 			grade = look.grade,
 			home = home,
-			zoom = look.lockZoom.pow(1f - home),
+			zoom = look.lockZoom.pow(near),
 			first = first,
+			near = near,
+			tune = look.tune,
 		)
 	}
 }
