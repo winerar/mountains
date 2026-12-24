@@ -2,11 +2,14 @@
 place's frame would show them, by the frame's own sky, seen through the air between; over them the wisps
 of cirrus, and beside them a heavy overcast's base. What each channel holds is told in Parallax.kt.
 
-Usage: python3 -I plan.py DECK.npz FRAME DEPTH.png OUT.png --haze H"""
-import argparse
+Usage: python3 -I plan.py DECK.npz SHEET.npz FRAME DEPTH.png OUT.png --haze H"""
+import argparse, os, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lattice import vnoise
 
 SPAN = 16000.                     # as in clouds.py
 CIRRUS = .5                       # how much of the sky the wisps take
@@ -15,63 +18,13 @@ LUM = np.array([.2126, .7152, .0722])
 def smooth(a, b, x):
     x = np.clip((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x)
 
-def h33(x, y, z, per):
-    """three random numbers for a lattice point; the pattern repeats across after per cells"""
-    p = [np.mod(np.mod(x, per) * .1031 + .13, 1), np.mod(y * .1030 + .37, 1), np.mod(z * .0973 + .71, 1)]
-    d = p[0] * (p[1] + 33.33) + p[1] * (p[0] + 33.33) + p[2] * (p[2] + 33.33)
-    a, b, c = p[0] + d, p[1] + d, p[2] + d
-    return np.mod((a + b) * c, 1), np.mod((a + a) * b, 1), np.mod((b + a) * a, 1)
-
-def vnoise(x, y, z, per):
-    """smooth noise, 0 to 1, on the level y of a lattice"""
-    i, k = np.floor(x), np.floor(z); f, g = x - i, z - k; f, g = f * f * (3 - 2 * f), g * g * (3 - 2 * g)
-    j = np.floor(y); u = y - j; u = u * u * (3 - 2 * u)
-    at = lambda dx, dz: h33(i + dx, j, k + dz, per)[0] * (1 - u) + (h33(i + dx, j + 1, k + dz, per)[0] * u if u else 0)
-    return (at(0, 0) * (1 - f) + at(1, 0) * f) * (1 - g) + (at(0, 1) * (1 - f) + at(1, 1) * f) * g
-
-def cells(x, y, z, per):
-    """1 at a cell's heart, falling to 0 between cells: billows"""
-    i, j, k = np.floor(x), np.floor(y), np.floor(z); near = np.full(np.broadcast(x, z).shape, 9.)
-    for dz in (-1, 0, 1):
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                a, b, c = h33(i + dx, j + dy, k + dz, per)
-                near = np.minimum(near, (dx + a - (x - i)) ** 2 + (dy + b - (y - j)) ** 2 + (dz + c - (z - k)) ** 2)
-    return 1 - np.minimum(np.sqrt(near), 1)
-
-def base_at(x, z):
-    """an overcast's base over a place on the ground: 0 its lowest belly, 1 its highest gap; lumps on
-    lumps, bent as the wind tears them"""
-    x, z = x + (vnoise(x / 2000, 11.3, z / 2000, 8) - .5) * 1400, z + (vnoise(x / 2000, 15.1, z / 2000, 8) - .5) * 1400
-    big = .6 * vnoise(x / 3200, 21.5, z / 3200, 5) + .4 * vnoise(x / 1600, 23.5, z / 1600, 10)
-    b = .5 * cells(x / 1600, 25.5, z / 1600, 10) + .28 * cells(x / 800, 27.5, z / 800, 20) + .14 * cells(x / 400, 29.5, z / 400, 40) + .08 * vnoise(x / 100, 31.5, z / 100, 160)
-    return np.clip(1.1 - .75 * big - .65 * b, 0, 1)
-
-def overcast(w, q, up, q0, q1):
-    """a heavy overcast from below, 0 to 1 how bright. A ray going up meets the base where it hangs
-    lowest, so nearer lumps stand before farther ones; a lump's belly is dark, the thin places between let
-    the light through, and a flank turned to the low sky is lit"""
-    deep, steps, e = 700., 48, 60.
-    # the base drawn once from above, as fine as the view shows it: coarser with distance
-    zs = [up / q1]
-    while zs[-1] < (up + deep) / q0 + 2 * e: zs.append(zs[-1] + max(15., zs[-1] ** 2 / up * (q1 - q0) / len(q) / 2))
-    zs = np.array(zs); x = (((np.arange(w) + .5) / w - .5) * SPAN).astype(np.float32); cols = np.arange(w)
-    base = np.concatenate([base_at(x[None], z[:, None].astype(np.float32)) for z in np.array_split(zs, 16)]); right = max(1, round(e / SPAN * w))
-    def at(z, side=0):
-        r = np.interp(z, zs, np.arange(len(zs))); lo = np.minimum(r.astype(int), len(zs) - 2); f = r - lo
-        c = (cols + side) % w; return base[lo, c] * (1 - f) + base[lo + 1, c] * f
-    out = np.empty((len(q), w), np.float32); y = np.arange(steps) / steps
-    for r, s in enumerate(q):
-        ahead = up / s * (1 + deep / up * y); over = at(ahead[:, None]) - y[:, None]; met = over <= 0
-        # between the two steps the base lies between: from step to step alone, one row of the view met it
-        # a step nearer than the next, and the lumps' flanks came out combed
-        i = np.maximum(np.where(met.any(0), met.argmax(0), steps - 1), 1); a, b = over[i - 1, cols], over[i, cols]
-        z = ahead[i - 1] + (ahead[i] - ahead[i - 1]) * np.clip(a / np.maximum(a - b, 1e-6), 0, 1); g = at(z)
-        dz, dx = (at(z + e) - g) / e * deep, (at(z, right) - g) / e * deep
-        out[r] = .08 + .95 * g + .2 * dz / np.sqrt(1 + dz * dz) + .14 * dx / np.sqrt(1 + dx * dx)
-        # and wide lighter and darker reaches of it
-        out[r] += .9 * (.5 * vnoise(x / 8000, 33.5, z / 6000, 2) + .5 * vnoise(x / 4000, 35.5, z / 3000, 4) - .5)
-    return np.clip(out, 0, 1)
+def overcast(path, w, h):
+    """how bright the closed deck is from below (clouds.py, overcast), .45 as a rule"""
+    d = np.load(path); light = d['light'][::-1] @ LUM; a = d['alpha'][::-1]
+    # a gap shows the bright sky over the deck; and past the deck's far end its last rows go on
+    top = np.percentile(light, 99); light = np.minimum(light, top) + np.clip(1 - a, 0, 1) * top
+    past = int(np.argmax(a[::-1].mean(1) > .9)); light[len(a) - past:] = light[len(a) - past - 1]
+    return np.asarray(Image.fromarray(np.clip(.45 * light / np.median(light), 0, 1).astype(np.float32)).resize((w, h), Image.BICUBIC))
 
 def cirrus(w, q, up):
     """high wisps of ice, how much they hide: streaks drawn out across the view by the wind"""
@@ -111,7 +64,7 @@ def exposure(d, frame, depth, q, sky):
 
 def main():
     ap = argparse.ArgumentParser()
-    for n in ('deck', 'frame', 'depth', 'out'): ap.add_argument(n)
+    for n in ('deck', 'sheet', 'frame', 'depth', 'out'): ap.add_argument(n)
     ap.add_argument('--haze', type=float, default=.6); ap.add_argument('--gain', type=float, default=1.25)
     a = ap.parse_args(); d = np.load(a.deck)
     light, seen, al, turn = (d[k][::-1].astype(float) for k in ('light', 'seen', 'alpha', 'turn')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
@@ -144,8 +97,7 @@ def main():
     # the wisps apart, as light added to the sky: behind the clouds, they are there when a cloud is not
     thin = np.asarray(Image.fromarray(thin.astype(np.float32)).resize((w, h // 4), Image.BOX))
     more = np.clip(wisp - curve(held(sky * k / a.gain)), 0, None).reshape(h // 4, 4, 3).mean(1)
-    # the overcast is soft: half as fine across is enough
-    grey = overcast(w // 2, q, up, q0, q1); grey = np.asarray(Image.fromarray(grey.astype(np.float32)).resize((w, h), Image.BILINEAR))
+    grey = overcast(a.sheet, w, h)
     out = np.concatenate([curve(held(lit * k)) * al[..., None], np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 

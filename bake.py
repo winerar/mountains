@@ -132,12 +132,12 @@ def scripts_key():
 def blender_args(cfg, n):
     """scene.py's options for frame n (depth, day, day-snowy, ...), from the place's times"""
     t = n.split('-')[0]
-    q = dict(kv.split('=', 1) for kv in cfg['times']['day' if n == 'depth' else t].split('&') if '=' in kv)
+    q = dict(kv.split('=', 1) for kv in cfg['times']['day' if n in ('depth', 'sheet') else t].split('&') if '=' in kv)
     b = cfg['blender']
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
-    for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ()):
+    for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
@@ -154,6 +154,8 @@ def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     if os.path.exists(sb3): a += ['--buildings', sb3]
     if n == 'depth': a += ['--depth', out]
     if plan(n): a += ['--clouds', out, '--plan', '2048x512' if draft else '4096x1024']
+    # soft all over: a third as fine is enough
+    if n == 'sheet': a += ['--clouds', out, '--sheet', '1', '--plan', '768x384' if draft else '1536x768']
     qf = out + '.query'
     key = ' '.join(a) + '\n' + scripts_key() + data_key(dem) + '\n' + cfg['view']
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
@@ -162,7 +164,7 @@ def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     for f in (out, qf):
         if os.path.exists(f): os.remove(f)
     # a deck's own light, then how deep the clouds are, the ice's light and the clear sky; a frame, then its sky
-    code, text = run_blender(exe, ['-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a], n, i, of, (.88, .97, .99, 1.) if plan(n) else (.95, 1.))
+    code, text = run_blender(exe, ['-P', os.path.join(BLENDER_SRC, 'scene.py'), '--', prep, out, *a], n, i, of, (.88, .97, .99, 1.) if plan(n) else (1.,) if n == 'sheet' else (.95, 1.))
     open(out + '.log', 'w').write(text)
     if code or not os.path.exists(out):
         log('blender failed', n, text[-1500:]); return False
@@ -170,10 +172,10 @@ def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     log(f'blender {n} in {time.time() - t:.0f} s')
     return True
 
-def compose(cfg, out, n, frame, depth, npz):
+def compose(cfg, out, n, frame, depth, npz, sheet):
     """the plan the phone reads, from the deck's light and the frame it goes over (blender/plan.py)"""
     t = n.split('-')[0]; q = dict(kv.split('=', 1) for kv in cfg['times'][t].split('&'))
-    r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'plan.py'), npz, frame, depth, out, '--haze', q.get('haze', '0.6'),
+    r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'plan.py'), npz, sheet, frame, depth, out, '--haze', q.get('haze', '0.6'),
                         '--gain', str(cfg['blender'].get('clouds', {}).get(t, 1.25))], capture_output=True, text=True, timeout=1800)
     log(n, (r.stdout + r.stderr).strip()[-1500:])
     if r.returncode: sys.exit('plan failed: ' + n)
@@ -226,6 +228,9 @@ def main():
                        capture_output=True, text=True, timeout=3600)
     if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
     log(f'prep in {time.time() - t:.0f} s')
+    # the closed overcast, one for all the times
+    sheet = os.path.join(out, 'sheet.npz')
+    if any(plan(n) for n in todo) and not render_blender(exe, prep, cfg, sheet, 'sheet', a.draft, 0, len(todo)): sys.exit('blender failed: the overcast')
     for i, n in enumerate(todo):
         if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft, i, len(todo)): sys.exit('blender failed: ' + n)
     # the look, frame by frame
@@ -239,7 +244,7 @@ def main():
         tell(frame=n, i=len(todo), what='the plan', part=0.)
         t = n[:-len('-clouds')]; there = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames', a.place + '-')
         compose(cfg, os.path.join(out, n + '.png'), n, os.path.join(out, 'real', t + '.png') if t in todo else there + t + '.jpg',
-                os.path.join(out, 'depth.png') if 'depth' in todo else there + 'depth.png', os.path.join(out, n + '.npz'))
+                os.path.join(out, 'depth.png') if 'depth' in todo else there + 'depth.png', os.path.join(out, n + '.npz'), sheet)
 
     if a.draft: return
     frames = a.out; os.makedirs(frames, exist_ok=True)
