@@ -15,13 +15,14 @@ deck, which blender/plan.py makes a plan of. A place's keys in bake.json's "blen
 time of day, the frame's mean brightness; "clouds" by time of day, how bright they are against the frame;
 "deck", where its clouds are if not as over the Alps: the base over the sea and the plan's rows; "band",
 the metres ahead between which they keep to a belt before the mountain; "polariser", how much of look.py's
-(default 1).
+(default 1). The reeds within 60 m, if any, come as a layer of their own (reeds).
 
 Renders go to data/bake/PLACE/. A frame whose options, scripts and data are the same as when it was
 rendered is kept, so a stopped bake picks up where it was."""
 import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves the script's folder out
@@ -184,6 +185,23 @@ def lift(im):
     k = 1 + .1 * t * t * (3 - 2 * t)
     return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
 
+# the rows of a frame, as shares of its height, that the near reeds' layer holds: Parallax.kt has the same
+STAND = (.5, .9)
+
+def reeds(out, frames, place, n):
+    """the near reeds' layer (scene.py, stand) as the phone reads it: the frame's look on their own
+    colours, spread out past their edges so no other colour runs in between the pixels, and their
+    coverage as the picture's alpha"""
+    f = os.path.join(out, n + '.stand')
+    if not os.path.exists(f + '.png'): return
+    c = np.asarray(Image.open(f + '.png').convert('RGB'), np.float32) / 255; a = np.asarray(Image.open(f + '.cover.png').convert('L'))
+    H = len(a); y0, y1 = (round(H * s) for s in STAND)
+    if a[:y0].any() or a[y1:].any(): sys.exit(f'{n}: the reeds reach out of their rows: {np.nonzero(a.any(1))[0][[0, -1]]} of {H}')
+    _, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
+    im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
+    im = np.asarray(lift(im) if n.startswith('day') else im)
+    Image.fromarray(np.dstack([im, a])[y0:y1], 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=88, alpha_quality=100, method=6, exact=True)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
@@ -243,9 +261,9 @@ def main():
     cover = None
     if os.path.exists(os.path.join(out, 'day.cover.png')):
         cover = np.asarray(Image.open(os.path.join(out, 'day.cover.png')).convert('L'), np.float32) / 255.
-        # in a lake it is the lake that covers; what the lake mirrors is the depth map's to say
+        # in a lake it is the lake that covers; how much land the lake mirrors is the depth map's to say
         d = np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')).astype(int)
-        cover = np.where(d[..., 2] == 255, d[..., 0] + d[..., 1] > 0, cover)
+        cover = np.where(d[..., 2] > 127, (d[..., 2] - 128) / 127., cover)
     depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks, cover)
     # the sky over an overcast land is its clear twin's own, in the lake too: the phone lays the same deck over
     # both, and as the one fades to the other only the light on the land may change
@@ -255,6 +273,7 @@ def main():
         if clear in looks: looks[n] = np.where(open_sky[..., None], looks[clear], looks[n])
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
+        reeds(out, frames, a.place, n)
         # full colour: at half of it the sky's blue ran into the reeds and the thin branches beside it
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, subsampling=0, optimize=True, progressive=True)
     log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n in todo if plan(n)))

@@ -61,8 +61,11 @@ def overcast(w, q, up, q0, q1):
         c = (cols + side) % w; return base[lo, c] * (1 - f) + base[lo + 1, c] * f
     out = np.empty((len(q), w), np.float32); y = np.arange(steps) / steps
     for r, s in enumerate(q):
-        ahead = up / s * (1 + deep / up * y); met = at(ahead[:, None]) <= y[:, None]
-        z = ahead[np.where(met.any(0), met.argmax(0), steps - 1)]; g = at(z)
+        ahead = up / s * (1 + deep / up * y); over = at(ahead[:, None]) - y[:, None]; met = over <= 0
+        # between the two steps the base lies between: from step to step alone, one row of the view met it
+        # a step nearer than the next, and the lumps' flanks came out combed
+        i = np.maximum(np.where(met.any(0), met.argmax(0), steps - 1), 1); a, b = over[i - 1, cols], over[i, cols]
+        z = ahead[i - 1] + (ahead[i] - ahead[i - 1]) * np.clip(a / np.maximum(a - b, 1e-6), 0, 1); g = at(z)
         dz, dx = (at(z + e) - g) / e * deep, (at(z, right) - g) / e * deep
         out[r] = .08 + .95 * g + .2 * dz / np.sqrt(1 + dz * dz) + .14 * dx / np.sqrt(1 + dx * dx)
         # and wide lighter and darker reaches of it

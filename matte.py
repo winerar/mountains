@@ -7,8 +7,8 @@ the phone's shader blends it with whatever sky is behind it now.
 
 The coverage is the frame's geometry, the same at every time of day, so it is found from all of a
 place's frames together, each weighed by how much its mountain and sky differ there. It goes in the
-depth map's blue channel, which held only the water's mark: 255 water, 0 sky, 1..127 the mountain's
-coverage (127 whole). Used by bake.py when it copies a place's frames into the app."""
+depth map's blue channel: 0 sky, 1..127 the mountain's coverage (127 whole); in the water, 128 the
+sky's image, up to 255 the land's, whole. Used by bake.py when it copies a place's frames into the app."""
 import numpy as np
 from scipy import ndimage
 
@@ -65,18 +65,14 @@ def take_apart(depth, frames, coverage=None):
     # the renderer's own count is exact: the guess took a sunlit snow rim, brighter than the face a
     # few pixels in, for a pixel the sky shows through, and brightened it to make up, a pale line the
     # phone's moves showed over the sky
-    # what a lake mirrors it does not count: a reed's image against the sky's is told by its colour, and an
-    # image is wholly the one or the other. Left blended, the blue of a clear sky stood between the
-    # stalks under an overcast
-    mirrored = water[ys, xs]
-    if coverage is not None: a = np.where(mirrored & ground[ys, xs], a, coverage[ys, xs])
+    if coverage is not None: a = coverage[ys, xs]
     # only the outermost mountain pixel may turn out to be sky: deeper in, a mountain as pale as the sky
     # behind it would be holed
     a = np.where(ground[ys, xs] & (to_sky[ys, xs] > 1), np.maximum(a, MIN_A), a)
 
     alpha = ground.astype(float)
     alpha[ys, xs] = a
-    layer = alpha >= np.where(water & ground & (to_sky <= 1.5), .5, MIN_A)
+    layer = alpha >= MIN_A
     out_d = depth.copy()
     # sky pixels the mountain covers in part join it, at its nearest pixel's depth
     joined = layer & sky
@@ -84,7 +80,7 @@ def take_apart(depth, frames, coverage=None):
     out_d[joined, 1] = depth[gy[joined], gx[joined], 1]
     left = ~layer & ground
     out_d[left, :2] = 0
-    out_d[..., 2] = np.where(water, 255, np.where(layer, np.clip(np.round(alpha * FULL), 1, FULL), 0)).astype(np.uint8)
+    out_d[..., 2] = (np.where(layer, np.clip(np.round(alpha * FULL), 1, FULL), 0) + 128 * water).astype(np.uint8)
 
     ly, lx, ty, tx = ridge_over_ridge(disp, water)
     wy, wx, vy, vx = water_by_land(out_d)
@@ -140,7 +136,7 @@ def water_by_land(depth):
     blended, three in the colours. The two on either side stayed with the water when the phone moved the
     stalk, a dashed ghost of it where it had stood. Returns them and the nearest clean water's to take
     their colours from."""
-    water = depth[..., 2] == 255; disp = depth[..., 0] * 256. + depth[..., 1]
+    water = depth[..., 2] > 127; disp = depth[..., 0] * 256. + depth[..., 1]
     beside = ndimage.binary_dilation(~water & (disp > 0), np.ones((3, 3), bool))
     y, x = np.nonzero(water & beside)
     _, (vy, vx) = ndimage.distance_transform_edt(~(water & ~beside), return_indices=True)

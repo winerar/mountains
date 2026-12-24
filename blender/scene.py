@@ -1629,9 +1629,11 @@ def sky():
 
 def reeds():
     if 'reeds' not in P or not len(P['reeds']): return
-    T = P['reeds']; i = np.arange(len(T))
-    # all bent the wind's way
-    scatter('reeds', T, i, np.ones(len(T)), i % 5 + 5 * T[:, 4].astype(int), reed_kinds(), turn=.9)
+    T = P['reeds']; i = np.arange(len(T)); near = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2]) < 60; kinds = reed_kinds()
+    # all bent the wind's way. The nearest are drawn apart (stand)
+    for name, k in (('reeds', ~near), ('stand', near)):
+        if k.any(): scatter(name, T[k], i[k], np.ones(k.sum()), i[k] % 5 + 5 * T[k, 4].astype(int), kinds, turn=.9)
+    if near.any(): bpy.data.objects['stand'].hide_render = True
 
 def far_ridge():
     """the mountains towards a low sun, past the survey's edge (--ridge): a wall that only casts its
@@ -1731,7 +1733,46 @@ def render():
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
     sc.render.filepath = os.path.abspath(exr)
     bpy.ops.render.render(write_still=True)
-    tone(exr, A.out, bare_sky())
+    shown = [ob for ob in sc.objects if not ob.hide_render]
+    gain = tone(exr, A.out, bare_sky())
+    if 'stand' in bpy.data.objects: stand(shown, gain)
+
+def picture(path):
+    im = bpy.data.images.load(os.path.abspath(path)); w, h = im.size
+    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); return px.reshape(h, w, 4)
+
+def stand(shown, gain):
+    """the nearest reeds and their image in the water, alone: the phone lays them over the frame and
+    sways them, with the water whole behind them. In the frame they left holes where they moved, and a
+    leaf thinner than a pixel came apart. Their colours go to OUT.stand.png, how much of each pixel they
+    cover to OUT.stand.cover.png"""
+    sc = bpy.context.scene; reeds = bpy.data.objects['stand']; reeds.hide_render = False
+    for ob in shown:
+        ob.hide_render = False
+        # all the rest is there for its light and shade only, and the water for its mirror
+        if ob.type == 'MESH' and ob.name != 'water': ob.visible_camera = ob.visible_glossy = False
+    base = os.path.splitext(A.out)[0]; sc.render.film_transparent = True
+    def shot(name, samples, clean):
+        sc.cycles.samples = samples; sc.cycles.use_denoising = clean
+        sc.render.filepath = os.path.abspath(base + '.stand.exr'); bpy.ops.render.render(write_still=True); return picture(base + '.stand.exr')
+    c = shot('reeds', A.samples, True)[..., :3]
+    reeds.hide_render = True; bare = shot('water', 32, True)[..., :3]; reeds.hide_render = False
+    # how much they cover: white reeds under a black sky, in the mirror too
+    m = bpy.data.materials.new('counted'); nt = nodes(m); lp = new(nt, 'ShaderNodeLightPath'); oa = new(nt, 'ShaderNodeAttribute')
+    oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water'; em = new(nt, 'ShaderNodeEmission'); em.inputs['Color'].default_value = (1, 1, 1, 1)
+    mirror = new(nt, 'ShaderNodeBsdfGlossy'); mirror.inputs['Roughness'].default_value = 0.; mirror.inputs['Color'].default_value = (1, 1, 1, 1)
+    mix = new(nt, 'ShaderNodeMixShader'); out = new(nt, 'ShaderNodeOutputMaterial')
+    link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), mix.inputs[0])
+    link(nt, em.outputs[0], mix.inputs[1]); link(nt, mirror.outputs[0], mix.inputs[2]); link(nt, mix.outputs[0], out.inputs['Surface'])
+    m.cycles.emission_sampling = 'NONE'; sc.view_layers[0].material_override = m
+    sc.world.node_tree.nodes.clear()
+    for ob in sc.objects:
+        if ob.type == 'LIGHT': ob.hide_render = True
+    a = np.clip(shot('cover', 128, False)[..., :1], 0, 1)
+    # their own colour, the water's taken out of the pixels they share
+    own = (c - bare * (1 - a)) / np.maximum(a, 1e-3)
+    save(base + '.stand.png', curve(np.clip(own, 0, None) * gain)); save(base + '.stand.cover.png', np.repeat(a, 3, 2))
+    print('stand', float((a > .5).mean()))
 
 def bare_sky():
     """the sky alone, behind the land: its own quick frame, laid under by the land's alpha (tone), so
@@ -1742,9 +1783,19 @@ def bare_sky():
     sc.render.film_transparent = False; sc.cycles.samples = 32; sc.cycles.use_denoising = False
     exr = os.path.splitext(A.out)[0] + '.sky.exr'; sc.render.filepath = os.path.abspath(exr)
     bpy.ops.render.render(write_still=True)
-    im = bpy.data.images.load(os.path.abspath(exr)); w, h = im.size
-    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px)
-    return px.reshape(h, w, 4)[..., :3]
+    return picture(exr)[..., :3]
+
+# the curve on a surface's own colour, not on its colour times its coverage: the curve is not a
+# straight line, and an edge pixel's colour divided back out after it came out up to white, a
+# pale rim along every skyline that the phone's moves showed as a halo. The sky is laid under after it
+def curve(c):
+    c = c * (1 + c / 4.) / (1 + c)                  # Reinhard, white at 2
+    return np.clip(np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055), 0, 1)
+
+def save(path, rgb):
+    h, w = rgb.shape[:2]; out = bpy.data.images.new('frame', w, h, alpha=False)
+    out.pixels.foreach_set(np.concatenate([rgb, np.ones((h, w, 1))], 2).astype(np.float32).ravel())
+    out.filepath_raw = os.path.abspath(path); out.file_format = 'PNG'; out.save()
 
 def blur(a, r):
     """a soft spread of r pixels: three box passes each way, near enough a Gaussian"""
@@ -1756,9 +1807,9 @@ def blur(a, r):
 
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
-    puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape"""
-    im = bpy.data.images.load(os.path.abspath(exr)); w, h = im.size
-    px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
+    puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape. Returns
+    the exposure"""
+    px = picture(exr); h, w = px.shape[:2]
     alpha = px[..., 3:4]
     px = px[..., :3]
     lum = px @ np.array([.2126, .7152, .0722], np.float32)
@@ -1777,21 +1828,12 @@ def tone(exr, png, back):
     hot = np.clip(c - 1.5 * alpha, 0, None)
     s = max(1, round(w / 1440 * 3))
     c = c + (.08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)) * (alpha > .999)
-    # the curve on the surface's own colour, not on its colour times its coverage: the curve is not a
-    # straight line, and an edge pixel's colour divided back out after it came out up to white, a
-    # pale rim along every skyline that the phone's moves showed as a halo. The sky is laid under after it
-    def curve(c):
-        c = c * (1 + c / 4.) / (1 + c)                  # Reinhard, white at 2
-        return np.clip(np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - .055), 0, 1)
     land = curve(c / np.maximum(alpha, 1e-3)); sky = curve(back * (A.key / key) * 2 ** A.exposure)
-    def save(path, rgb):
-        out = bpy.data.images.new('frame', w, h, alpha=False)
-        out.pixels.foreach_set(np.concatenate([rgb, np.ones((h, w, 1))], 2).astype(np.float32).ravel())
-        out.filepath_raw = os.path.abspath(path); out.file_format = 'PNG'; out.save()
     save(png, land * alpha + sky * (1 - alpha))
     # how much of each pixel the land covers, for matte.py
     save(os.path.splitext(png)[0] + '.cover.png', np.repeat(alpha, 3, 2))
     print('key', key)
+    return (A.key / key) * 2 ** A.exposure
 
 if A.clouds:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import clouds
@@ -1816,7 +1858,7 @@ def depth():
     as the length of the camera's ray to the first thing it meets, one ray through each pixel's
     middle, as the renderer's depth pass: an edge pixel is the one or the other, never a blend. Still
     water is a mirror, as in the renderer: its pixel is as far as the reflected ray goes, and marked
-    blue for the phone's live ripples"""
+    blue for the phone's live ripples: 128 where all of it shows the sky, up to 255 all land"""
     sc = bpy.context.scene; device()
     m = bpy.data.materials.new('distance'); nt = nodes(m)
     cam = new(nt, 'ShaderNodeCameraData'); em = new(nt, 'ShaderNodeEmission'); out = new(nt, 'ShaderNodeOutputMaterial')
@@ -1831,7 +1873,7 @@ def depth():
     link(nt, math_node(nt, 'SUBTRACT', 2 * L, sp.outputs[2]), mz.inputs[2])
     dist = new(nt, 'ShaderNodeMix'); link(nt, glossy, dist.inputs['Factor'])
     link(nt, cam.outputs['View Distance'], dist.inputs['A']); link(nt, vmath(nt, 'LENGTH', mz.outputs[0]), dist.inputs['B'])
-    rg = new(nt, 'ShaderNodeCombineXYZ'); link(nt, dist.outputs['Result'], rg.inputs[0]); link(nt, glossy, rg.inputs[1])
+    rg = new(nt, 'ShaderNodeCombineXYZ'); link(nt, dist.outputs['Result'], rg.inputs[0]); link(nt, glossy, rg.inputs[1]); link(nt, glossy, rg.inputs[2])
     link(nt, rg.outputs[0], em.inputs['Color'])
     mirror = new(nt, 'ShaderNodeBsdfGlossy'); mirror.inputs['Roughness'].default_value = 0.; mirror.inputs['Color'].default_value = (1, 1, 1, 1)
     oa = new(nt, 'ShaderNodeAttribute'); oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water'
@@ -1852,16 +1894,20 @@ def depth():
     sc.cycles.diffuse_bounces = 0; sc.cycles.transmission_bounces = 0; sc.cycles.transparent_max_bounces = 0
     sc.cycles.pixel_filter_type = 'BOX'; sc.cycles.filter_width = .01; sc.cycles.seed = 0
     sc.view_settings.view_transform = 'Standard'
-    exr = os.path.splitext(A.depth)[0] + '.exr'
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
-    sc.render.filepath = os.path.abspath(exr)
-    bpy.ops.render.render(write_still=True)
-    im = bpy.data.images.load(os.path.abspath(exr)); W, H = im.size
-    px = np.empty(W * H * 4, np.float32); im.pixels.foreach_get(px); t = px.reshape(H, W, 4)[..., 0]
-    wet = px.reshape(H, W, 4)[..., 1] > .5
+    def shot(name):
+        exr = os.path.splitext(A.depth)[0] + name + '.exr'; sc.render.filepath = os.path.abspath(exr)
+        bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(os.path.abspath(exr)); W, H = im.size
+        px = np.empty(W * H * 4, np.float32); im.pixels.foreach_get(px); return px.reshape(H, W, 4)
+    px = shot(''); H, W = px.shape[:2]; t = px[..., 0]; wet = px[..., 1] > .5
+    # how much of a pixel of the water shows land and not sky: the frame's alpha is the water's own
+    # there, and a reed's image a third of a pixel wide had to be the one or the other
+    sc.cycles.samples = 64; sc.cycles.filter_width = 1.
+    px = shot('.mirror'); shown = np.clip(px[..., 2] / np.maximum(px[..., 1], 1e-3), 0, 1)
     v = np.where(t > 0, 10. / np.maximum(t, 10.), 0.)
     q = np.floor(v * 65535. + .5)
-    rgb = np.stack([np.floor(q / 256.), q % 256., np.where(wet, 255., 0.)], -1) / 255.
+    rgb = np.stack([np.floor(q / 256.), q % 256., np.where(wet, 128. + np.round(127. * shown), 0.)], -1) / 255.
     img = bpy.data.images.new('depth', W, H, alpha=False); img.colorspace_settings.name = 'Non-Color'
     img.pixels.foreach_set(np.concatenate([rgb, np.ones((H, W, 1))], 2).astype(np.float32).ravel())
     img.filepath_raw = os.path.abspath(A.depth); img.file_format = 'PNG'; img.save()
