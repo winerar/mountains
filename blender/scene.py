@@ -169,15 +169,17 @@ def sky_colour(nt, d):
 def under_deck(nt, d):
     """the light of a closed deck of clouds from d: brightest overhead, a third of that at the horizon
     (the CIE's overcast sky), and a little brighter where the sun stands behind it, without which
-    the mountain had no shape at all"""
+    the mountain had no shape at all. A low sun leaves little of it, and that blue: beside it the
+    village's lamps count, as they do not by day"""
+    low = min(1., max(0., (20. - A.sunel) / 20.)); dim = .05 ** low
     n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
     up = math_node(nt, 'MAXIMUM', sp.outputs[2], 0.)
     az, el = math.radians(A.sunaz), math.radians(max(A.sunel, 25.))
     to = vmath(nt, 'DOT_PRODUCT', n, (math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)))
     side = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'POWER', math_node(nt, 'MAXIMUM', to, 0.), 2.), DECK_SIDE), 1.)
-    l = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', up, 2.), 1.), DECK_LIGHT / 3.), side)
+    l = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', up, 2.), 1.), DECK_LIGHT * dim / 3.), side)
     c = new(nt, 'ShaderNodeCombineXYZ')
-    for i, k in enumerate((.95, 1., 1.07)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
+    for i, k in enumerate((.95 - .15 * low, 1. - .02 * low, 1.07 + .2 * low)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
     return c.outputs[0]
 
 def air(nt, surface):
@@ -1390,7 +1392,7 @@ def sky():
         add2 = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='ADD'); add2.inputs['Factor'].default_value = 1.
         link(nt, c, add2.inputs['A']); link(nt, add.outputs['Result'], add2.inputs['B'])
         link(nt, add2.outputs['Result'], bg.inputs['Color'])
-    if -12 < A.sunel < 0:
+    if -12 < A.sunel < 0 and not A.overcast:
         # the blue hour: the whole sky still bright with the light the sun sends over the horizon,
         # the snow on the mountains lit blue-white by it. The sky model's twilight was a fraction of
         # it, the mountains near black against a lit village
@@ -1399,7 +1401,7 @@ def sky():
         dome.angle = math.radians(180.); dome.color = (.36, .5, 1.)
         ob = bpy.data.objects.new('blue-hour', dome); bpy.context.scene.collection.objects.link(ob)
         ob.visible_glossy = False   # a light, not a thing: the lake showed it as a white disc
-    if -4.5 < A.sunel < 2.:
+    if -4.5 < A.sunel < 2. and not A.overcast:
         # the belt of Venus: round sunset the sky opposite the sun is lit pink, low, and the faces that
         # look at it glow, the alpenglow on the Matterhorn's east face from Zermatt. The sky model's own
         # was too faint to show on them; a broad pink light from there, strongest with the sun at the

@@ -26,7 +26,9 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves the script's folder out
 import look, matte
-TIMES = ['day', 'overcast', 'sunrise', 'evening', 'twilight', 'night']
+TIMES = ['day', 'overcast', 'sunrise', 'overcastsunrise', 'evening', 'overcastevening', 'twilight', 'night']
+# the frames with no sun on the land, and the clear ones whose sky and deck of clouds they have
+CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def log(*a):
@@ -95,8 +97,7 @@ def jobs(cfg, size, aa, deck):
     for t in TIMES:
         out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
         if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
-        # an overcast day has the day's sky, and its deck
-        if t == 'overcast': continue
+        if t in CLEAR: continue
         # four rays a texel: the march's jitter averaged out
         out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1&ss=2"))
     return out
@@ -325,11 +326,12 @@ def main():
         d = np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')).astype(int)
         cover = np.where(d[..., 2] == 255, d[..., 0] + d[..., 1] > 0, cover)
     depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks, cover)
-    # the sky over an overcast land is the day's own, in the lake too: the phone lays the same deck over
+    # the sky over an overcast land is its clear twin's own, in the lake too: the phone lays the same deck over
     # both, and as the one fades to the other only the light on the land may change
     open_sky = (depth[..., 0].astype(int) + depth[..., 1]) == 0
     for n in looks:
-        if n.startswith('overcast') and 'day' in looks: looks[n] = np.where(open_sky[..., None], looks['day'], looks[n])
+        clear = CLEAR.get(n.split('-')[0])
+        if clear in looks: looks[n] = np.where(open_sky[..., None], looks[clear], looks[n])
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)

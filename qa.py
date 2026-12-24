@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
-TIMES = ['day', 'overcast', 'sunrise', 'evening', 'twilight', 'night']
+TIMES = ['day', 'overcast', 'sunrise', 'overcastsunrise', 'evening', 'overcastevening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def disparity(im):
