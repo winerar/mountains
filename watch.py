@@ -62,7 +62,8 @@ def card():
     try:
         r = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits'],
                            capture_output=True, text=True, timeout=20)
-        use, mem, of, warm = [int(v) for v in r.stdout.strip().splitlines()[0].split(',')]
+        # a laptop's card doesn't tell everything: what it keeps to itself is none
+        use, mem, of, warm = [int(v) if v.strip().isdigit() else None for v in r.stdout.strip().splitlines()[0].split(',')]
         return {'busy': use, 'memory_mb': mem, 'of_mb': of, 'celsius': warm}
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired): return None
 
