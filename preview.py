@@ -20,7 +20,7 @@ FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
 PLACES = {
     'zermatt': dict(peak=10 / 11500, step=15, side=15.5, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85], peakAt=[-.0009, .2925], lockZoom=1.8, lockY=.12, lockSide=-15, pitch=4.05, deckAbove=5200 - 1650),
     'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
-    'ararat': dict(peak=10 / 42900, step=.5, side=.4, horizon=-0.0175, eye=1.8, mist=[10 / 25000, -0.0179, 0.0268, .4], peakAt=[0.136, 0.1387], lockX=.164, lockZoom=1.12, lockY=.12, lockSide=0, pitch=.69, deckAbove=2500 - 800, deckRows=[.03, .39], behindDeck=25000, vfov=38.08, summer=True, reeds=[.294, .36], pages=[.25, -.2]),
+    'ararat': dict(peak=10 / 42900, step=.5, side=.4, horizon=-0.0175, eye=1.8, mist=[10 / 25000, -0.0179, 0.0268, .4], peakAt=[0.136, 0.1387], lockX=.05, lockZoom=1.56, lockY=.12, lockSide=0, pitch=.69, deckAbove=2500 - 800, deckRows=[.03, .39], behindDeck=25000, vfov=38.08, summer=True, reeds=[.294, .36], pages=[.25, -.2]),
 }
 # what Place has by default
 for p in PLACES.values(): p.update({k: p.get(k, v) for k, v in dict(deckRows=[.015, .5], behindDeck=0, vfov=43.3, summer=False, reeds=[0, 0], pages=[-1, 1]).items()})

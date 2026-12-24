@@ -201,11 +201,11 @@ def reeds(out, frames, place, n):
         c = np.asarray(Image.open(f % k + '.png').convert('RGB'), np.float32) / 255; a = np.asarray(Image.open(f % k + '.cover.png').convert('L'))
         H, W = a.shape; y0, y1 = (round(H * s) for s in ROWS); w = round(W * SIDE)
         if a[:y0].any() or a[y1:].any() or a[:, w:W - w].any(): sys.exit(f'{n}: the reeds reach out of their room: rows {np.nonzero(a.any(1))[0][[0, -1]]} of {H}, columns {np.nonzero(a[:, :W // 2].any(0))[0].max()}, {W // 2 + np.nonzero(a[:, W // 2:].any(0))[0].min()} of {W}')
-        _, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
+        away, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
         im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
-        im = np.dstack([np.asarray(lift(im) if n.startswith('day') else im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))
+        im = np.dstack([np.where((away > 6)[..., None], np.uint8(60), lift(im) if n.startswith('day') else im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))
     sheet = np.vstack([np.hstack(cells[k:k + 2]) for k in (0, 2, 4)])
-    Image.fromarray(sheet, 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=82, alpha_quality=90, method=6, exact=True)
+    Image.fromarray(sheet, 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=75, alpha_quality=80, method=6, exact=True)
 
 def main():
     ap = argparse.ArgumentParser()

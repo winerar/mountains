@@ -318,6 +318,17 @@ float noise(vec2 x) {
   vec2 i = floor(x), u = fract(x); u = u * u * (3. - 2. * u);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), u.x), u.y);
 }
+// shreds of cloud: noise in four sizes, x coming round every n of its largest cells
+float shreds(vec2 x, float n) {
+  float s = 0., a = .5;
+  for (int k = 0; k < 4; k++) {
+    vec2 i = floor(x), u = fract(x); u = u * u * (3. - 2. * u);
+    float l = mod(i.x, n), m = mod(i.x + 1., n);
+    s += a * mix(mix(hash(vec2(l, i.y)), hash(vec2(m, i.y)), u.x), mix(hash(vec2(l, i.y + 1.)), hash(vec2(m, i.y + 1.)), u.x), u.y);
+    x *= 2.; n *= 2.; a *= .5;
+  }
+  return s;
+}
 float fbm(vec2 x) {
   float s = 0., a = .5;
   for (int i = 0; i < 4; i++) { s += a * noise(x); x = x * 2.03 + vec2(1.7, 9.2); a *= .5; }
@@ -834,13 +845,20 @@ void main() {
       if (few > 0.) a2 *= smoothstep(few - .05, few + .05, pl.g);
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
-      float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - pl.b) * smoothstep(-.03, .01, w.y) : 0.;
+      float torn = pl.b;
+      if (over > 0. && over < 1.) {
+        // the plan has its great lumps only, and cut by them alone the patches had the smooth edge of marble
+        float cells = floor(deckQ.z / (deck.y * .35));
+        float shred = (shreds(vec2(uv.x * cells, 4. * sqrt(deck.y * z) / deckQ.z * cells), cells) - .47) * smoothstep(1., .75, over);
+        torn += shred * 1.1; pl.b = clamp(pl.b + shred * .45, 0., 1.);
+      }
+      float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - torn) * smoothstep(-.03, .01, w.y) : 0.;
       float full = water ? .85 : .95;
       if (over > 0.) {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
         // where it is thin, at a patch's edge, the light comes through: grey over the blue, it was a stain. And
         // while there is sky between the patches, the light from there is on them too
-        sheet = mix(sheet * mix(1.35, 1., over), grey * mix(1.6, 1.3, over), smoothstep(0., .9, 1. - sh));
+        sheet = mix(sheet * mix(1.35, 1., over), grey * mix(1.4, 1.3, over), smoothstep(0., .9, 1. - sh));
         // before the sun is up over the clouds or as it goes under them it shines through the gap over the
         // horizon, and lights the bellies from below, less and less overhead
         float under = low.a * (.85 * smoothstep(.2, .03, w.y) + .22 * smoothstep(.5, .1, w.y) * smoothstep(.35, .75, pl.b));

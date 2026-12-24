@@ -168,13 +168,12 @@ val PLACES = listOf(
 	),
 	// both Ararats in summer over the ponds of Armash: a longer lens, 43 km to the higher summit.
 	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes.
-	// Both summits stay whole on every home screen and on the lock screen, near its edges: so the pages turn
-	// it little, and the lock screen comes little closer
+	// Both summits stay whole on every home screen, near its edges, so the pages turn it little
 	Place(
 		"ararat", Time.entries, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
 		mist = Mist(distance = 25_000f, y = -0.0179f, height = 0.0268f, amount = 0.4f), horizon = -0.0175f, eye = 1.8f, summer = true, reeds = 0.294f to 0.36f, pages = 0.25f to -0.2f,
-		// the higher summit stands right of the middle
-		peakAt = 0.136f to 0.1387f, lockX = 0.164f, lockZoom = 1.12f, lockY = 0.12f, lockSide = 0f,
+		// the higher summit stands right of the middle; the lock screen comes to it
+		peakAt = 0.136f to 0.1387f, lockX = 0.05f, lockZoom = 1.56f, lockY = 0.12f, lockSide = 0f,
 		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.39f, behindDeck = 25_000f, vfov = 38.08f,
 	),
 )
