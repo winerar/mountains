@@ -6,12 +6,9 @@ import android.opengl.GLUtils
 import androidx.core.graphics.createBitmap
 import io.github.winerar.mountains.motion.Shot
 import io.github.winerar.mountains.scene.CLOCK_W
-import io.github.winerar.mountains.scene.DECK_Q0
-import io.github.winerar.mountains.scene.DECK_Q1
 import io.github.winerar.mountains.scene.DECK_SPAN
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
-import io.github.winerar.mountains.scene.VFOV_DEGREES
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.tan
@@ -142,7 +139,7 @@ class Parallax {
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
 		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
-		val focal = (srcH / 2f) / tan(Math.toRadians(VFOV_DEGREES / 2.0).toFloat())
+		val focal = (srcH / 2f) / tan(Math.toRadians(place.vfov / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
 		GLES30.glUniform2f(u.getValue("view"), srcH * width.toFloat() / height, srcH.toFloat())
@@ -151,8 +148,9 @@ class Parallax {
 		// closer on the lock screen, about the summit, which moves from where the lock screen has it to its own place
 		GLES30.glUniform1f(u.getValue("zoom"), shot.zoom)
 		val (sx, sy) = place.peakAt
+		val atX = place.lockX ?: sx
 		val atY = place.lockY + (sy - place.lockY) * shot.home
-		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, sx * srcH, atY * srcH)
+		GLES30.glUniform4f(u.getValue("pin"), sx * srcH, sy * srcH, (atX + (sx - atX) * shot.home) * srcH, atY * srcH)
 		GLES30.glUniform3f(u.getValue("T"), shot.tx, shot.ty, shot.tz)
 		GLES30.glUniform1f(u.getValue("yaw"), shot.yaw)
 		GLES30.glUniform1f(u.getValue("awake"), shot.awake)
@@ -167,8 +165,8 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("snow"), shot.snow)
 		// the scene's own few clouds at dawn and dusk, more as the weather has them
 		GLES30.glUniform3f(u.getValue("weather"), maxOf(shot.sky.clouds, place.frame(time).clouds), shot.sky.fog, shot.sky.wind)
-		GLES30.glUniform2f(u.getValue("deck"), Math.toRadians(place.pitch.toDouble()).toFloat(), place.deckAbove)
-		GLES30.glUniform3f(u.getValue("deckQ"), DECK_Q0, DECK_Q1, DECK_SPAN)
+		GLES30.glUniform3f(u.getValue("deck"), Math.toRadians(place.pitch.toDouble()).toFloat(), place.deckAbove, if (place.behindDeck > 0f) 10f / place.behindDeck else 0f)
+		GLES30.glUniform3f(u.getValue("deckQ"), place.deckRows.first, place.deckRows.second, DECK_SPAN)
 		GLES30.glUniform1i(u.getValue("grade"), shot.grade)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
@@ -251,7 +249,7 @@ uniform float time, life, snow, horizon, eye;
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
 uniform sampler2D cld, cldn;   // the cloud deck's plan, and the next frame's
-uniform vec2 deck;     // the camera's tilt up (radians), the deck's base over it (metres)
+uniform vec3 deck;     // the camera's tilt up (radians), the deck's base over it (metres), and the disparity below which land stands behind it (0: none does)
 uniform vec3 deckQ;    // the plan's rows: deck height per metre ahead at its bottom and top; and its span across, metres
 uniform int grade;
 uniform sampler2D clk;   // the clock's face: white digits on clear
@@ -663,7 +661,7 @@ void main() {
   vec3 grey = mix(sky, vec3(lsk), lsk > .12 ? .93 : .8) * vec3(.985, 1., 1.02);
   grey *= min(lsk * 1.75 + .02, .66) / max(dot(grey, LUM), 1e-3);
   // this pixel's ray, tilted with the camera: right, up and ahead, level
-  vec2 pr = v == 0. && !water ? ps : p;
+  vec2 pr = (v == 0. || v < deck.z) && !water ? ps : p;
   vec3 ray = normalize(vec3(pr.x, water ? 2. * horizon * src.y - pr.y : pr.y, f));
   float cp = cos(deck.x), sp = sin(deck.x);
   vec3 w = vec3(ray.x, ray.y * cp + ray.z * sp, ray.z * cp - ray.y * sp);
@@ -683,7 +681,18 @@ void main() {
       land = mix(land, dull, over * (lsk > .1 ? .9 : .25) * sunny);
     }
     if (water) { back = land; land *= 1. - sk; }
-    if (sk > 0.) {
+    // a mountain far behind the deck, whose clouds pass before its slopes
+    bool before = v < deck.z;
+    // in the water, thin reeds' mirror images stand before it: the depth map's whole pixels of them
+    // were cut out of the clouds as specks
+    float open = before ? 1. : 0.;
+    if (water && deck.z > 0.) {
+      open = 0.;
+      for (int k = 0; k < 8; k++) if (disp(p + ring(k) * 2. * px) < deck.z) open += .125;
+      before = open > 0.;
+    }
+    vec4 passing = vec4(0);
+    if (sk > 0. || before) {
       // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
       float a = (w.x * w.x + w.z * w.z) / 1.272e7;
       float t = 2. * deck.y / (w.y + sqrt(w.y * w.y + 4. * a * deck.y));
@@ -726,11 +735,11 @@ void main() {
         // the deck's own clouds stand before it while it closes, their sunny sides going grey
         cc = mix(cc, grey * (.35 + .95 * dot(cc, LUM)), over * .8);
       }
-      back = mix(back, cc, a2 * (water ? .85 : .95));
-      a2 = max(a2, sh);
-      veil = a2 * sk;
+      float full = water ? .85 : .95;
+      if (before) passing = vec4(cc, a2 * full * open); else back = mix(back, cc, a2 * full);
+      veil = max(max(a2, sh) * sk, passing.a);
     }
-    c = land + back * sk;
+    c = mix(land + back * sk, passing.rgb, passing.a);
   }
   if (fg > 0.) {
     // fog lies in the valley and thins upward: the way through it to this point, or out of its top

@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "The renderer's tools: shoot.js and preview.py drive a browser through Playwright",
+  "description": "preview.py shows the phone's shader in a browser, through Playwright",
   "devDependencies": {
     "playwright": "1.63.0"
   }

@@ -1,10 +1,10 @@
 """A view drawn by Blender's path tracer, Cycles, from what prep.py and sb3.py made of the place's
 data: the ground on rings round the camera, the drifted snow, SWISSIMAGE's colour where the snow
-does not lie, swissBUILDINGS3D's roofs and walls with the facades of web/tex and the winter's snow
+does not lie, swissBUILDINGS3D's roofs and walls with the facades of blender/tex and the winter's snow
 on the roofs, every tree of the lidar's canopy map as a spruce, the sky and the sun, and the air
 between. Run inside Blender:
   blender -b --factory-startup -P blender/scene.py -- PREP.npz OUT.png [options]
-Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  --dem NAME
+Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (blender/tex)  --dem NAME
   --sunaz DEG --sunel DEG  --haze H  --samples N  --scale PERCENT  --crop X,Y,W,H (pixels of the
   full frame)  --exposure EV  --blend OUT.blend (the scene, to open and look round in)
   --thin N (every Nth ray and ring of the ground: a look on a machine with little memory)
@@ -29,7 +29,7 @@ def args():
     a = argparse.ArgumentParser()
     a.add_argument('prep'); a.add_argument('out')
     a.add_argument("--dice", type=float, default=1.5, help='pixels an edge of the near ground is diced to')
-    a.add_argument('--buildings'); a.add_argument('--lamps', help='default DATA/DEM-lamps.npz, if there is one'); a.add_argument('--data', default='data'); a.add_argument('--tex', default='web/tex')
+    a.add_argument('--buildings'); a.add_argument('--lamps', help='default DATA/DEM-lamps.npz, if there is one'); a.add_argument('--data', default='data'); a.add_argument('--tex', default='blender/tex')
     a.add_argument('--dem', default='matterhorn')
     a.add_argument('--sunaz', type=float, default=165); a.add_argument('--sunel', type=float, default=20)
     a.add_argument('--haze', type=float, default=.6); a.add_argument('--samples', type=int, default=256)
@@ -42,6 +42,8 @@ def args():
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
     a.add_argument('--hazetop', type=float, default=0, help="metres over the eye in which the haze thins to a third; 0: the same all the way up")
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
+    a.add_argument('--deck', default='5200,.015,.5', help="the clouds' base over the sea, metres, and the plan's lowest and highest rows, its height over the eye per metre ahead")
+    a.add_argument('--band', help='from,to: metres ahead of a belt of clouds before a mountain, in place of a sky full of them')
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
 A = args()
@@ -148,7 +150,7 @@ def sky_colour(nt, d):
     if k == 0.:
         if not A.hazetop or A.sunel < 0: return c
         # the dust lies under the summits: over them the summer's sky is a deep clean blue
-        deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1.3; link(nt, c, deep.inputs['Color'])
+        deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1.1; link(nt, c, deep.inputs['Color'])
         return deep.outputs[0]
     deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1 + .6 * k; link(nt, c, deep.inputs['Color']); c = deep.outputs[0]
     n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
@@ -266,7 +268,7 @@ def tex_at(nt, im, u, v, interp='Linear', ext='CLIP'):
 NEAR_R = 180.   # metres: the ground nearer than this diced to the pixel and its scanned relief displaced
 
 def scanned(nt, pos, name, size, proj='BOX', color=True):
-    """one of Poly Haven's scanned maps (web/tex/ph) laid over the ground, a tile every size metres:
+    """one of Poly Haven's scanned maps (blender/tex/ph) laid over the ground, a tile every size metres:
     from above (FLAT) or from the face's own side (BOX)"""
     mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / size,) * 3; link(nt, pos, mp.inputs['Vector'])
     t = new(nt, 'ShaderNodeTexImage'); t.image = image(os.path.join(A.tex, 'ph', name), color)
@@ -312,10 +314,13 @@ def ground_material(near=False):
             m = new(nt, 'ShaderNodeMapRange'); link(nt, zs.outputs[2], m.inputs['Value'])
             for f, v in (('From Min', 8.), ('From Max', 50.), ('To Min', low), ('To Max', high)): m.inputs[f].default_value = v
             link(nt, m.outputs['Result'], hsv.inputs[key])
+        # no ground paler than dry clay: a pumice quarry on the slope shone like a patch of snow
+        clay = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='DARKEN'); clay.inputs['Factor'].default_value = 1.
+        link(nt, base, clay.inputs['A']); clay.inputs['B'].default_value = (.4, .3, .2, 1)
         # the lava's brown under the blue of forty kilometres of air came out mauve; with the thin
         # pasture on it, it is an olive grey
         olive = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); olive.inputs['Factor'].default_value = 1.
-        link(nt, base, olive.inputs['A']); olive.inputs['B'].default_value = (.98, 1., .74, 1)
+        link(nt, clay.outputs['Result'], olive.inputs['A']); olive.inputs['B'].default_value = (.9, 1., .72, 1)
         # the ravines hold the scrub and the dark scree, the ribs between them are bare and pale
         ga = new(nt, 'ShaderNodeAttribute'); ga.attribute_name = 'dip'
         gm = new(nt, 'ShaderNodeMapRange'); link(nt, ga.outputs['Fac'], gm.inputs['Value'])
@@ -472,7 +477,7 @@ def wall_material():
     # each house's boards and stones start somewhere of their own
     u = math_node(nt, 'ADD', sep.outputs[0], math_node(nt, 'MULTIPLY', tint, 17.)); v = sep.outputs[1]
     def scan(name, size):
-        """a scanned material of Poly Haven's (web/tex/ph, CC0): its colour, its relief as a normal
+        """a scanned material of Poly Haven's (blender/tex/ph, CC0): its colour, its relief as a normal
         and its roughness, a tile of size metres"""
         c = new(nt, 'ShaderNodeCombineXYZ')
         link(nt, math_node(nt, 'DIVIDE', u, size), c.inputs[0]); link(nt, math_node(nt, 'DIVIDE', v, size), c.inputs[1])
@@ -1011,7 +1016,7 @@ def boulder_material(tex):
     return mat
 
 def boulders():
-    """the boulders and stones near the camera (blender/prep.py): scanned rocks (web/tex/rocks), each
+    """the boulders and stones near the camera (blender/prep.py): scanned rocks (blender/tex/rocks), each
     placed many times turned and stretched, its foot sunk in the ground and the snow"""
     if 'boulders' not in P or not len(P['boulders']): return
     rng = np.random.default_rng(3); kinds = []
@@ -1725,8 +1730,9 @@ def tone(exr, png, back):
 
 if A.clouds:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import clouds
-    clear(); sky(); device()
-    clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], float(P['fov']), *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop)
+    clear(); sky(); device(); _deck = [float(v) for v in A.deck.split(',')]
+    clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], float(P['fov']), *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop,
+                base=_deck[0], rows=_deck[1:], band=A.band and [float(v) for v in A.band.split(',')], summer=bool(A.snowline))
     sys.stdout.flush(); os._exit(0)
 clear(); ground(); buildings(); trees(); reeds(); sky(); far_ridge(); lamps(); camera()
 def probe():

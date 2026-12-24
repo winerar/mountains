@@ -17,8 +17,9 @@ def sat(c, k):
 def spread(a, sigma):
     return ndimage.gaussian_filter(a, (sigma, sigma) + (0,) * (a.ndim - 2), truncate=2.5, mode='nearest')
 
-def realistic(c, depth):
-    """c: H x W x 3, 0..1; depth: its depth map, H x W x 3 uint8"""
+def realistic(c, depth, polar=1.):
+    """c: H x W x 3, 0..1; depth: its depth map, H x W x 3 uint8; polar: how much of the polariser, less
+    over a dusty plain, whose sky pales toward the horizon"""
     c = c.astype(np.float32); H, W = c.shape[:2]
     land = (depth[..., 0].astype(int) + depth[..., 1]) > 0
     # what lies around a pixel, from its own layer only, the sky or the land: across the skyline the
@@ -34,7 +35,7 @@ def realistic(c, depth):
     # the polariser: clear blue sky goes deep, and a little its reflection; on the land the snow in shade
     # is as blue, and taken as deep it was a saturated blue on every shaded roof
     r, g, b = c[..., 0], c[..., 1], c[..., 2]
-    blue = step(.03, .2, b - np.maximum(r, g * .92)) * step(.25, .5, b) * np.where(land, .25, .75)
+    blue = step(.03, .2, b - np.maximum(r, g * .92)) * step(.25, .5, b) * np.where(land, .25, .75) * polar
     c = c + (sat(c, 1.7) * np.array([.82, .86, .95], np.float32) - c) * blue[..., None]
     grey = np.sqrt(((c - (c @ LUM)[..., None]) ** 2).sum(-1))
     c = sat(c, (1 + .12 * (1 - step(.1, .5, grey)))[..., None])
@@ -46,9 +47,9 @@ def realistic(c, depth):
     c += (grain / grain.std() * .003)[..., None] + (rng.random((H, W, 1), np.float32) - .5) / 255
     return np.clip(c, 0, 1)
 
-def apply(frame, depth, out):
+def apply(frame, depth, out, polar=1.):
     c = np.asarray(Image.open(frame).convert('RGB'), np.float32) / 255
     d = np.asarray(Image.open(depth).convert('RGB'))
-    Image.fromarray((realistic(c, d) * 255 + .5).astype(np.uint8)).save(out)
+    Image.fromarray((realistic(c, d, polar) * 255 + .5).astype(np.uint8)).save(out)
 
 if __name__ == '__main__': apply(*sys.argv[1:4])

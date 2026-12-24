@@ -10,7 +10,7 @@ Usage: python3 -I pose.py DATA NAME PHOTO LAT LON [--radius 200] [--step 50] [--
   --fov     the range of horizontal fields of view to try, degrees
   --near    ground closer than this is left out of the data's skyline: the height map is too coarse
             there (at a lake's shore its ground can stand metres over the water and the eye)
-Prints the pose, the mismatch in photo pixels by fifths of the frame, and the terrain.html query for
+Prints the pose, the mismatch in photo pixels by fifths of the frame, and the view (bake.json) for
 the view; draws the photo with its skyline (red) and the data's from the pose found (green).
 
 The data's skyline is the horizon of the height map seen from the eye, the earth's curve and the
@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)   # -I leaves the script's folder out
 from skyline import skyline
 
 RE = 6371000.
-BEND = .87          # as terrain.html's curvature(): the air bends the rays a little back down
+BEND = .87          # as blender/ground.py's curve: the air bends the rays a little back down
 AZ_STEP = .03       # degrees between the horizon's samples
 WIDTH = 800         # the photo is looked at this wide
 

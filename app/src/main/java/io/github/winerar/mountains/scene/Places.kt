@@ -1,5 +1,7 @@
 package io.github.winerar.mountains.scene
 
+import kotlin.math.tan
+
 /**
  * The light a frame was baked in: [Twilight] is the blue hour, [Night] dark with stars. [clouds]: the
  * cloud the scene has in any weather, as Sky.clouds: a few clouds to catch the low sun's colours.
@@ -41,11 +43,25 @@ data class Place(
 	val peakAt: Pair<Float, Float> = 0f to 0f,
 	val lockZoom: Float = 1f,
 	val lockY: Float = 0f,
+	/** Where the lock screen has the summit across, as [peakAt]; its own place there if not given. */
+	val lockX: Float? = null,
 	val lockSide: Float = 0f,
 	/** The camera's tilt up, in degrees, and how far its cloud deck's base is over it, in metres: as bake.json has them. */
 	val pitch: Float = 0f,
 	val deckAbove: Float = 3_000f,
+	/** The rows of its cloud plans: the deck's height over the eye per metre ahead, at the bottom and the top. */
+	val deckRows: Pair<Float, Float> = 0.015f to 0.5f,
+	/** Land farther than this, in metres, stands behind the deck, whose clouds pass before it; 0 where the deck is over it all. */
+	val behindDeck: Float = 0f,
+	/** The vertical field of view its frames are baked with, in degrees. */
+	val vfov: Float = 43.3f,
 ) {
+	/**
+	 * How far the camera turns across the home screens, in degrees each way: about as far as the frame's
+	 * spare width allows (Parallax's 1.1), so a longer lens turns less.
+	 */
+	val turn: Float get() = TURN * tan(Math.toRadians(vfov / 2.0)).toFloat()
+
 	/**
 	 * The middle of the clock's face, as [peakAt]: over the summit, low enough that the digits'
 	 * feet, a third of their height, stand behind it (the face's layout is Dial's).
@@ -70,15 +86,11 @@ data class Place(
 	fun snowyAsset(time: Time) = "frames/$id-${frame(time).name.lowercase()}-snowy.jpg"
 	val depthAsset get() = "frames/$id-depth.png"
 
-	/** The cloud deck over the frame for [time], as web/terrain.html's cloudtex draws it. */
+	/** The cloud deck over the frame for [time], as blender/clouds.py and plan.py draw it. */
 	fun cloudAsset(time: Time) = "frames/$id-${frame(time).let { it.clear ?: it }.name.lowercase()}-clouds.jpg"
 }
 
-/** The rows of a cloud asset: the deck's height over the eye per metre ahead, at its bottom and top (bake.json's cloudq). */
-const val DECK_Q0 = 0.015f
-const val DECK_Q1 = 0.5f
-
-/** How far across a cloud asset reaches, in metres: the deck's pattern repeats so (CLOUD_P in web/terrain.html). */
+/** How far across a cloud asset reaches, in metres: the deck's pattern repeats so (SPAN in blender/clouds.py). */
 const val DECK_SPAN = 16_000f
 
 /**
@@ -88,11 +100,11 @@ const val DECK_SPAN = 16_000f
  */
 data class Mist(val distance: Float, val y: Float, val height: Float, val amount: Float)
 
+/** A turn that moves the view by the same share of the frame through any lens: 4.2 degrees through 43.3. */
+private const val TURN = 10.58f
+
 /** The clock's face is this wide, as a share of the frame's height, and half as tall. */
 const val CLOCK_W = 0.3f
-
-/** Every frame is baked with this vertical field of view, whatever its size. */
-const val VFOV_DEGREES = 43.3f
 
 val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off

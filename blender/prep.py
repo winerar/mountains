@@ -266,7 +266,7 @@ def main():
     conf = json.load(open(cfg))[place]
     q = query(conf['view'] + '&' + next(iter(conf['times'].values())))
     w, h = int(conf.get('w', 1440)), int(conf.get('h', 2400))
-    snow = os.path.join(os.path.dirname(os.path.abspath(cfg)), 'web', 'snow')
+    snow = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'snow')
     g = Ground(data, q['dem'], near=q.get('near'), snow_dir=snow if q.get('snowcover') == '1' else None)
     v, l = [float(t) for t in q['view'].split(',')], [float(t) for t in q['look'].split(',')]
     ex, ez = g.merc(v[0], v[1]); lx, lz = g.merc(l[0], l[1])

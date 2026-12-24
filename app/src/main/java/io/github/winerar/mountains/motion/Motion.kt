@@ -50,6 +50,8 @@ data class Look(
 	val lockSide: Float = 0f,
 	/** The summit's disparity: the side step turns the camera back onto it by this much. */
 	val peak: Float = 0f,
+	/** The turn across all home screens, in degrees each way: Place.turn. */
+	val turn: Float = 4.2f,
 	/** The phone saves its battery: the camera still answers the unlock and the pages, all else stands still. */
 	val saving: Boolean = false,
 )
@@ -68,9 +70,6 @@ private const val DIP = 1.2f
 
 /** The step in, in metres, that these moves were made for: a place with a smaller one has all of them smaller. */
 private const val FULL_STEP = 15f
-
-/** The turn across all home screens, in degrees each way: about as far as the frame's spare width allows (Parallax's 1.1). */
-private const val YAW = 4.2f
 
 /** The glow's strength. */
 private const val BLOOM = 0.35f
@@ -162,7 +161,7 @@ class Motion(var look: Look) {
 			tx = page * look.side * home + aside + sin(t * 0.7).toFloat() * 0.8f * br * reach,
 			ty = (-DIP * home + sin(t * 0.5).toFloat() * 0.4f * br) * reach,
 			tz = look.step * home + (-OFF_BACK * (1f - awake) + sin(t * 0.37).toFloat() * 1.5f * br) * reach,
-			yaw = page * YAW * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
+			yaw = page * look.turn * home + back + sin(t * 0.29).toFloat() * 0.08f * br,
 			awake = awake,
 			bloom = BLOOM * awake,
 			life = if (look.life && !look.saving) awake else 0f,

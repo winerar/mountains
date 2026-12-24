@@ -18,7 +18,7 @@ The settings screen checks the latest release and offers "update to …". The AP
 
 Twice a day (`update/Watch.kt`) the app looks by itself: where nobody has to confirm, and the phone is at rest on an unmetered network, it installs the update and says so in a notification; elsewhere it only says there is one. "install by hand" opens the APK in the system's installer, for the HyperOS builds that never show the session's dialog. The settings list what to allow on a Xiaomi phone, and the update log keeps the last 40 steps: `session N status 0` is a success, `-1` a dialog asked for.
 
-The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-overcast.jpg`, `PLACE-overcastsunrise.jpg` and `PLACE-overcastevening.jpg` (the day, the sunrise and the evening with no sun on the land, shown when clouds close the sky; their sky is the clear frame's), `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples); Zermatt also has `zermatt-TIME-snowy.jpg`, the same frame with fresh snow on the trees (`tsnow=1`), which the phone mixes in after a snowfall and lets fade over a day or two, all 960×1600 at `fov=26.9` (43.3° high, as every frame must be), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The queries are under "Views matched to photos" below, with `w=960&h=1600&fov=26.9`; the depth map is the same query with `depth=1`.
+The frames are in `app/src/main/assets/frames/`: `PLACE-day.jpg`, `PLACE-overcast.jpg`, `PLACE-overcastsunrise.jpg` and `PLACE-overcastevening.jpg` (the day, the sunrise and the evening with no sun on the land, shown when clouds close the sky; their sky is the clear frame's), `PLACE-sunrise.jpg`, `PLACE-evening.jpg`, `PLACE-twilight.jpg`, `PLACE-night.jpg` and one `PLACE-depth.png` they share (its blue marks still water, for the ripples); Zermatt also has `zermatt-TIME-snowy.jpg`, the same frame with fresh snow on the trees, which the phone mixes in after a snowfall and lets fade over a day or two, all 1440×2400, 43.3° high unless `Places.kt` gives the place its own `vfov` (Ararat's is a longer lens), graded `realistic`; the day frames have their highlights lifted so sunlit snow is near white. The views and the light are in `bake.json`.
 
 The tools started in `cube-launcher` under `tools/terrain`; their history came along. Data and renders go to `data/`, which git ignores.
 
@@ -29,15 +29,15 @@ The tools started in `cube-launcher` under `tools/terrain`; their history came a
   pip install numpy pillow rasterio mgrs
   ```
 - For `buildings.py` also `ezdxf`, `pyproj`, `scipy`, `shapely` and `pyogrio`.
-- Node with `playwright` and its Chromium. The shader runs on the GPU, or on SwiftShader when there is none.
+- Blender 5 or later (`bake.py` finds it under Program Files, by the variable `BLENDER`, or on the path).
+- For `preview.py` alone: Node with `playwright` and its Chromium.
 - Behind a proxy with its own CA, set `CURL_CA_BUNDLE` for GDAL.
 
 ## A place, step by step
 
 ```
 ./prep.sh matterhorn 45.9763 7.6586 13000 14 8,9   # name lat lon radius_m zoom months
-python3 -m http.server 8765 &                     # from this folder
-node shoot.js data/frame.png "dem=matterhorn&w=590&h=1310&fov=22&view=45.9862,7.7537,20&look=45.9763,7.6586,-300&sunaz=160&sunel=45&clouds=0.4"
+python3 -I bake.py zermatt --draft --only day      # a place of bake.json, half size
 ```
 
 `prep.sh` writes four files to `data/`:
@@ -65,45 +65,34 @@ The colour step needs months when the snow is lowest: `8,9` in the north, `1,2` 
 - `lakes.py`: lays every WorldCover lake flat at its own level so the water mirrors the mountains. Long water that falls (a river) is left alone. Run it after `sculpt.py`.
 - `buildings.py`: the real buildings and streets of a village, for Switzerland. It takes swissBUILDINGS3D 2.0 sheets (DXF, from data.geo.admin.ch, collection `ch.swisstopo.swissbuildings3d_2`) and, if given, the roads of swissTLM3D (`swissTLM3D_TLM_STRASSE.shp` from the national shapefile archive): `python3 -I buildings.py data/matterhorn data/matterhorn 1348-11.dxf 1348-12.dxf --box 45.995,7.735,46.035,7.770 --roads swissTLM3D_TLM_STRASSE.shp`. It writes `NAME-bld.png` (roof heights and the distance to the nearest wall, every 0.5 m), `NAME-bld2.png` (each building's foot and its way, from its walls), `NAME-lane.png` (streets as wide as their class, paths, and yards between houses) and `NAME-bld.json`. Each building is set on the renderer's own ground at its lowest corner. Where these exist the renderer draws them instead of the invented houses and streets; `bld=0` turns them off.
 - `probe.py`: compares summit heights from Terrain Tiles and Copernicus GLO-30 with the real heights. Use it to judge a place before choosing it.
-- `shoot.js`: opens a page from `web/` and saves the canvas. `PAGE` picks the page (`terrain.html` by default) and `PORT` picks the server port.
-- `web/terrain.html`: the renderer. `web/tex/` holds its facade textures, cut from photographs on Wikimedia Commons; `web/tex/ATTRIBUTION.md` names each source. Those textures are shared under their sources' licences (CC BY-SA 4.0 for the derived ones); the code is not affected.
+- `blender/`: the renderer. `prep.py` makes a scene of a place's data, `scene.py` draws it with Cycles, `clouds.py` models and lights the cloud deck and `plan.py` makes the phone's plan of it. `blender/tex/` holds its textures and scanned rocks, `blender/tex/ATTRIBUTION.md` names each source (window.png and rail.png are shared under CC BY-SA 4.0; the code is not affected).
+- `copernicus.py`: heights from Copernicus GLO-90 in place of the tiles', where the tiles have holes: `python3 -I copernicus.py data ararat`, after `dem.py` and before `sculpt.py`.
 - `flakes.py`: the shapes of the falling snowflakes, clumps of crystals drawn from the side, into `app/src/main/assets/flakes.png` for the phone's shader.
 - `look.py`: the look laid over a baked frame: `python3 -I look.py FRAME.png DEPTH.png OUT.png`.
 - `stars.py`: the night sky Blender's frames stand under, from d3-celestial's catalogue: every star to magnitude 8 in its place and colour, and the Milky Way. It writes `blender/stars/sky.npz`; `blender/scene.py` turns it to a December evening over the view.
-- `bake.py` with `bake.json`: a place's frames for the app in one go: `python3 -I bake.py zermatt`. `bake.json` holds each place's view and the light of each time of day. It renders the five times (and each again with fresh snow on the trees where the place has trees) and the depth map, two browsers at a time, into `data/bake/PLACE/`; then the realistic look, and the copy into `app/src/main/assets/frames/`. A frame whose query and renderer have not changed is kept, so a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more. `--draft` renders at half size without antialiasing and leaves the app alone; `--only day,day-snowy` takes some frames. A full bake of Zermatt takes about eight hours on SwiftShader.
+- `bake.py` with `bake.json`: a place's frames for the app in one go: `python3 -I bake.py zermatt`. `bake.json` holds each place's view and the light of each time of day. Blender draws the depth map, the times (and each again with fresh snow on the trees where the place has trees) and the cloud plans into `data/bake/PLACE/`; then come the realistic look and the copy into `app/src/main/assets/frames/`. A frame whose options, scripts and data have not changed is kept, so a stopped bake picks up where it was. `--draft` renders at half size and leaves the app alone; `--only day,day-snowy` takes some frames.
 - `watch.py`: bakes on request on a computer left running; see "Baking on request".
 - `preview.py`: the live wallpaper in a browser, the phone's own shader from `Parallax.kt` over the app's frames: `python3 -I preview.py data/preview.html`. With `--shots PREFIX QUERY...` it also saves the phone's screen for each query (`scene`, `stage`, `clouds`, `fog`, `snow`, `t`), so a change to the live shader can be seen without a phone: `python3 -I preview.py data/p.html --shots data/clouds "scene=2&stage=2&clouds=0.55&t=100"`.
 - `qa.py`: looks for the artifacts that crept into bakes before: thin spikes out of the skyline or out of the ground (from the depth map), a rim of light or shade along the skyline, colour in a cloud plan where the deck is clear, and what moved since a revision (`--against HEAD` by default). `python3 -I qa.py riffelsee` prints a line per finding and boxes them in `data/qa/PLACE.jpg`; `bake.py` runs it at the end. What is really there, a summit or a hut on a ridge, goes into the place's `qaKnown` in `bake.json`.
-- `lab.py`: a quick look at the cloud deck on the phone without a bake: `python3 -I lab.py riffelsee:twilight zermatt:evening`. It renders the deck's plans small with `cloudtex=1`, which compiles only the sky and the clouds (under a minute on SwiftShader), lays them over the app's clear frames in the phone's shader (`preview.py --plans`), and puts the screens' upper halves side by side in `data/lab/lab.jpg`. The app's assets are left alone.
-- `pose.py`: finds where a photograph was taken from and how, from its skyline alone: `python3 -I pose.py data matterhorn PHOTO.jpg LAT LON --above 1.7`. It searches round LAT LON (`--radius`, `--step`) for the place, heading, tilt, roll and field of view (`--fov 10,80`) that lay the height map's horizon (with `detail.py`'s survey where there is one, the earth's curve as the renderer takes it) on the photo's, and prints them, the miss by fifths of the frame, and the terrain.html query for the view; `--out` draws both skylines on the photo. Ground nearer than `--near` (100 m) is left out: the height map is too coarse there. On a frame of the Riffelsee it finds the camera within 3 m and the field of view within 0.2°. A photo needs a clear sky over its skyline.
+- `pose.py`: finds where a photograph was taken from and how, from its skyline alone: `python3 -I pose.py data matterhorn PHOTO.jpg LAT LON --above 1.7`. It searches round LAT LON (`--radius`, `--step`) for the place, heading, tilt, roll and field of view (`--fov 10,80`) that lay the height map's horizon (with `detail.py`'s survey where there is one, the earth's curve as the renderer takes it) on the photo's, and prints them, the miss by fifths of the frame, and the view as `bake.json` has it; `--out` draws both skylines on the photo. Ground nearer than `--near` (100 m) is left out: the height map is too coarse there. On a frame of the Riffelsee it finds the camera within 3 m and the field of view within 0.2°. A photo needs a clear sky over its skyline.
 - `skyline.py`: lays a photograph's skyline on a render's and says where they part, in render pixels: `python3 -I skyline.py PHOTO.jpg RENDER.png OUT.png [x0 x1]`. It finds the scale and shift that fit best over the columns x0..x1 (shares of the width), prints the error by fifths of the frame, and draws both lines on the render (red the photo, green the render). Use it to check the data's ridges against photos from a known place.
 
 ## Baking on a Windows computer
 
-On a graphics card a frame takes minutes instead of the hour SwiftShader needs. Once, in this folder:
+Install Blender (blender.org, 5.3 or later) and Python, then in a new terminal, in this folder:
 
 ```
-winget install OpenJS.NodeJS.LTS
 winget install Python.Python.3.12
-```
-
-Then in a new terminal, so the new PATH holds:
-
-```
-npm install
-npx playwright install chromium
 py -3.12 -I -m pip install numpy pillow scipy
 ```
 
-`npx playwright install chromium` downloads Playwright's own Chromium into its cache (`%LOCALAPPDATA%\ms-playwright`); Chrome is not needed and nothing is installed system-wide. Put the place's files in `data\` (`matterhorn.png`, `matterhorn-color.png` and the rest), then:
+Put the place's files in `data\` (`matterhorn.png`, `matterhorn-color.png` and the rest), then:
 
 ```
-py -3.12 -I bake.py zermatt --gpu
+py -3.12 -I bake.py zermatt
 ```
 
-Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on; if the browser gets no card, shoot.js stops and says so rather than falling back to the processor The bake prints it too. On a laptop with two cards the browser asks for the faster one; if it still names the built-in Intel or AMD, add Playwright's `chrome.exe` (under `%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win64\`) in Windows Settings, System, Display, Graphics, as High performance.
-
-The browser keeps its profile in `data\chrome-gpu-8765`, and with it the compiled shader: only the first frame after a change to the renderer waits for the compiler. The browser draws through Vulkan, which hands the shader to the card's own driver: Direct3D's compiler stalls on a shader this size, and OpenGL lost the context on a laptop's NVIDIA card. `$env:ANGLE="d3d11"` (or `"gl"`) before the bake tries another. On an RTX 4070 Laptop the first frame, compiler included, takes under two minutes.
+Each frame's log (`data\bake\zermatt\day.png.log`) names the card it was drawn on.
 
 ### Photogrammetry
 
@@ -119,98 +108,42 @@ py -3.12 -I sfm.py data fitzroy photos\fitzroy --colmap C:\colmap\COLMAP.bat
 
 ### Baking on request
 
-`watch.py` leaves that computer to bake on its own: `py -3.12 -I watch.py`. Every minute it fetches the working branch, and when the branch's `bake-request.json` carries a new `id` it renders what that asks for, a place as `bake.py` bakes it or frames with their own queries, and pushes the result as a single commit with no history to the branch `bake-results` (`result.json` holds the log). Only `web/` and `bake.json` are taken from the branch, and they run in the browser; the Python that runs is the folder's own, which only a `git pull` by hand changes. `--cpu` tries it without a card.
+`watch.py` leaves that computer to bake on its own: `py -3.12 -I watch.py`. Every minute it fetches the working branch, and when the branch's `bake-request.json` carries a new `id` it renders what that asks for, a place as `bake.py` bakes it or single frames of one, and pushes the result as a single commit with no history to the branch `bake-results` (`result.json` holds the log). `blender/` and `bake.json` are taken from the branch; the Python beside them is the folder's own, which a `git pull` changes, by hand or by `keep.py`.
 
-## Renderer parameters
+## A place's view and light (`bake.json`)
+
+`view`:
 
 | param | meaning |
 |---|---|
 | `dem` | place name in `data/` |
-| `w`, `h` | frame size |
-| `ss` | supersampling: `ss`² jittered passes, averaged |
-| `aa` | antialiasing where it shows: after the first pass, pixels whose brightness jumps against a neighbour (and those next to them) get `aa` samples in all. `aa=6` costs about half a frame more, `ss=2` three frames more. `aat` is the jump, 0..255 (default 10). |
 | `view` | camera: lat, lon, metres above ground |
 | `look` | aim point: lat, lon, metres relative to the ground there |
-| `alt`, `lookalt` | camera and aim heights in metres above sea level, instead of above the ground. Use them with `detail.py`, whose ground can be metres off the base heights. |
+| `alt`, `lookalt` | camera and aim heights in metres above sea level, instead of above the ground |
 | `fov` | horizontal field of view, degrees |
-| `sunaz`, `sunel` | sun azimuth from north, clockwise, and elevation, in degrees. Below −6° the moon takes over. |
-| `exp` | exposure on top of the automatic exposure |
-| `moon` | the moon's light as a share of the sun's (default 0.0025); it shines once the sun is 6° down |
-| `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
-| `clouds`, `cloudalt` | cloud cover 0..1 and the layer height. The layer height defaults to 2500 m above the camera. |
-| `fog`, `fogtop` | valley cloud: density, and the top of the layer in metres above sea level |
-| `hs` | house style where `buildings.py` has run: 0 the first look, 1 Valais chalets, 2 chalets and hotels by real height, 3 chalets as photographed, 4 (the frames) four kinds from photographed walls: old log chalets in dark brown, newer ones in honey boards over whitewash, plastered houses, stone; with solid eaves and balconies |
 | `near` | the half metre ground of `near.py` with this tag |
-| `tsnow` | snow on the trees, 0..1: 1 just after a snowfall (the tiers white, dark beneath), 0.5 a day on (the rims), 0 shaken off |
-| `strip` | rows drawn per call (default 32); fewer keeps each call short on a software GPU |
-| `bld` | `0` leaves out the real buildings and streets of `buildings.py` and draws invented ones |
-| `ortho` | `0` leaves out `ortho.py`'s 2 m ground colour: the satellite's alone |
-| `canopy` | `0` leaves out `canopy.py`'s lidar trees: invented ones where the land cover says wood |
-| `snow` | snow line for fresh snow, in metres. By default only snow and ice from the land cover are used. |
-| `wind` | waves on water: 1 a breeze, 0.1 nearly a mirror. Small lakes from `detail.py` are always calm. |
-| `lights` | lit windows in the village, 0..1. Where `buildings.py` has run, the houses and streets are the real ones: walls plumb under each roof edge, the roofs as surveyed, windows only where a whole one fits on a flat stretch of wall, the streets of swissTLM3D cleared to asphalt in places, paths of trodden snow, lamps along the streets. Elsewhere houses stand wherever the land cover map says built-up, one plot in 20 m, some empty: each on a level pad, turned along the slope, its stone basement showing downhill; a stone ground floor, weathered larch above (sun-burnt near black to silver grey), a low gable roof with 1.2 m eaves and their shadow, a chimney, snow on the roof; windows in a whole number along each wall, framed, the sky in the glass; balconies on the wooden floors; the snow darker at the foot of the walls. Streets run between the plots, main ones every 60 m and lanes every 100 m, trodden grey snow in ruts and cleared asphalt here and there; at night lamps along them light pools on the ground. At night each window is lit or dark as a whole. |
-| `depth` | `depth=1` writes the distance instead of the colour: disparity 10/t (1 at 10 m, 0 for the sky) in 16 bits, red the high byte and green the low; still water gives the distance its mirror shows, and blue marks it. Bake it beside each frame for parallax on the phone. |
-| `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows. Matterhorn from the east: `4200,18000`. |
-| `beds` | 1 (default) layered rock with ledges, as in the Alps; 0 massive granite, as at Fitz Roy |
-| `zone` | metres the mountain belts sit above the Alps' (default 0): pines among the spruces from 1800 m, grass to 2600 m without land cover, lichen to 3400 m. Higher for a drier or more southern range. |
-| `moraine` | the band of gentle ground strewn with knolls and boulders, from,to in metres (default `2600,3000`, Zermatt's); `0,0` for none |
-| `water` | the water's own colour under its reflection, r,g,b (default `.02,.03,.035`, a clear alpine lake); a plain's ponds are greener and murkier |
-| `seed` | varies clouds, fog and grain |
-| `nocolor` | ignore the satellite colour |
+| `snowcover` | `1` lays `drift.py`'s snow on it |
 
-### How it draws
+`times`, one line for each time of day:
 
-- **Atmosphere.** Rayleigh, Mie and ozone over a round earth, with an isotropic term for multiple scattering. The sky goes into a small table first. The same integral gives the aerial perspective, so sunsets, haze and twilight follow from physics. Exposure is set from the sky's brightness, like a camera.
-- **Relief.** The data, then detail it does not have:
-  - an unsharp mask on the heights, at two radii, which gives back crests the data smoothed away;
-  - gullies that run down the slope and branch, after clayjohn's eroded-terrain noise;
-  - tilted rock beds that form ledges and walls;
-  - blocks, cracks and fine grain;
-  - smooth drifts under snow;
-  - a moraine on gentle ground between 2600 and 3000 m, off the water: low knolls and boulders of grey gneiss, snow on their tops, rock on their sides and on the wind-scoured crowns.
-- **Surfaces.** Land cover chooses the material. The satellite gives each one its hue, with the shading of the satellite's own sun divided out. Procedural texture gives detail: rock beds, water streaks, lichen, scree, grass clumps, and a small-scale normal for the light only.
-- **Snow.** Snow lies where it can: on gentle ground, more on shady faces and in hollows. Shadows in it stay soft and blue, and it glitters up close.
-- **Trees.** Within about 1 km, trees are solids: tiers of drooping branches, a ragged outline, a trunk. They cast shade on each other and on the ground, and light comes through them when the sun is behind. Further off, the forest is a rough canopy in the heights. After a snowfall (`tsnow`) snow lies in clumps on the upper sides of the tiers, and specks it over the far forest's crowns.
-- **Water.** Lakes are flat. Waves fade into a mirror with distance. A reflection ray marches the terrain. On top come Fresnel, the lake's own colour from the satellite (milky turquoise for glacial lakes), shallows near the shore, and the sun's path.
-- **Weather and light.** Clouds cast shadows on the land. Valley fog has a billowing top lit from above and shadowed by the mountains.
-- **Night and tone.** Stars (a few hundred in view, most faint, white to blue to orange, only where the sky is dark), the moon opposite the sun, and a blue night vision for the eye. AgX tone mapping.
+| param | meaning |
+|---|---|
+| `sunaz`, `sunel` | sun azimuth from north, clockwise, and elevation, in degrees. Below −6° the moon takes over. |
+| `haze` | aerosol amount: 1 is clear mountain air, 2–3 a golden evening |
+| `moon` | the moon's light as a share of the sun's (default 0.0025) |
+| `ridge` | a far ridge towards the sun, outside the data: `height,distance` in metres. It hides a low sun from everything below its line of sight, so at sunrise only the summit glows |
+| `lights` | lit windows in the village, 0..1 |
+| `overcast` | `1`: no sun on the land, under a closed deck of clouds |
+
+`blender` holds what `scene.py` takes besides: see the head of `bake.py`.
 
 ## The look (`look.py`)
 
 Laid over every baked frame before it goes into the app: clarity, a polariser that deepens clear blue sky and its reflection, a little vibrance, a faint bloom and grain. The app's own colour looks (`grade` in `Parallax.kt`) come on top, live.
 
-## Views matched to photos
+## Views
 
-Riffelsee, Matterhorn (detail from `detail.py data matterhorn 45.981 7.705 5200 3`, the near ground from `near.py data matterhorn riffel 45.983381 7.762643 1000`); the lake is 2756.6 m in the survey:
-```
-dem=matterhorn&w=480&h=900&fov=24&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel
-  day:     &sunaz=100&sunel=38&haze=0.5&exp=0.85
-  sunrise: &sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3&clouds=0.45&cloudalt=6000
-  evening: &sunaz=262&sunel=0.8&haze=1.8&clouds=0.5&cloudalt=6000&exp=0.85   (the sun just behind the mountain)
-  twilight: &sunaz=240&sunel=-4.5&haze=0.6
-  night:   &sunaz=240&sunel=-18&haze=0.4&moon=0.006
-```
-The camera stands 20 m out over the water, so the foreground is the lake, not the shore at its feet. `snow=2650` lies just below the lake, so the shores are white: a winter (or early-summer) look. For summer, lift it above the camera, e.g. `snow=3000`.
-Fitz Roy from the plateau east of El Chaltén, over the forest (day; sunrise: `sunaz=118&sunel=-0.4&ridge=1300,40000&haze=1.4&clouds=0.5&cloudalt=4200`):
-```
-dem=fitzroy&w=480&h=900&fov=16&view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&snow=1700&beds=0&sunaz=60&sunel=30&haze=0.8&clouds=0.3&cloudalt=4500
-```
-Matterhorn from the north end of Zermatt in winter, over the village (the near ground from `near.py data matterhorn zermatt 46.0250 7.7543 1000`). The camera is the same for all five; each is baked again with `tsnow=1` for the snowy trees:
-```
-dem=matterhorn&w=480&h=900&fov=24&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt
-```
-- day: `sunaz=165&sunel=20&haze=0.6&exp=0.85`
-- sunrise, only the top lit (from Zermatt the evening sun is behind the mountain): `sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&clouds=0.3&cloudalt=6000&lights=0.5`
-- evening, the sun just set behind the mountain, the clouds lit from below: `sunaz=228&sunel=-1&haze=0.8&clouds=0.55&cloudalt=5500&lights=0.8`
-- twilight, the blue hour as in photos of the lit village: `sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45`
-- night, under the stars and a bright moon: `sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006`
-
-Laguna de los Tres, Fitz Roy (`prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`):
-```
-dem=fitzroy&w=480&h=900&fov=36&view=-49.2782,-72.9872,0&alt=1215&look=-49.2728,-73.0464,0&lookalt=1737&snow=1900&beds=0&wind=0.25
-  day:     &sunaz=70&sunel=32&haze=0.6
-  sunrise: &sunaz=118&sunel=1.5&haze=1.4&clouds=0.35&cloudalt=4500
-```
+The Riffelsee stands on `detail.py data matterhorn 45.981 7.705 5200 3` and `near.py data matterhorn riffel 45.983381 7.762643 1000`; the lake is 2756.6 m in the survey, and the camera 20 m out over it, so the foreground is the lake and not the shore at its feet. Zermatt, from the north end of the village, stands on `near.py data matterhorn zermatt 46.0250 7.7543 1000`. Ararat is seen from the Armash ponds: `docs/ararat-plan.md`. For Fitz Roy the data is `prep.sh fitzroy -49.285 -72.99 13000 14 1,2`, then `sculpt.py` with `peaks/fitzroy.txt`, then `lakes.py`; its view is `view=-49.2918,-72.8304,0&alt=960&look=-49.2728,-73.0464,0&lookalt=1330&fov=16` from the plateau east of El Chaltén, or `view=-49.2782,-72.9872,0&alt=1215&look=-49.2728,-73.0464,0&lookalt=1737&fov=36` from the Laguna de los Tres.
 
 ## Data quality, Dec 2026
 

@@ -76,9 +76,9 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
 // filled in by the build: the phone's own fragment shader, and the baked scenes
 const FRAG = "__FRAG__", GLOW = "__GLOW__";
 const SCENES = "__SCENES__";
-const VFOV = 43.3, PAGES = 5;
-// as Places.kt: the cloud plans' rows (deck height per metre ahead, bottom and top) and span across, metres
-const DECK = [.015, .5, 16000];
+const PAGES = 5;
+// as Places.kt: the cloud plans' span across, metres
+const DECK_SPAN = 16000;
 const $ = id => document.getElementById(id);
 const cv = $("cv"), scr = $("scr");
 // any failure is written on the phone's screen, so a black screen always says why
@@ -164,7 +164,7 @@ async function show(i){
   // mipmapped as in the app: the snowflakes are lit by the frame blurred
   tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
   drawGlow(c.width, c.height, s.sunny);
-  srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
+  srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(s.vfov / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
 }
@@ -252,14 +252,16 @@ load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINE
     const ts = fixedTime ?? now / 1000, br = reduce ? 0 : knob("kBr") * eL;
     // the lock screen: the same frame closer about the summit, the camera aside and turned back onto it
     const aside = (scene.lockSide || 0) * (1 - e), back = aside * scene.peak / 10 / .017453292;
+    // a longer lens turns less, as Place.turn
+    const turn = knob("kYaw") * Math.tan(scene.vfov / 360 * Math.PI) / Math.tan(43.3 / 360 * Math.PI);
     const reach = Math.min(1, scene.step / 15);
     gl.uniform3f(U("T"), o * scene.side * e + aside + Math.sin(ts * .7) * .8 * br * reach, (-1.2 * e + Math.sin(ts * .5) * .4 * br) * reach,
       scene.step * e + (-25 * (1 - eL) + Math.sin(ts * .37) * 1.5 * br) * reach);
-    gl.uniform1f(U("yaw"), o * knob("kYaw") * e + back + Math.sin(ts * .29) * .08 * br);
+    gl.uniform1f(U("yaw"), o * turn * e + back + Math.sin(ts * .29) * .08 * br);
     gl.uniform1f(U("awake"), eL); gl.uniform1f(U("bloom"), knob("kBl") * eL);
-    const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1];
+    const pk = scene.peakAt || [0, 0], ly = scene.lockY ?? pk[1], lx = scene.lockX ?? pk[0];
     gl.uniform1f(U("zoom"), Math.pow(scene.lockZoom || 1, 1 - e));
-    gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, pk[0] * srcH, (ly + (pk[1] - ly) * e) * srcH);
+    gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, (lx + (pk[0] - lx) * e) * srcH, (ly + (pk[1] - ly) * e) * srcH);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), fixedTime ?? (now * .01) % 97);
     gl.uniform1f(U("fade"), 0); gl.uniform1f(U("sunny"), scene.sunny);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
@@ -268,11 +270,11 @@ load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINE
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
     // and the scene's own few clouds at dawn and dusk
     gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
-    gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
+    gl.uniform3f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove, scene.behindDeck ? 10 / scene.behindDeck : 0); gl.uniform3f(U("deckQ"), ...scene.deckRows, DECK_SPAN);
     gl.uniform1i(U("grade"), grade);
     // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall
     // and held a margin in from the screen's edge, as Parallax.draw
-    const drift = (o * knob("kYaw") * e + back) * .008727 * focal / srcH, room = Math.max(.5 * w / h / 1.1 * .92 - .15, 0);
+    const drift = (o * turn * e + back) * .008727 * focal / srcH, room = Math.max(.5 * w / h / 1.1 * .92 - .15, 0);
     const inside = Math.min(Math.max(pk[0] + drift, -room), room) - drift;
     gl.uniform4f(U("clkBox"), inside * srcH, (pk[1] + .035) * srcH, .15 * srcH, .075 * srcH);
     // only on the first home screen, as Motion.first: gone by the second

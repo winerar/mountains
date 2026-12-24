@@ -1,56 +1,50 @@
 {
   "zermatt": {
-    "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&snow=1300&hs=4&near=zermatt&strip=4&snowcover=1",
-    "depth": "sunaz=165&sunel=20",
-    "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
+    "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&near=zermatt&snowcover=1",
     "snowyTrees": true,
     "blender": {"samples": 256, "key": {"day": 0.085, "overcast": 0.125, "sunrise": 0.055, "overcastsunrise": 0.075, "evening": 0.06, "overcastevening": 0.07, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
-      "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
+      "day": "sunaz=165&sunel=20&haze=0.6",
       "overcast": "sunaz=165&sunel=20&haze=0.9&overcast=1",
       "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
       "overcastsunrise": "sunaz=105&sunel=0.5&haze=1.2&lights=0.5&overcast=1",
       "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
       "overcastevening": "sunaz=228&sunel=-1&haze=1.1&lights=0.65&overcast=1",
-      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45",
+      "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1",
       "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
     }
   },
   "riffelsee": {
-    "view": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&wind=0.1&snow=2650&near=riffel&strip=8&snowcover=1",
-    "depth": "sunaz=100&sunel=38",
-    "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
+    "view": "dem=matterhorn&fov=26.9&view=45.983381,7.762643,0&alt=2758.4&look=45.9763,7.6586,0&lookalt=3208&near=riffel&snowcover=1",
     "snowyTrees": false,
-  "blender": {"samples": 256, "key": {"day": 0.18, "overcast": 0.23, "sunrise": 0.14, "overcastsunrise": 0.12, "evening": 0.13, "overcastevening": 0.11, "twilight": 0.045, "night": 0.016}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.4, "twilight": 0.45, "night": 0.35}},
+    "blender": {"samples": 256, "key": {"day": 0.18, "overcast": 0.23, "sunrise": 0.14, "overcastsunrise": 0.12, "evening": 0.13, "overcastevening": 0.11, "twilight": 0.045, "night": 0.016}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.4, "twilight": 0.45, "night": 0.35}},
     "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
     "stones": [[1050, 22, 2.9, 0, 20], [890, 20.5, 1.0, 3, 80], [1190, 19.5, 0.6, 5, 200], [830, 24, 0.5, 2, 10]],
     "times": {
-      "day": "sunaz=160&sunel=26&haze=0.5&exp=0.85",
+      "day": "sunaz=160&sunel=26&haze=0.5",
       "overcast": "sunaz=160&sunel=26&haze=0.8&overcast=1",
       "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3",
       "overcastsunrise": "sunaz=80&sunel=0.3&haze=1.5&overcast=1",
-      "evening": "sunaz=262&sunel=0.8&haze=1.8&exp=0.85",
+      "evening": "sunaz=262&sunel=0.8&haze=1.8",
       "overcastevening": "sunaz=262&sunel=0.8&haze=1.5&overcast=1",
       "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
       "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"
     }
   },
   "ararat": {
-    "view": "dem=ararat&fov=16&view=39.7399,44.7971,2&look=39.6683,44.3389,0&lookalt=1280",
+    "view": "dem=ararat&fov=21&view=39.7399,44.7971,2&look=39.6702,44.3389,0&lookalt=1280",
     "snowyTrees": false,
     "blender": {
       "samples": 256,
       "flora": "plain",
       "snowline": 3980,
       "hazetop": 1800,
-      "key": {
-        "day": 0.26,
-        "sunrise": 0.16,
-        "evening": 0.1,
-        "twilight": 0.045,
-        "night": 0.016
-      }
+      "deck": "2500,.03,.34",
+      "band": "21000,31000",
+      "polariser": 0.25,
+      "key": {"day": 0.26, "overcast": 0.28, "sunrise": 0.16, "overcastsunrise": 0.12, "evening": 0.1, "overcastevening": 0.09, "twilight": 0.045, "night": 0.016},
+      "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.3, "twilight": 0.45, "night": 0.35}
     },
     "ponds": [
       [
@@ -65,9 +59,9 @@
       ]
     ],
     "reeds": [
-      [3.9, 25, 0.9, 2.6, 2.6, 0],
-      [5.2, 32, 1.7, 2.6, 2.4, 0],
-      [-4.8, 34, 0.9, 3, 2.2, 0],
+      [3.35, 25, 0.9, 2.6, 2.6, 0],
+      [4.9, 32, 1.7, 2.6, 2.4, 0],
+      [-4.35, 34, 0.9, 3, 2.2, 0],
       [-9, 95, 8, 2.2, 1.3, 1],
       [1, 135, 11, 2, 1.1, 1],
       [-17, 150, 10, 2, 1.4, 1],
@@ -76,8 +70,11 @@
     ],
     "times": {
       "day": "sunaz=160&sunel=48&haze=0.85",
+      "overcast": "sunaz=160&sunel=48&haze=1.1&overcast=1",
       "sunrise": "sunaz=80&sunel=0.9&haze=1.2",
+      "overcastsunrise": "sunaz=80&sunel=0.9&haze=1.4&overcast=1",
       "evening": "sunaz=282&sunel=0.8&haze=1.3",
+      "overcastevening": "sunaz=282&sunel=0.8&haze=1.4&overcast=1",
       "twilight": "sunaz=275&sunel=-4.5&haze=1.0",
       "night": "sunaz=275&sunel=-18&haze=0.8&moon=0.006"
     },

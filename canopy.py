@@ -20,7 +20,7 @@ from pyproj import Transformer
 from PIL import Image
 os.environ['GDAL_DISABLE_READDIR_ON_OPEN'] = 'EMPTY_DIR'
 
-CELL = 4.2          # as terrain.html's tree cells
+CELL = 4.2          # as the renderer's tree cells (blender/prep.py)
 MIN_H = 3.          # lower is scrub, drawn as ground
 d, name = sys.argv[1], sys.argv[2]
 s_, w_, n_, e_ = map(float, sys.argv[3].split(','))

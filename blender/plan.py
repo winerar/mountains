@@ -7,7 +7,7 @@ import argparse
 import numpy as np
 from PIL import Image
 
-SPAN, Q0, Q1 = 16000., .015, .5   # as in clouds.py
+SPAN = 16000.                     # as in clouds.py
 CIRRUS = .5                       # how much of the sky the wisps take
 LUM = np.array([.2126, .7152, .0722])
 
@@ -46,14 +46,14 @@ def base_at(x, z):
     b = .5 * cells(x / 1600, 25.5, z / 1600, 10) + .28 * cells(x / 800, 27.5, z / 800, 20) + .14 * cells(x / 400, 29.5, z / 400, 40) + .08 * vnoise(x / 100, 31.5, z / 100, 160)
     return np.clip(1.1 - .75 * big - .65 * b, 0, 1)
 
-def overcast(w, q, up):
+def overcast(w, q, up, q0, q1):
     """a heavy overcast from below, 0 to 1 how bright. A ray going up meets the base where it hangs
     lowest, so nearer lumps stand before farther ones; a lump's belly is dark, the thin places between let
     the light through, and a flank turned to the low sky is lit"""
     deep, steps, e = 700., 48, 60.
     # the base drawn once from above, as fine as the view shows it: coarser with distance
-    zs = [up / Q1]
-    while zs[-1] < (up + deep) / Q0 + 2 * e: zs.append(zs[-1] + max(15., zs[-1] ** 2 / up * (Q1 - Q0) / len(q) / 2))
+    zs = [up / q1]
+    while zs[-1] < (up + deep) / q0 + 2 * e: zs.append(zs[-1] + max(15., zs[-1] ** 2 / up * (q1 - q0) / len(q) / 2))
     zs = np.array(zs); x = (((np.arange(w) + .5) / w - .5) * SPAN).astype(np.float32); cols = np.arange(w)
     base = np.concatenate([base_at(x[None], z[:, None].astype(np.float32)) for z in np.array_split(zs, 16)]); right = max(1, round(e / SPAN * w))
     def at(z, side=0):
@@ -110,28 +110,33 @@ def main():
     for n in ('deck', 'frame', 'depth', 'out'): ap.add_argument(n)
     ap.add_argument('--haze', type=float, default=.6); ap.add_argument('--gain', type=float, default=1.25)
     a = ap.parse_args(); d = np.load(a.deck)
-    light, al, deep = (d[k][::-1].astype(float) for k in ('light', 'alpha', 'deep')); h, w = al.shape; up = float(d['up'])
-    q = Q1 - (np.arange(h) + .5) / h * (Q1 - Q0)
-    row = lambda v: np.stack([np.interp(q, np.linspace(Q0, Q1, len(v)), v[:, k]) for k in range(3)], -1)
+    light, al, deep = (d[k][::-1].astype(float) for k in ('light', 'alpha', 'deep')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
+    q = q1 - (np.arange(h) + .5) / h * (q1 - q0)
+    row = lambda v: np.stack([np.interp(q, np.linspace(q0, q1, len(v)), v[:, k]) for k in range(3)], -1)
     sky, ice = row(d['sky']), row(d['ice'])
     depth = np.asarray(Image.open(a.depth).convert('RGB')); frame = np.asarray(Image.open(a.frame).convert('RGB').resize(depth.shape[1::-1], Image.BOX), float) / 255
     k = exposure(d, frame, depth, q, sky) * a.gain
     air = lambda far: np.exp(-far * a.haze / 90000)[:, None]   # what of a cloud's light comes through
     z = up / q; al = np.clip(al, 0, 1); T = air(z)[:, None]
-    lit = np.clip(light, 0, None) / np.maximum(al, 1e-3)[..., None] * T + sky[:, None] * (1 - T)
+    # the air before a belt of clouds is the plain's haze, lit by the sky higher up, as the frame has it
+    # (scene.py): by the fire at a sunset's horizon the clouds shone yellow before a dark mountain
+    haze = np.stack([np.interp(np.maximum(q, .17), q[::-1], sky[::-1, i]) for i in range(3)], -1) if d['band'] else sky
+    lit = np.clip(light, 0, None) / np.maximum(al, 1e-3)[..., None] * T + haze[:, None] * (1 - T)
     al = al * (1 - smooth(70000, 130000, z))[:, None]   # gone into the haze before the horizon
     # toward a low sun the ice shines many times over its sky, which a frame shows as a burnt yellow: held
     # to where its colour still shows
     ice = ice * np.minimum(1, 3 * (sky @ LUM) / np.maximum(ice @ LUM, 1e-9))[:, None]
     ice = .5 * ice + .5 * (ice @ LUM)[:, None]   # orange over the blue came out olive
     high = float(d['high']); T = air(high / q); wisp = curve(held((ice * T + sky * (1 - T)) * k)); thin = cirrus(w, q, up)
+    # high ice stands far behind the mountain, never before it
+    if d['band']: thin = thin * smooth(.1, .15, q)[:, None]
     A = al + thin * (1 - al); C = curve(held(lit * k)) * al[..., None] + wisp[:, None] * (thin * (1 - al))[..., None]
     for ax, r in ((1, 3), (0, 3)):   # the few rays' grain out of how deep it is; round across, as the plan goes
         for _ in range(r): deep = (deep + np.roll(deep, 1, ax) + np.roll(deep, -1, ax)) / 3
     # the wisps over the clouds stay however few there are
     keep = np.where(al > .02, np.clip(deep * 1.5, 0, 1), thin > .02)
     # the overcast is soft: half as fine across is enough
-    grey = overcast(w // 2, q, up); grey = np.asarray(Image.fromarray(grey.astype(np.float32)).resize((w, h), Image.BILINEAR))
+    grey = overcast(w // 2, q, up, q0, q1); grey = np.asarray(Image.fromarray(grey.astype(np.float32)).resize((w, h), Image.BILINEAR))
     out = np.concatenate([C, np.stack([A, keep, grey], -1)])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 

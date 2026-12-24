@@ -1,25 +1,25 @@
-"""Bakes a place's frames for the app, as bake.json describes them: each time of day (and with fresh
-snow on the trees, where the place has trees), the depth map, and for each time the plan of the cloud
-deck the phone lays over the clear frame (bake.json's deck), rendered by web/terrain.html two browsers at
-a time; then the realistic look, and the copy into the app's assets.
+"""Bakes a place's frames for the app, as bake.json describes them, in Blender's path tracer: the depth
+map, each time of day (and with fresh snow on the trees, where the place has trees), and for each time
+the plan of the cloud deck the phone lays over the clear frame; then the realistic look, and the copy
+into the app's assets.
 
-Usage: python3 -I bake.py PLACE [--gpu] [--draft] [--only day,night] [--workers N]
-  --gpu      on the computer's graphics card (shoot.js GPU=1), one frame at a time: minutes, not hours
-  --draft    half size, no antialiasing, into data/bake/PLACE-draft and not into the app: a look first
-  --only     just these frames (day, day-snowy, depth, ...)
-  --workers  browsers at once (default 2, with --gpu 1); SwiftShader takes some 3 GB each, so more than two rarely fit
+Usage: python3 -I bake.py PLACE [--draft] [--only day,night]
+  --draft    half size, into data/bake/PLACE-draft and not into the app: a look first
+  --only     just these frames (day, day-snowy, depth, day-clouds, ...)
   --progress FILE  how far it is, as JSON, instead of the bar in the terminal
-  --web, --config, --out  another renderer folder (under this one), bake.json and frames folder
-
-A place whose bake.json has "blender" gets its depth and colour frames from Blender's path tracer
-(blender/prep.py, then blender/scene.py), its keys passed on: "samples", and "key" by time of day,
-the frame's mean brightness; and the cloud plans (blender/clouds.py, then blender/plan.py), "clouds" by
-time of day how bright against the frame.
+  --config, --out  another bake.json and frames folder
   --blender-exe  Blender (default: the newest under Program Files, or BLENDER, or blender on the path)
 
-Renders go to data/bake/PLACE/. A frame whose query and renderer are the same as when it was rendered is kept, so
-a stopped bake picks up where it was; one whose browser lost the WebGL context is rendered once more."""
-import argparse, glob, hashlib, json, os, queue, re, shutil, subprocess, sys, threading, time
+blender/prep.py makes the scene of the place's data, blender/scene.py draws it, blender/clouds.py the
+deck, which blender/plan.py makes a plan of. A place's keys in bake.json's "blender": "samples"; "key" by
+time of day, the frame's mean brightness; "clouds" by time of day, how bright they are against the frame;
+"deck", where its clouds are if not as over the Alps: the base over the sea and the plan's rows; "band",
+the metres ahead between which they keep to a belt before the mountain; "polariser", how much of look.py's
+(default 1).
+
+Renders go to data/bake/PLACE/. A frame whose options, scripts and data are the same as when it was
+rendered is kept, so a stopped bake picks up where it was."""
+import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 import numpy as np
 from PIL import Image
 
@@ -90,71 +90,29 @@ def run_blender(exe, args, name, i, of, renders):
         if p.poll() is None: p.kill()
     return code, '\n'.join(lines)
 
-def jobs(cfg, size, aa, deck):
-    w, h = size
-    base = f"{cfg['view']}&w={w}&h={h}"
-    out = [('depth', f"{base}&{cfg['depth']}&depth=1&aa=0")]
+def jobs(cfg):
+    """the names of a place's frames"""
+    out = ['depth']
     for t in TIMES:
-        out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
-        if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
-        if t in CLEAR: continue
-        # four rays a texel: the march's jitter averaged out
-        out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1&ss=2"))
+        # a light it has no frame for is left out
+        if t not in cfg['times']: continue
+        out.append(t)
+        if cfg.get('snowyTrees'): out.append(t + '-snowy')
+        if t not in CLEAR: out.append(t + '-clouds')
     return out
 
 def plan(n):
     return n.endswith('-clouds')
 
-GPU = False
-WEB = 'web'   # the renderer's folder, under this one: watch.py bakes with a copy from the branch
-
-def shoot(port, out, query, page='terrain.html'):
-    env = dict(os.environ, PORT=str(port), PAGE=page, WEB=WEB.replace(os.sep, '/'))
-    if WEB != 'web': query += '&data=/data/'
-    if GPU: env['GPU'] = '1'
-    r = subprocess.run(['node', os.path.join(HERE, 'shoot.js'), out, query], env=env, capture_output=True, text=True)
-    return r.returncode, r.stdout + r.stderr
-
-def black(path):
-    # a lost context gives an empty canvas, the same few kilobytes every time
-    return float(np.asarray(Image.open(path).convert('L').resize((64, 64))).mean()) < 1.
-
-def renderer():
-    # a frame drawn by another version of the renderer is stale even if its query is the same
-    # and so is one drawn over another winter's snow (drift.py)
-    h = hashlib.sha256()
-    snow = os.path.join(HERE, WEB, 'snow')
-    for p in [os.path.join(HERE, WEB, 'terrain.html')] + sorted(os.path.join(snow, f) for f in (os.listdir(snow) if os.path.isdir(snow) else [])):
-        with open(p, 'rb') as f: h.update(f.read())
-    return h.hexdigest()[:16]
-
-def data_key(query):
-    # and so is one drawn over other data: the buildings' files changed under a cached frame, and the
+def data_key(dem):
+    # a frame drawn over other data is stale: the buildings' files changed under a cached one, and the
     # bake shipped frames with the old roofs
-    dem = dict(kv.split('=', 1) for kv in query.split('&') if '=' in kv).get('dem', '')
     d = os.path.join(HERE, 'data')
-    if not dem or not os.path.isdir(d): return ''
+    if not os.path.isdir(d): return ''
     h = hashlib.sha256()
     for f in sorted(f for f in os.listdir(d) if f.startswith(dem + '-') or f.startswith(dem + '.')):
         st = os.stat(os.path.join(d, f)); h.update(f'{f} {st.st_size} {st.st_mtime_ns}\n'.encode())
     return '\n' + h.hexdigest()[:16]
-
-def render(port, out, query):
-    """Renders unless the same query by the same renderer is already there; a lost context gets one more try. True when done."""
-    qf = out + '.query'
-    key = query + '\n' + renderer() + data_key(query)
-    if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
-    for attempt in (1, 2):
-        code, text = shoot(port, out, query)
-        open(out + '.log', 'w').write(text)
-        if GPU: log(*[l for l in text.splitlines() if l.startswith('renderer ')][:1])
-        # a cloud plan is black where the sky is clear
-        lost = code != 0 or 'lost' in text.lower() or not os.path.exists(out) or (not plan(os.path.basename(out)[:-4]) and black(out))
-        if not lost:
-            open(qf, 'w').write(key)
-            return True
-        log('lost', os.path.basename(out), '' if attempt == 2 else '- once more')
-    return False
 
 BLENDER_SRC = os.path.join(HERE, 'blender')
 
@@ -166,7 +124,7 @@ def blender_exe():
 
 def scripts_key():
     h = hashlib.sha256()
-    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py')) + glob.glob(os.path.join(BLENDER_SRC, 'stars', '*.npz'))):
+    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py')) + glob.glob(os.path.join(BLENDER_SRC, 'stars', '*.npz')) + glob.glob(os.path.join(BLENDER_SRC, 'snow', '*.png'))):
         with open(f, 'rb') as fh: h.update(fh.read())
     return h.hexdigest()[:16]
 
@@ -178,7 +136,7 @@ def blender_args(cfg, n):
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
-    for k in ('snowline', 'hazetop'):
+    for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ()):
         if k in b: a += ['--' + k, str(b[k])]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
@@ -189,14 +147,14 @@ def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     same one is already there"""
     dem = dict(kv.split('=', 1) for kv in cfg['view'].split('&'))['dem']
     data = os.path.join(HERE, 'data')
-    a = blender_args(cfg, n) + ['--data', data, '--tex', os.path.join(HERE, WEB, 'tex'), '--dem', dem]
+    a = blender_args(cfg, n) + ['--data', data, '--tex', os.path.join(BLENDER_SRC, 'tex'), '--dem', dem]
     if draft: a += ['--scale', '50']
     sb3 = os.path.join(data, dem + '-sb3.npz')
     if os.path.exists(sb3): a += ['--buildings', sb3]
     if n == 'depth': a += ['--depth', out]
     if plan(n): a += ['--clouds', out, '--plan', '2048x512' if draft else '4096x1024']
     qf = out + '.query'
-    key = ' '.join(a) + '\n' + scripts_key() + data_key('dem=' + dem) + '\n' + cfg['view']
+    key = ' '.join(a) + '\n' + scripts_key() + data_key(dem) + '\n' + cfg['view']
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
     t = time.time()
     # a script that fails must not pass off the last bake's frame as its own
@@ -219,11 +177,6 @@ def compose(cfg, out, n, frame, depth, npz):
     log(n, (r.stdout + r.stderr).strip()[-1500:])
     if r.returncode: sys.exit('plan failed: ' + n)
 
-def serve(ports):
-    # one server per browser: a page and its dozens of textures from one port are slow to share
-    return [subprocess.Popen([sys.executable, '-m', 'http.server', str(p), '--bind', '127.0.0.1', '--directory', HERE],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for p in ports]
-
 def lift(im):
     # sunlit snow is near white, as in a photo: lift the highlights only, the shadows and the sky stay
     a = np.asarray(im, dtype=np.float32) / 255.
@@ -234,95 +187,61 @@ def lift(im):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('place'); ap.add_argument('--draft', action='store_true')
-    ap.add_argument('--only', default=''); ap.add_argument('--workers', type=int, default=0)
-    ap.add_argument('--gpu', action='store_true')
-    ap.add_argument('--web', default='web'); ap.add_argument('--config', default=os.path.join(HERE, 'bake.json'))
+    ap.add_argument('--only', default='')
+    ap.add_argument('--config', default=os.path.join(HERE, 'bake.json'))
     ap.add_argument('--out', default=os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames'))
     ap.add_argument('--blender-exe', default=''); ap.add_argument('--blender-src', default='')
     ap.add_argument('--progress', default='')
     a = ap.parse_args()
-    global GPU, WEB, BLENDER_SRC, PROGRESS
-    GPU, WEB, PROGRESS = a.gpu, a.web, a.progress
+    global BLENDER_SRC, PROGRESS
+    PROGRESS = a.progress
     if a.blender_src: BLENDER_SRC = a.blender_src
-    a.workers = a.workers or (1 if a.gpu else 2)
     cfg = json.load(open(a.config))[a.place]
-    # the frame's height is the phone's screen's: shown 1:1 at home, and sharp enough magnified on the lock screen
-    size, aa = ((720, 1200), 1) if a.draft else ((1440, 2400), 6)
-    # the deck's plan, colour over opacity: a texel is about a frame pixel and a half
-    # either way. It wraps round across by itself (terrain.html)
-    deck = (1024, 1024) if a.draft else (2048, 2048)
     name = a.place + ('-draft' if a.draft else '')
     out = os.path.join(HERE, 'data', 'bake', name); os.makedirs(os.path.join(out, 'real'), exist_ok=True)
-    todo = [j for j in jobs(cfg, size, aa, deck) if not a.only or j[0] in a.only.split(',')]
-    if cfg.get('blender'):
-        # by the path tracer, one frame after another on the card
-        exe = a.blender_exe or blender_exe()
-        if not exe: sys.exit('no Blender: install it, or set BLENDER')
-        prep = os.path.join(out, 'scene.npz')
-        t = time.time(); tell(frame='the ground', i=0, of=len(todo), part=0., what='', since=t)
-        r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'prep.py'), os.path.join(HERE, 'data'), a.place, a.config, prep],
-                           capture_output=True, text=True, timeout=3600)
-        if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
-        log(f'prep in {time.time() - t:.0f} s')
-        for i, (n, _) in enumerate(todo):
-            if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft, i, len(todo)): sys.exit('blender failed: ' + n)
-        todo_shader = []
-    else:
-        todo_shader = todo
-
-    # the browser only for what the renderer draws
-    ports = [8765 + i for i in range(a.workers if todo_shader else 0)]
-    servers = serve(ports)
-    if servers: time.sleep(2)
-    q = queue.Queue(); [q.put(j) for j in todo_shader]
-    failed = []
-    def work(port):
-        while True:
-            try: n, query = q.get_nowait()
-            except queue.Empty: return
-            log('start', n)
-            if render(port, os.path.join(out, n + '.png'), query): log('done', n)
-            else: failed.append(n)
-    threads = [threading.Thread(target=work, args=(p,)) for p in ports]
-    [t.start() for t in threads]; [t.join() for t in threads]
-
-    try:
-        if failed: sys.exit('lost twice: ' + ', '.join(failed))
-        # the look, frame by frame
-        for n, _ in todo:
-            if n == 'depth' or plan(n): continue
-            look.apply(os.path.join(out, n + '.png'), os.path.join(out, 'depth.png'), os.path.join(out, 'real', n + '.png'))
-            log('graded', n)
-        for n, _ in todo:
-            if not (plan(n) and cfg.get('blender')): continue
-            # over the frame as the app shows it: this bake's, or the one it ships
-            tell(frame=n, i=len(todo), what='the plan', part=0.)
-            t = n[:-len('-clouds')]; now = [j[0] for j in todo]; there = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames', a.place + '-')
-            compose(cfg, os.path.join(out, n + '.png'), n, os.path.join(out, 'real', t + '.png') if t in now else there + t + '.jpg',
-                    os.path.join(out, 'depth.png') if 'depth' in now else there + 'depth.png', os.path.join(out, n + '.npz'))
-    finally:
-        for s in servers: s.terminate()
+    todo = [n for n in jobs(cfg) if not a.only or n in a.only.split(',')]
+    exe = a.blender_exe or blender_exe()
+    if not exe: sys.exit('no Blender: install it, or set BLENDER')
+    prep = os.path.join(out, 'scene.npz')
+    t = time.time(); tell(frame='the ground', i=0, of=len(todo), part=0., what='', since=t)
+    r = subprocess.run([sys.executable, '-I', os.path.join(BLENDER_SRC, 'prep.py'), os.path.join(HERE, 'data'), a.place, a.config, prep],
+                       capture_output=True, text=True, timeout=3600)
+    if r.returncode: sys.exit('prep: ' + r.stdout[-2000:] + r.stderr[-3000:])
+    log(f'prep in {time.time() - t:.0f} s')
+    for i, n in enumerate(todo):
+        if not render_blender(exe, prep, cfg, os.path.join(out, n + ('.npz' if plan(n) else '.png')), n, a.draft, i, len(todo)): sys.exit('blender failed: ' + n)
+    # the look, frame by frame
+    for n in todo:
+        if n == 'depth' or plan(n): continue
+        look.apply(os.path.join(out, n + '.png'), os.path.join(out, 'depth.png'), os.path.join(out, 'real', n + '.png'), cfg['blender'].get('polariser', 1.))
+        log('graded', n)
+    for n in todo:
+        if not plan(n): continue
+        # over the frame as the app shows it: this bake's, or the one it ships
+        tell(frame=n, i=len(todo), what='the plan', part=0.)
+        t = n[:-len('-clouds')]; there = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames', a.place + '-')
+        compose(cfg, os.path.join(out, n + '.png'), n, os.path.join(out, 'real', t + '.png') if t in todo else there + t + '.jpg',
+                os.path.join(out, 'depth.png') if 'depth' in todo else there + 'depth.png', os.path.join(out, n + '.npz'))
 
     if a.draft: return
     frames = a.out; os.makedirs(frames, exist_ok=True)
-    for n, _ in todo:
+    for n in todo:
         if plan(n):
             # numbers, not a picture: no grading, and every channel at full resolution
             Image.open(os.path.join(out, n + '.png')).convert('RGB').save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=95, subsampling=0, optimize=True)
-    if all(plan(n) for n, _ in todo): log('into', frames + ':', ', '.join(n for n, _ in todo)); return
+    if all(plan(n) for n in todo): log('into', frames + ':', ', '.join(n for n in todo)); return
     # the colour frames and the depth go together, all of them, whatever was baked now: the skyline's
     # edge pixels are taken apart from all the frames at once (matte.py)
     looks = {}
-    for n, _ in jobs(cfg, size, aa, deck):
+    for n in jobs(cfg):
         f = os.path.join(out, 'real', n + '.png')
         if n == 'depth' or plan(n) or not os.path.exists(f): continue
         im = Image.open(f).convert('RGB')
         if n.startswith('day'): im = lift(im)
         looks[n] = np.asarray(im, dtype=np.float32) / 255.
-    # a place drawn by Blender: how much of each pixel the land covers it says itself, the same at
-    # every time (the day's)
+    # how much of each pixel the land covers Blender says itself, the same at every time (the day's)
     cover = None
-    if cfg.get('blender') and os.path.exists(os.path.join(out, 'day.cover.png')):
+    if os.path.exists(os.path.join(out, 'day.cover.png')):
         cover = np.asarray(Image.open(os.path.join(out, 'day.cover.png')).convert('L'), np.float32) / 255.
         # in a lake it is the lake that covers; what the lake mirrors is the depth map's to say
         d = np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')).astype(int)
@@ -337,7 +256,7 @@ def main():
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
-    log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n, _ in todo if plan(n)))
+    log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n in todo if plan(n)))
     # the artifacts that crept into bakes before, looked for before anyone has to find them by eye
     subprocess.run([sys.executable, '-I', os.path.join(HERE, 'qa.py'), a.place, '--frames', frames])
 

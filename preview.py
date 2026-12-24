@@ -2,7 +2,7 @@
 the app's baked frames inside, as one file.
 
 Usage: python3 -I preview.py OUT.html [--plans DIR] [--shots PREFIX [QUERY ...]]
-  --plans  the cloud deck's plans from DIR (PLACE-TIME-clouds.png, as lab.py renders them) where there
+  --plans  the cloud deck's plans from DIR (PLACE-TIME-clouds.png) where there
            is one, instead of the app's
   --shots  also saves the phone's screen for each QUERY, to check a change in the shader without a
            phone: scene (0..9, the order of the scene buttons), stage (0 off, 1 lock, 2 home),
@@ -21,6 +21,8 @@ PLACES = {
     'zermatt': dict(peak=10 / 11500, step=15, side=15.5, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85], peakAt=[-.0009, .2925], lockZoom=1.8, lockY=.12, lockSide=-15, pitch=4.05, deckAbove=5200 - 1650),
     'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
 }
+# what Place has by default
+for p in PLACES.values(): p.update({k: p.get(k, v) for k, v in dict(deckRows=[.015, .5], behindDeck=0, vfov=43.3).items()})
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
 THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55, 'overcastsunrise': 1, 'overcastevening': 1}
 CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0, 'overcastsunrise': .35, 'overcastevening': .5}

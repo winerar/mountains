@@ -25,7 +25,7 @@ TIMES = ['day', 'overcast', 'sunrise', 'overcastsunrise', 'evening', 'overcastev
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def disparity(im):
-    # as terrain.html writes it: 16 bits over red and green, 1 at 10 m, 0 the sky
+    # as blender/scene.py writes it: 16 bits over red and green, 1 at 10 m, 0 the sky
     a = np.asarray(im.convert('RGB')).astype(np.float32)
     return (a[..., 0] * 256 + a[..., 1]) / 65535.
 

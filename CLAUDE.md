@@ -21,7 +21,8 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
   same as `web/parallax.html`: change both together.
 - `app/.../wallpaper/` the WallpaperService, its GL thread (`Painter`), and setting it.
 - `app/.../settings/` the one screen, plain views.
-- The Python and JS at the root and `web/` are the tools; data goes to `data/`, ignored.
+- The Python at the root and `blender/` (the renderer) are the tools, `web/parallax.html` the
+  preview; data goes to `data/`, ignored.
 
 ## Rules (the goals are light, fast, smooth)
 
