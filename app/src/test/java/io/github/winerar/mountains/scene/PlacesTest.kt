@@ -28,6 +28,7 @@ class PlacesTest {
 		assertEquals(Time.Night, q.frame(Time.Twilight))
 		assertEquals(Time.Day, p.frame(Time.Day))
 		assertEquals(Time.Day, p.frame(Time.Overcast))
+		assertEquals(Time.Sunrise, p.frame(Time.OvercastEvening))
 	}
 
 	@Test
@@ -35,7 +36,7 @@ class PlacesTest {
 		val assets = File("src/main/assets")
 		for (p in PLACES) {
 			assertTrue(p.depthAsset, File(assets, p.depthAsset).isFile)
-			for (t in Time.entries) assertTrue(p.colorAsset(t), File(assets, p.colorAsset(t)).isFile)
+			for (t in Time.entries) for (f in listOfNotNull(p.colorAsset(t), p.cloudAsset(t), if (p.snowyTrees) p.snowyAsset(t) else null)) assertTrue(f, File(assets, f).isFile)
 		}
 	}
 }

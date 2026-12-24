@@ -3,9 +3,16 @@ package io.github.winerar.mountains.scene
 /**
  * The light a frame was baked in: [Twilight] is the blue hour, [Night] dark with stars. [clouds]: the
  * cloud the scene has in any weather, as Sky.clouds: a few clouds to catch the low sun's colours.
- * [Overcast] is the day with no sun on the land, under the same sky: Sky.light chooses it.
+ * The overcast ones have no sun on the land, under the same sky and its deck as their [clear] twin:
+ * Sky.light chooses them.
  */
-enum class Time(val clouds: Float) { Day(0f), Overcast(0f), Sunrise(0.35f), Evening(0.5f), Twilight(0f), Night(0f) }
+enum class Time(val clouds: Float, val clear: Time? = null) {
+	Day(0f), Sunrise(0.35f), Evening(0.5f), Twilight(0f), Night(0f),
+	Overcast(0f, Day), OvercastSunrise(0.35f, Sunrise), OvercastEvening(0.5f, Evening);
+
+	/** This light once the clouds hide the sun; in the twilight and at night there is none to hide. */
+	val sunless: Time get() = entries.firstOrNull { it.clear == this } ?: this
+}
 
 /**
  * A view baked from the tools in this repository: one frame per [times], all from the same
@@ -51,7 +58,7 @@ data class Place(
 	 */
 	fun frame(time: Time): Time = when {
 		time in times -> time
-		time == Time.Overcast -> Time.Day
+		time.clear != null -> frame(time.clear)
 		time == Time.Twilight && Time.Night in times -> Time.Night
 		time != Time.Day && Time.Sunrise in times -> Time.Sunrise
 		else -> times.first()
@@ -64,7 +71,7 @@ data class Place(
 	val depthAsset get() = "frames/$id-depth.png"
 
 	/** The cloud deck over the frame for [time], as web/terrain.html's cloudtex draws it. */
-	fun cloudAsset(time: Time) = "frames/$id-${frame(time).let { if (it == Time.Overcast) Time.Day else it }.name.lowercase()}-clouds.jpg"
+	fun cloudAsset(time: Time) = "frames/$id-${frame(time).let { it.clear ?: it }.name.lowercase()}-clouds.jpg"
 }
 
 /** The rows of a cloud asset: the deck's height over the eye per metre ahead, at its bottom and top (bake.json's cloudq). */
@@ -91,7 +98,7 @@ val PLACES = listOf(
 	// the north end of Zermatt in winter: the village, the forest, the Matterhorn 11.5 km off
 	// mist hangs over the forest a couple of kilometres up the valley, in front of the mountain's foot
 	Place(
-		"zermatt", listOf(Time.Day, Time.Overcast, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 11_500f, step = 15f, side = 15.5f,
+		"zermatt", Time.entries, peak = 10f / 11_500f, step = 15f, side = 15.5f,
 		mist = Mist(distance = 1_500f, y = 0.06f, height = 0.09f, amount = 0.85f),
 		// the Vispa runs about 45 m below the camera and 600 m off: its ripples are small and far
 		horizon = -0.089f, eye = 45f, snowyTrees = true, peakAt = -0.0009f to 0.2925f,
@@ -103,7 +110,7 @@ val PLACES = listOf(
 	// the Riffelsee and its mirror: stones stand in the lake 20 m off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", listOf(Time.Day, Time.Overcast, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night), peak = 10f / 7_300f, step = 1.5f, side = 1.2f,
+		"riffelsee", Time.entries, peak = 10f / 7_300f, step = 1.5f, side = 1.2f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
 		// the lake and its stones stay at the foot of the lock screen: a step aside
 		// would tear them, so the camera only comes closer

@@ -22,12 +22,14 @@ PLACES = {
     'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
 }
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
-THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55}
-CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0}
-NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'day': 'день', 'overcast': 'пасмурный день', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55, 'overcastsunrise': 1, 'overcastevening': 1}
+CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0, 'overcastsunrise': .35, 'overcastevening': .5}
+# the frames with no sun on the land, and the clear ones whose deck they have
+CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
+NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'day': 'день', 'overcast': 'пасмурный день', 'overcastsunrise': 'пасмурный рассвет', 'overcastevening': 'пасмурный вечер', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
 
 # the scene buttons' order
-SCENES = [(place, t) for place in ['riffelsee', 'zermatt'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [('riffelsee', 'overcast'), ('zermatt', 'overcast')]
+SCENES = [(place, t) for place in ['riffelsee', 'zermatt'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [(place, t) for t in CLEAR for place in ['riffelsee', 'zermatt']]
 SCENES = [(p, t) for p, t in SCENES if os.path.exists(os.path.join(FRAMES, f'{p}-{t}.jpg'))]
 
 def url(im, fmt, **kw):
@@ -46,8 +48,8 @@ def build(out, plans=None, full=()):
     scenes, depths = [], {}
     for place, t in SCENES:
         dim = Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB')
-        p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]; p['sunny'] = 0 if t == 'overcast' else 1
-        deck = 'day' if t == 'overcast' else t   # an overcast day has the day's sky
+        p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]; p['sunny'] = 0 if t in CLEAR else 1
+        deck = CLEAR.get(t, t)
         cf = os.path.join(FRAMES, f'{place}-{deck}-clouds.jpg')
         if plans and os.path.exists(os.path.join(plans, f'{place}-{deck}-clouds.png')): cf = os.path.join(plans, f'{place}-{deck}-clouds.png')
         # the deck's plan as it is: it is numbers, and a clear sky where there is none

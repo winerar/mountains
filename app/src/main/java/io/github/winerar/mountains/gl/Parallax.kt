@@ -61,7 +61,7 @@ class Parallax {
 		upload(tex[0], color, GLES30.GL_LINEAR)
 		upload(tex[2], depth, GLES30.GL_NEAREST)
 		mipmaps(tex[0])
-		glow(tex[6], tex[0], color)
+		glow(tex[6], tex[0], color, sunny)
 		deck(tex[3], clouds)
 		hasNext = false
 	}
@@ -71,7 +71,7 @@ class Parallax {
 		sunnyNext = if (sunlit) 1f else 0f
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
-		glow(tex[7], tex[1], color)
+		glow(tex[7], tex[1], color, sunnyNext)
 		deck(tex[4], clouds)
 		hasNext = true
 	}
@@ -94,7 +94,7 @@ class Parallax {
 	}
 
 	/** Draws the glow of the frame in [of] into [id], a quarter its size: it is soft. */
-	private fun glow(id: Int, of: Int, frame: Bitmap) {
+	private fun glow(id: Int, of: Int, frame: Bitmap, sunny: Float) {
 		val w = frame.width / 4
 		val h = frame.height / 4
 		GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -111,6 +111,10 @@ class Parallax {
 		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, of)
 		GLES30.glUniform1i(GLES30.glGetUniformLocation(glowProgram, "col"), 0)
 		GLES30.glUniform2f(GLES30.glGetUniformLocation(glowProgram, "src"), frame.width.toFloat(), frame.height.toFloat())
+		GLES30.glUniform1f(GLES30.glGetUniformLocation(glowProgram, "sunny"), sunny)
+		GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[2])
+		GLES30.glUniform1i(GLES30.glGetUniformLocation(glowProgram, "dep"), 2)
 		quad()
 		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 	}
@@ -179,7 +183,7 @@ class Parallax {
 		GLES30.glUniform4f(u.getValue("clkBox"), inside * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
 		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home * shot.first)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
-		val thick = when (time) { Time.Day, Time.Overcast -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
+		val thick = when (time) { Time.Day, Time.Overcast -> 0.55f; Time.Sunrise, Time.Evening, Time.OvercastSunrise, Time.OvercastEvening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
 		quad()
@@ -671,7 +675,7 @@ void main() {
     // pixel, a thin line round the mountain
     if (cov == 0. && !water) back = c;
     vec3 land = water ? c : max(c - back * sk, 0.);
-    // overcast: no sun on the ground. By day there is a frame baked so; the others make do: The sunlit slopes and the shaded ones even out, by the frame
+    // overcast: no sun on the ground. While the sun is up there is a frame baked so; the twilight and the night make do: the sunlit slopes and the shaded ones even out, by the frame
     // blurred, which is how much light falls about here; the colours go flat; lit windows stay warm
     if (sunny > 0. && (v > 0. || water)) {
       float l = dot(land, LUM), lit = dot(textureLod(col, clamp(uvOf(p), vec2(0), vec2(1)), 5.).rgb, LUM);
@@ -853,8 +857,9 @@ void main() {
 		const val GLOW = """#version 300 es
 precision highp float;
 in vec2 sp; out vec4 o;
-uniform sampler2D col;
+uniform sampler2D col, dep;
 uniform vec2 src;
+uniform float sunny;
 void main() {
   // the frame's rows run down, and so do this picture's
   vec2 uv = sp * .5 + .5;
@@ -862,7 +867,11 @@ void main() {
   vec3 bl = vec3(0);
   for (int i = 0; i < 12; i++) {
     float a = float(i) * 2.39996, r = (4. + 22. * sqrt(float(i) / 12.)) * px;
-    bl += max(textureLod(col, clamp(uv + vec2(cos(a), -sin(a)) * r / src, vec2(0), vec2(1)), 1.).rgb - .82, 0.) * (1. - r / (30. * px));
+    vec2 t = clamp(uv + vec2(cos(a), -sin(a)) * r / src, vec2(0), vec2(1));
+    // the sky of a frame baked under an overcast is a clear one, not to be seen, and lights nothing:
+    // its sunset lay red along the mountain's edges
+    vec2 d = texture(dep, t).rg;
+    if (sunny > 0. || d.r + d.g > 0.) bl += max(textureLod(col, t, 1.).rgb - .82, 0.) * (1. - r / (30. * px));
   }
   o = vec4(bl / 12. * 6. * vec3(1., .86, .72), 1.);
 }

@@ -120,7 +120,7 @@ function tex(unit, img, filter, wrap, mip){
 }
 // as Parallax.glow: the frame's glow, a quarter its size, on unit 6
 const glowTex = gl.createTexture(), fbo = gl.createFramebuffer();
-function drawGlow(w, h){
+function drawGlow(w, h, sunny){
   gl.activeTexture(gl.TEXTURE0 + 6); gl.bindTexture(gl.TEXTURE_2D, glowTex);
   for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
   for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
@@ -128,6 +128,7 @@ function drawGlow(w, h){
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glowTex, 0);
   gl.viewport(0, 0, w >> 2, h >> 2); gl.useProgram(glowProg);
   gl.uniform1i(gl.getUniformLocation(glowProg, "col"), 0); gl.uniform2f(gl.getUniformLocation(glowProg, "src"), w, h);
+  gl.uniform1i(gl.getUniformLocation(glowProg, "dep"), 1); gl.uniform1f(gl.getUniformLocation(glowProg, "sunny"), sunny);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(prog);
 }
@@ -162,7 +163,7 @@ async function show(i){
   // the cloud deck's plan wraps round across, as its pattern does
   // mipmapped as in the app: the snowflakes are lit by the frame blurred
   tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
-  drawGlow(c.width, c.height);
+  drawGlow(c.width, c.height, s.sunny);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(VFOV / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));

@@ -196,7 +196,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, decode(place.cloudAsset(time)), place.frame(time) != Time.Overcast, fade)
+		load(place, color, decode(place.cloudAsset(time)), place.frame(time).clear == null, fade)
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height

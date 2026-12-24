@@ -43,8 +43,10 @@ class SkyTest {
 		assertEquals(Time.Overcast, Sky.of(clouds = false, fog = false, snow = true).light(Time.Day))
 		// between a few clouds there is sun
 		assertEquals(Time.Day, Sky.of(clouds = true, fog = false, snow = false).light(Time.Day))
-		// the other lights have no such frame
-		assertEquals(Time.Evening, Sky.of(3, 100f, 30_000f, 0f).light(Time.Evening))
+		assertEquals(Time.OvercastEvening, Sky.of(3, 100f, 30_000f, 0f).light(Time.Evening))
+		assertEquals(Time.OvercastSunrise, Sky.of(3, 100f, 30_000f, 0f).light(Time.Sunrise))
+		// no sun to hide
+		assertEquals(Time.Night, Sky.of(3, 100f, 30_000f, 0f).light(Time.Night))
 	}
 
 	@Test
