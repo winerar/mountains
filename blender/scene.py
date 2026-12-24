@@ -425,7 +425,7 @@ def ground_material(near=False):
         held.inputs['From Min'].default_value = .5; held.inputs['From Max'].default_value = .62
         # the cap's ice hangs on walls the old snow slides off
         ice = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.012, 6., (1., 1., .3), .7), .5), 500.)), ice.inputs['Value'])
-        ice.inputs['From Min'].default_value = A.snowline + 520.; ice.inputs['From Max'].default_value = A.snowline + 680.
+        ice.inputs['From Min'].default_value = A.snowline + 320.; ice.inputs['From Max'].default_value = A.snowline + 480.
         hold = math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', hold, ice.outputs['Result']), left.outputs['Result'])
     mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)

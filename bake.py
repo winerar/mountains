@@ -255,7 +255,8 @@ def main():
         if clear in looks: looks[n] = np.where(open_sky[..., None], looks[clear], looks[n])
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
-        Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)
+        # full colour: at half of it the sky's blue ran into the reeds and the thin branches beside it
+        Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, subsampling=0, optimize=True, progressive=True)
     log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n in todo if plan(n)))
     # the artifacts that crept into bakes before, looked for before anyone has to find them by eye
     subprocess.run([sys.executable, '-I', os.path.join(HERE, 'qa.py'), a.place, '--frames', frames])

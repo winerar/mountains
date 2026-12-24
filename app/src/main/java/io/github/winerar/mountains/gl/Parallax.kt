@@ -579,6 +579,9 @@ void main() {
   vec3 sky = colAt(vec2(0., .35 * src.y));
   bool water = wet(p);
   if (water) v = disp(p);
+  // how much of the sky the water shows here, and that sky: ripples mix it with a reed's image or a ridge's
+  float wsk = water && v == 0. ? 1. : 0.;
+  vec3 wback = c;
   if (life > 0.) {
     vec3 c0 = colAt(p);
     // open sky: no land within a few pixels. A ridge's edge blends sky and rock, and must stay still
@@ -593,19 +596,22 @@ void main() {
       // reflection over a tall streak, a little to the sides too, at taps jittered from pixel to
       // pixel so a long streak is a smear and not a stack of copies. A bright light breaks up into
       // glints along its streak, each wavelet catching it for a moment
-      vec3 m = c * 2.; float mw = 2.;
+      vec3 m = c * 2., ms = c * 2. * wsk; float mw = 2., mws = 2. * wsk;
       float j = hash(floor(p / px) + 3.7), gl = 0.;
       // a streak shorter than a pixel is no streak
       for (int k = 0; k < 6 && rp.w > .7 * px; k++) {
         float o = (float(k) + j) / 6. - .5;
         vec2 t = p + vec2(o * .3, o * 2.) * rp.w;
-        if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
+        if (wet(t)) { vec3 ct = colAt(t); m += ct; mw += 1.; if (disp(t) == 0.) { ms += ct; mws += 1.; } gl = max(gl, dot(ct, vec3(.3, .5, .2))); }
       }
       vec3 mm = m / mw;
       float glint = step(.93, hash(floor(p / px) + floor(time * 6.) * 7.1)) * smoothstep(1.5 * px, 6. * px, rp.w);
       // by day there is no light in the water to break up, only snow
       if (dot(sky, LUM) < .3) mm += max(gl - dot(mm, vec3(.3, .5, .2)) - .08, 0.) * glint * 2.5 * vec3(1., .95, .85);
-      c = mix(c, mm * mix(1., rp.z, .85), life);
+      float facet = mix(1., rp.z, .85);
+      c = mix(c, mm * facet, life);
+      ms = mix(wback * wsk, ms / mw * facet, life); wsk = mix(wsk, mws / mw, life);
+      wback = ms / max(wsk, 1e-3);
     }
     // stars twinkle fast in a dark open sky, lit windows breathe slowly: a point brighter than its
     // neighbours. A gap of daylight between dark branches is no star, nor is a sunlit rock
@@ -668,19 +674,21 @@ void main() {
   if (cl > 0.) {
     float over = smoothstep(.45, .9, cl);
     // an edge pixel, part sky, is clouded in part; the lake, where it mirrors the sky
-    float sk = water ? (disp(p) == 0. ? 1. : 0.) : 1. - cov;
+    float sk = water ? wsk : 1. - cov;
+    if (water) back = wback;
     // its land and its sky apart: clouds laid over the two mixed left the blue behind them in the
     // pixel, a thin line round the mountain
     if (cov == 0. && !water) back = c;
-    vec3 land = water ? c : max(c - back * sk, 0.);
+    vec3 land = max(c - back * sk, 0.);
     // overcast: no sun on the ground. While the sun is up there is a frame baked so; the twilight and the night make do: the sunlit slopes and the shaded ones even out, by the frame
     // blurred, which is how much light falls about here; the colours go flat; lit windows stay warm
     if (sunny > 0. && (v > 0. || water)) {
       float l = dot(land, LUM), lit = dot(textureLod(col, clamp(uvOf(p), vec2(0), vec2(1)), 5.).rgb, LUM);
-      vec3 dull = mix(vec3(l), land, .35) * vec3(.97, 1., 1.05) * pow(clamp(.5 / max(lit, .05), .4, 2.2), .5) * .86;
-      land = mix(land, dull, over * (lsk > .1 ? .9 : .25) * sunny);
+      vec3 even = vec3(.97, 1., 1.05) * pow(clamp(.5 / max(lit, .05), .4, 2.2), .5) * .86;
+      float dull = over * (lsk > .1 ? .9 : .25) * sunny;
+      land = mix(land, mix(vec3(l), land, .35) * even, dull);
+      if (water) back = mix(back, mix(vec3(dot(back, LUM)), back, .35) * even, dull);
     }
-    if (water) { back = land; land *= 1. - sk; }
     // a mountain far behind the deck, whose clouds pass before its slopes
     bool before = v < deck.z;
     // in the water, thin reeds' mirror images stand before it: the depth map's whole pixels of them

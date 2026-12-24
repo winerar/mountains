@@ -47,7 +47,7 @@ def take_apart(depth, frames, coverage=None):
     eight = np.ones((3, 3), bool)
     to_sky = ndimage.distance_transform_edt(ground)
     to_ground = ndimage.distance_transform_edt(sky)
-    band = (ground & (to_sky <= BAND) & ~water) | (sky & (to_ground <= BAND))
+    band = (ground & (to_sky <= BAND)) | (sky & (to_ground <= BAND))
     # the nearest pixel well inside each layer, for its own colour
     _, (fy, fx) = ndimage.distance_transform_edt(~ndimage.binary_erosion(ground, eight, CLEAN), return_indices=True)
     _, (by, bx) = ndimage.distance_transform_edt(~ndimage.binary_erosion(sky, eight, CLEAN), return_indices=True)
@@ -65,14 +65,18 @@ def take_apart(depth, frames, coverage=None):
     # the renderer's own count is exact: the guess took a sunlit snow rim, brighter than the face a
     # few pixels in, for a pixel the sky shows through, and brightened it to make up, a pale line the
     # phone's moves showed over the sky
-    if coverage is not None: a = coverage[ys, xs].astype(float)
+    # what a lake mirrors it does not count: a reed's image against the sky's is told by its colour, and an
+    # image is wholly the one or the other. Left blended, the blue of a clear sky stood between the
+    # stalks under an overcast
+    mirrored = water[ys, xs]
+    if coverage is not None: a = np.where(mirrored & ground[ys, xs], a, coverage[ys, xs])
     # only the outermost mountain pixel may turn out to be sky: deeper in, a mountain as pale as the sky
     # behind it would be holed
     a = np.where(ground[ys, xs] & (to_sky[ys, xs] > 1), np.maximum(a, MIN_A), a)
 
     alpha = ground.astype(float)
     alpha[ys, xs] = a
-    layer = alpha >= MIN_A
+    layer = alpha >= np.where(water & ground & (to_sky <= 1.5), .5, MIN_A)
     out_d = depth.copy()
     # sky pixels the mountain covers in part join it, at its nearest pixel's depth
     joined = layer & sky
