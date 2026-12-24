@@ -226,10 +226,11 @@ function tick(){
 }
 tick(); setInterval(tick, 10000);
 
-show(+(ask.get("scene") || 0)).then(() => {
+// the snowflakes' shapes, on unit 8
+load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINEAR, 0, true); return show(+(ask.get("scene") || 0)); }).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8);
   let faced = false;
   document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -259,13 +260,13 @@ show(+(ask.get("scene") || 0)).then(() => {
     gl.uniform1f(U("zoom"), Math.pow(scene.lockZoom || 1, 1 - e));
     gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, pk[0] * srcH, (ly + (pk[1] - ly) * e) * srcH);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), fixedTime ?? (now * .01) % 97);
-    gl.uniform1f(U("fade"), 0);
+    gl.uniform1f(U("fade"), 0); gl.uniform1f(U("sunny"), scene.sunny);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
     // as the app's Sky: snow brings its clouds and some fog with it
     const sn = snow && !reduce ? .7 : 0;
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
     // and the scene's own few clouds at dawn and dusk
-    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, .95 * sn, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
+    gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
     gl.uniform2f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove); gl.uniform3f(U("deckQ"), ...DECK);
     gl.uniform1i(U("grade"), grade);
     // as Places.kt: the clock over the summit, its digits' feet behind it; CLOCK_W wide, half as tall

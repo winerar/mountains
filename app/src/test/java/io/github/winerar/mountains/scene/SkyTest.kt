@@ -10,12 +10,12 @@ class SkyTest {
 	@Test
 	fun snowNeverFallsFromAClearSky() {
 		val s = Sky.of(clouds = false, fog = false, snow = true)
-		assertTrue(s.clouds >= 0.95f * s.snow)
+		assertTrue(s.clouds >= Sky.OVERCAST)
 		assertTrue(s.fog > 0f)
 		// a service may say snow with a clear sky; the sky is clouded all the same
 		val w = Sky.of(code = 75, cover = 0f, visibility = 30_000f, windKmh = 10f)
 		assertEquals(1f, w.snow, 1e-6f)
-		assertTrue(w.clouds >= 0.95f)
+		assertTrue(w.clouds >= Sky.OVERCAST)
 		assertThrows(IllegalArgumentException::class.java) { Sky(clouds = 0f, snow = 0.5f) }
 	}
 
@@ -30,11 +30,21 @@ class SkyTest {
 		// it is always winter here: rain falls as snow, as heavy as the rain, and whitens the trees
 		val rain = Sky.of(63, 80f, 9_000f, 20f)
 		assertEquals(0.65f, rain.snow, 1e-6f)
-		assertTrue(rain.clouds >= Sky.OVERCAST * rain.snow)
+		assertTrue(rain.clouds >= Sky.OVERCAST)
 		assertTrue(rain.fog >= Sky.SNOW_FOG * rain.snow)
 		assertEquals(0.65f, rain.trees, 1e-6f)
 		// thick haze is fog too
 		assertTrue(Sky.of(1, 20f, 1_000f, 0f).fog == 1f)
+	}
+
+	@Test
+	fun anOvercastDayHasNoSunOnTheLand() {
+		assertEquals(Time.Overcast, Sky.of(3, 100f, 30_000f, 0f).light(Time.Day))
+		assertEquals(Time.Overcast, Sky.of(clouds = false, fog = false, snow = true).light(Time.Day))
+		// between a few clouds there is sun
+		assertEquals(Time.Day, Sky.of(clouds = true, fog = false, snow = false).light(Time.Day))
+		// the other lights have no such frame
+		assertEquals(Time.Evening, Sky.of(3, 100f, 30_000f, 0f).light(Time.Evening))
 	}
 
 	@Test

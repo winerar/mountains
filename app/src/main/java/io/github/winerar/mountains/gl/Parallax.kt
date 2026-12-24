@@ -28,27 +28,34 @@ class Parallax {
 	private var program = 0
 	private var glowProgram = 0
 	private val fbo = IntArray(1)
-	private val tex = IntArray(8)       // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow
+	private val tex = IntArray(9)       // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
+	/** How much of the sun's light is in the frame, and in the next: none in one baked under an overcast. */
+	private var sunny = 1f
+	private var sunnyNext = 1f
 	private val quad: ByteBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
 		asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
 	}
 	private val u = HashMap<String, Int>()
 
-	fun start() {
+	/** [flakes]: the snowflakes' shapes, flakes.py's sheet; recycled by the caller. */
+	fun start(flakes: Bitmap) {
 		program = link(VERTEX, FRAGMENT)
 		glowProgram = link(VERTEX, GLOW)
-		GLES30.glGenTextures(8, tex, 0)
+		GLES30.glGenTextures(9, tex, 0)
 		GLES30.glGenFramebuffers(1, fbo, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "glow", "glown")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "horizon", "eye", "mist", "weather", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "glow", "glown", "flk", "sunny")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
+		upload(tex[8], flakes, GLES30.GL_LINEAR)
+		mipmaps(tex[8])
 	}
 
-	/** Shows [color] with [depth] and its cloud deck [clouds] (none: a clear sky); all are recycled by the caller. */
-	fun frame(color: Bitmap, depth: Bitmap, clouds: Bitmap?) {
+	/** Shows [color], [sunlit] or baked under an overcast, with [depth] and its cloud deck [clouds] (none: a clear sky); all are recycled by the caller. */
+	fun frame(color: Bitmap, depth: Bitmap, clouds: Bitmap?, sunlit: Boolean) {
+		sunny = if (sunlit) 1f else 0f
 		srcW = color.width
 		srcH = color.height
 		upload(tex[0], color, GLES30.GL_LINEAR)
@@ -60,7 +67,8 @@ class Parallax {
 	}
 
 	/** Loads the frame to fade to, from the same camera, and its deck; [fade] in [draw] blends to them. */
-	fun next(color: Bitmap, clouds: Bitmap?) {
+	fun next(color: Bitmap, clouds: Bitmap?, sunlit: Boolean) {
+		sunnyNext = if (sunlit) 1f else 0f
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
 		glow(tex[7], tex[1], color)
@@ -81,6 +89,7 @@ class Parallax {
 		var t = tex[0]; tex[0] = tex[1]; tex[1] = t
 		t = tex[3]; tex[3] = tex[4]; tex[4] = t
 		t = tex[6]; tex[6] = tex[7]; tex[7] = t
+		sunny = sunnyNext
 		hasNext = false
 	}
 
@@ -128,7 +137,7 @@ class Parallax {
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
-		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown")
+		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
 		val focal = (srcH / 2f) / tan(Math.toRadians(VFOV_DEGREES / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -148,6 +157,7 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("grain"), 0.02f)
 		GLES30.glUniform1f(u.getValue("seed"), seed)
 		GLES30.glUniform1f(u.getValue("fade"), if (hasNext) fade else 0f)
+		GLES30.glUniform1f(u.getValue("sunny"), if (hasNext) sunny + (sunnyNext - sunny) * fade else sunny)
 		GLES30.glUniform1f(u.getValue("time"), seconds)
 		GLES30.glUniform1f(u.getValue("life"), shot.life)
 		GLES30.glUniform1f(u.getValue("snow"), shot.snow)
@@ -169,7 +179,7 @@ class Parallax {
 		GLES30.glUniform4f(u.getValue("clkBox"), inside * srcH, cy * srcH, CLOCK_W / 2f * srcH, CLOCK_W / 4f * srcH)
 		GLES30.glUniform1f(u.getValue("clkOn"), clock * shot.home * shot.first)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
-		val thick = when (time) { Time.Day -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
+		val thick = when (time) { Time.Day, Time.Overcast -> 0.55f; Time.Sunrise, Time.Evening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick)
 		quad()
@@ -243,6 +253,8 @@ uniform int grade;
 uniform sampler2D clk;   // the clock's face: white digits on clear
 uniform vec4 clkBox;     // its middle and half size in the frame, frame pixels, y up
 uniform float clkOn;
+uniform sampler2D flk;   // the snowflakes' shapes, four by four: how much of the light behind it each hides
+uniform float sunny;     // 1 a frame with the sun's light in it, 0 one baked under an overcast
 const vec3 LUM = vec3(.2126, .7152, .0722);
 vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * .5) / src.y); }
 vec3 depAt(vec2 q) { return texture(dep, uvOf(q)).rgb; }
@@ -632,6 +644,8 @@ void main() {
         float d = fbm(mm + vec2(time * .015, 0.)) + .35 * (noise(mm * 3.1 + vec2(time * .05, time * .01)) - .5);
         d = smoothstep(.42, .82, d) * band * cover * mist.w * life;
         vec3 mc = mix(sky, vec3(dot(sky, LUM)), .5) * 1.25 + .015;
+        // under an overcast the mist is lit by it, not by the blue behind it
+        mc = mix(mc, vec3(.985, 1., 1.02) * min(dot(sky, LUM) * 1.75 + .02, .66), smoothstep(.45, .9, weather.x));
         c = mix(c, mc, d);
       }
     }
@@ -651,15 +665,20 @@ void main() {
   vec3 w = vec3(ray.x, ray.y * cp + ray.z * sp, ray.z * cp - ray.y * sp);
   if (cl > 0.) {
     float over = smoothstep(.45, .9, cl);
-    // overcast: no sun on the ground. The sunlit slopes and the shaded ones even out, by the frame
-    // blurred, which is how much light falls about here; the colours go flat; lit windows stay warm
-    if (v > 0. || water) {
-      float l = dot(c, LUM), lit = dot(textureLod(col, clamp(uvOf(p), vec2(0), vec2(1)), 5.).rgb, LUM);
-      vec3 dull = mix(vec3(l), c, .35) * vec3(.97, 1., 1.05) * pow(clamp(.5 / max(lit, .05), .4, 2.2), .5) * .86;
-      c = mix(c, dull, over * (lsk > .1 ? .9 : .25));
-    }
     // an edge pixel, part sky, is clouded in part; the lake, where it mirrors the sky
     float sk = water ? (disp(p) == 0. ? 1. : 0.) : 1. - cov;
+    // its land and its sky apart: clouds laid over the two mixed left the blue behind them in the
+    // pixel, a thin line round the mountain
+    if (cov == 0. && !water) back = c;
+    vec3 land = water ? c : max(c - back * sk, 0.);
+    // overcast: no sun on the ground. By day there is a frame baked so; the others make do: The sunlit slopes and the shaded ones even out, by the frame
+    // blurred, which is how much light falls about here; the colours go flat; lit windows stay warm
+    if (sunny > 0. && (v > 0. || water)) {
+      float l = dot(land, LUM), lit = dot(textureLod(col, clamp(uvOf(p), vec2(0), vec2(1)), 5.).rgb, LUM);
+      vec3 dull = mix(vec3(l), land, .35) * vec3(.97, 1., 1.05) * pow(clamp(.5 / max(lit, .05), .4, 2.2), .5) * .86;
+      land = mix(land, dull, over * (lsk > .1 ? .9 : .25) * sunny);
+    }
+    if (water) { back = land; land *= 1. - sk; }
     if (sk > 0.) {
       // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
       float a = (w.x * w.x + w.z * w.z) / 1.272e7;
@@ -692,21 +711,22 @@ void main() {
       }
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
-      float sh = over > 0. ? smoothstep(0., .4, over * 1.45 - pl.b) * smoothstep(-.02, .06, w.y) : 0.;
+      float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - pl.b) * smoothstep(-.03, .01, w.y) : 0.;
       if (over > 0.) {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
         // where it is thin, at a patch's edge, the light comes through
         sheet *= 1. + .55 * (1. - sh) * (1. - .5 * pl.b);
         // the low sun's colours come through it, faint
         sheet *= mix(vec3(1.), back / max(dot(back, LUM), 1e-3), .45 * clamp((back.r - back.b) * 2., 0., 1.));
-        c = mix(c, sheet, sh * sk * (water ? .85 : 1.));
+        back = mix(back, sheet, sh * (water ? .85 : 1.));
         // the deck's own clouds stand before it while it closes, their sunny sides going grey
         cc = mix(cc, grey * (.35 + .95 * dot(cc, LUM)), over * .8);
       }
-      c = mix(c, cc, a2 * sk * (water ? .85 : .95));
+      back = mix(back, cc, a2 * (water ? .85 : .95));
       a2 = max(a2, sh);
       veil = a2 * sk;
     }
+    c = land + back * sk;
   }
   if (fg > 0.) {
     // fog lies in the valley and thins upward: the way through it to this point, or out of its top
@@ -744,8 +764,9 @@ void main() {
   }
   // falling snow, in five sheets 2.5, 10, 25, 70 and 160 m off: a flake hides behind anything nearer, the
   // near ones fall faster across the screen, smear a little along their path in a frame's time and are
-  // out of the lens's focus, which stays on the mountain: few large pale discs, soft at the rim.
-  // Flakes differ: small grains, and loose clumps of a few lumps that tumble as they fall. Each is one
+  // out of the lens's focus, which stays on the mountain: a few large ones, soft.
+  // Flakes differ: far off they are grains, nearer clumps of crystals caught together, each of its own
+  // shape (flakes.py) and tumbling as it falls. Each is one
   // in a cell of a grid, and rows of them showed: so every sheet's grid is turned its own way, a flake
   // stands anywhere in its cell that holds it whole, and the two far sheets, the thickest, are two grids each
   if (snow > 0.) {
@@ -773,35 +794,35 @@ void main() {
       float ph = time * (.8 + h3) + h * 20.;
       vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;
       // the smear: the frame's 1/30 s of the path, a little less, as a shutter would
-      float len = length(vel) / 30. * .3; vec2 dir = normalize(vel);
-      float r = disc ? (3.5 + 7. * h3 * h3) * px : (.4 + .75 * vl) * px * (.5 + .9 * h2 * h2 * h2 + .3 * h2);
+      float len = length(vel) / 30. * .15; vec2 dir = normalize(vel);
+      // many small and few large; a clump is mostly air between its arms, so larger for the same snow in it
+      float r = px * (disc ? 2.6 + 3.8 * h3 : i == 1 ? 1.1 + 3.4 * h2 * h2 : i == 2 ? .6 + 1.7 * h2 * h2 : (.3 + vl) * (.7 + .7 * h2 * h2));
+      bool clump = r > 1.1 * px;
       float room = max(.5 - .12 - (r + px + len * .5) / cs, 0.);
       vec2 ctr = (vec2(hash(id + 91.3), hash(id + 143.9)) * 2. - 1.) * room;
       vec2 l = (fr - ctr) * grid * cs - vec2(sin(ph) * .12, sin(ph * .7) * .04) * cs;
-      l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
       float a;
-      if (disc) {
-        // the same light over a wider disc is paler
-        float d = length(l) / r;
-        a = (1. - smoothstep(.55, 1., d)) * .8 * sqrt(3.5 * px / r);
-      } else if (h3 < .55 || r < 1.5 * px) {
-        a = 1. - smoothstep(r * .45, r + px, length(l));
-      } else {
-        // a clump: lumps of different sizes round the middle, turning
-        float rot = time * (h3 - .75) * 3. + h * 6.28;
+      if (clump) {
+        float rot = time * (h3 - .5) * 2.4 + h * 44., cr = cos(rot), sr = sin(rot);
+        // seen edge on and full face by turns
+        vec2 lie = vec2(1., .62 + .38 * abs(cos(time * (.5 + h2) + h3 * 9.)));
+        vec2 cell = floor(vec2(fract(h * 91.7), fract(h2 * 57.3)) * 4.);
+        // the copy of the shape as small as it is drawn; the nearest a little out of focus
+        float lod = log2(max(64. / r * view.y / 2400., 1.)) + (disc ? 1. : 0.);
         a = 0.;
-        for (int k = 0; k < 4; k++) {
-          float ak = rot + float(k) * 1.9 + h2 * 3.;
-          vec2 o = vec2(cos(ak), sin(ak) * .7) * r * (.35 + .45 * fract(h * float(k + 3) * 7.1));
-          float rk = r * (.45 + .35 * fract(h2 * float(k + 5) * 3.3));
-          a = max(a, 1. - smoothstep(rk * .4, rk + px, length(l - o)));
+        for (int k = 0; k < 3; k++) {
+          // what falls past close by smears a little
+          vec2 t = mat2(cr, -sr, sr, cr) * (l - dir * len * (disc ? float(k - 1) * .4 : 0.)) / (r * lie);
+          if (max(abs(t.x), abs(t.y)) < 1.) a += textureLod(flk, (cell + .5 + t * .5) * .25, lod).r;
+          if (!disc) { a *= 3.; break; }
         }
-        // a lacy edge, not a disc
-        vec2 lr = mat2(.8, -.6, .6, .8) * l;
-        a *= .72 + .28 * noise(lr / (1.6 * px) + h * 50.);
+        // light goes round inside a clump and comes out of its gaps too: more solid than its ice
+        a = 1. - pow(1. - min(a / 3., 1.), disc ? 3.2 : 4.);
+      } else {
+        l -= dir * clamp(dot(l, dir), -len * .5, len * .5);
+        // the smear spreads a flake's light, it does not add to it
+        a = (1. - smoothstep(r * .3, r + .6 * px, length(l))) * min(1., r / (r + len * .5) * 1.6);
       }
-      // the smear spreads a flake's light, it does not add to it
-      a *= min(1., r / (r + len * .5) * 1.6);
       c = mix(c, flake * (.85 + .25 * h2), a * (.6 + .4 * h3) * min(snow * 1.3, 1.) * (v == 0. ? 1. - .4 * smoothstep(.1, .3, lsk) : 1.));
     }
   }
@@ -810,7 +831,8 @@ void main() {
     vec2 uv = uvOf(p);
     vec3 bl = texture(glow, uv).rgb;
     if (fade > 0.) bl = mix(bl, texture(glown, uv).rgb, fade);
-    c += bloom * bl;
+    // the glow of a bright clear sky does not come through the overcast over it: it tinted the clouds
+    c += bloom * bl * (1. - .9 * veil * smoothstep(.45, .9, weather.x));
   }
   if (grade > 0) c = graded(c);
   // screen off: a dim, cold silhouette

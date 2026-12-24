@@ -85,7 +85,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!egl.start() || !egl.attach(surface)) return@onGl
 		if (!started) {
 			// a shader the driver will not build leaves a still wallpaper, not a crash loop
-			started = runCatching { parallax.start() }.isSuccess
+			started = runCatching { checkNotNull(decode("flakes.png")).let { parallax.start(it); it.recycle() } }.isSuccess
 			if (!started) { egl.detach(); return@onGl }
 		}
 		val p = place
@@ -196,7 +196,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, decode(place.cloudAsset(time)), fade)
+		load(place, color, decode(place.cloudAsset(time)), place.frame(time) != Time.Overcast, fade)
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
@@ -222,14 +222,14 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 	}
 
-	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, fade: Boolean) {
+	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, sunlit: Boolean, fade: Boolean) {
 		if (fade) {
-			parallax.next(color, clouds)
+			parallax.next(color, clouds, sunlit)
 			fadeStart = SystemClock.uptimeMillis()
 		} else {
 			val depth = decode(place.depthAsset)
 			if (depth != null) {
-				parallax.frame(color, depth, clouds)
+				parallax.frame(color, depth, clouds, sunlit)
 				depth.recycle()
 				loaded = place.id
 				fadeStart = -1L

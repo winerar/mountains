@@ -27,6 +27,7 @@ class PlacesTest {
 		val q = p.copy(times = listOf(Time.Day, Time.Night))
 		assertEquals(Time.Night, q.frame(Time.Twilight))
 		assertEquals(Time.Day, p.frame(Time.Day))
+		assertEquals(Time.Day, p.frame(Time.Overcast))
 	}
 
 	@Test

@@ -22,9 +22,13 @@ PLACES = {
     'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
 }
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
-THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7}
-CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0}
-NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'day': 'день', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55}
+CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0}
+NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'day': 'день', 'overcast': 'пасмурный день', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+
+# the scene buttons' order
+SCENES = [(place, t) for place in ['riffelsee', 'zermatt'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [('riffelsee', 'overcast'), ('zermatt', 'overcast')]
+SCENES = [(p, t) for p, t in SCENES if os.path.exists(os.path.join(FRAMES, f'{p}-{t}.jpg'))]
 
 def url(im, fmt, **kw):
     b = io.BytesIO(); im.save(b, fmt, **kw)
@@ -39,22 +43,21 @@ def build(out, plans=None, full=()):
     frag = kt[i:kt.index('"""', i)]
     i = kt.index('const val GLOW = """') + len('const val GLOW = """')
     glow = kt[i:kt.index('"""', i)]
-    scenes = []
-    for place in ['riffelsee', 'zermatt']:
+    scenes, depths = [], {}
+    for place, t in SCENES:
         dim = Image.open(os.path.join(FRAMES, f'{place}-depth.png')).convert('RGB')
-        depths = {}
-        for t in ['sunrise', 'day', 'evening', 'twilight', 'night']:
-            p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]
-            cf = os.path.join(FRAMES, f'{place}-{t}-clouds.jpg')
-            if plans and os.path.exists(os.path.join(plans, f'{place}-{t}-clouds.png')): cf = os.path.join(plans, f'{place}-{t}-clouds.png')
-            # the deck's plan as it is: it is numbers, and a clear sky where there is none
-            p['plan'] = url(Image.open(cf).convert('RGB') if os.path.exists(cf) else Image.new('RGB', (1, 1)), 'PNG')
-            dims = size(len(scenes))
-            if dims not in depths: depths[dims] = url(dim.resize(dims, Image.NEAREST), 'PNG', optimize=True)
-            color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize(dims, Image.LANCZOS)
-            scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[dims], **p))
+        p = dict(PLACES[place]); p['mist'] = p['mist'][:3] + [p['mist'][3] * THICK[t]]; p['clouds'] = CLOUDS[t]; p['sunny'] = 0 if t == 'overcast' else 1
+        deck = 'day' if t == 'overcast' else t   # an overcast day has the day's sky
+        cf = os.path.join(FRAMES, f'{place}-{deck}-clouds.jpg')
+        if plans and os.path.exists(os.path.join(plans, f'{place}-{deck}-clouds.png')): cf = os.path.join(plans, f'{place}-{deck}-clouds.png')
+        # the deck's plan as it is: it is numbers, and a clear sky where there is none
+        p['plan'] = url(Image.open(cf).convert('RGB') if os.path.exists(cf) else Image.new('RGB', (1, 1)), 'PNG')
+        dims = size(len(scenes))
+        if (place, dims) not in depths: depths[place, dims] = url(dim.resize(dims, Image.NEAREST), 'PNG', optimize=True)
+        color = Image.open(os.path.join(FRAMES, f'{place}-{t}.jpg')).convert('RGB').resize(dims, Image.LANCZOS)
+        scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[place, dims], **p))
     src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
-    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
+    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('__FLAKES__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'flakes.png')).convert('RGB'), 'PNG')).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
 
 SHOTS = r'''
 const { chromium } = require('playwright');
@@ -72,9 +75,6 @@ const [page, prefix, ...queries] = process.argv.slice(1);
   await b.close();
 })();
 '''
-
-# the scene buttons' order, as build lays them out
-SCENES = [(place, t) for place in ['riffelsee', 'zermatt'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']]
 
 def shots(page, prefix, queries):
     subprocess.run(['node', '-e', SHOTS, os.path.abspath(page), os.path.abspath(prefix), *queries], check=True, cwd=HERE)

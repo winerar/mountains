@@ -198,7 +198,7 @@ class SettingsActivity : Activity() {
 	private fun showScene() {
 		val look = prefs.look()
 		painter.act { it.look = look }
-		painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+		painter.scene(prefs.place, look.sky.light(prefs.timeNow()), look.sky.trees)
 		painter.clock(prefs.clock, DateFormat.is24HourFormat(this), prefs.second, locale())
 	}
 

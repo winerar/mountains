@@ -110,7 +110,7 @@ class MountainWallpaper : WallpaperService() {
 			painter.act { it.look = look }
 		}
 
-		private fun scene() = painter.scene(prefs.place, prefs.timeNow(), prefs.sky().trees)
+		private fun scene() = prefs.sky().let { painter.scene(prefs.place, it.light(prefs.timeNow()), it.trees) }
 
 		/** The clock as set, in the phone's language and its 12 or 24 hours, which may change while hidden. */
 		private fun clock() = painter.clock(prefs.clock, DateFormat.is24HourFormat(this@MountainWallpaper), prefs.second, resources.configuration.locales[0])

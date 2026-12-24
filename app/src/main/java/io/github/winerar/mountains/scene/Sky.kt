@@ -4,19 +4,24 @@ package io.github.winerar.mountains.scene
  * The weather on screen, each 0 to 1: [clouds] over the sky, [fog] closing in the distance,
  * [snow] falling, [wind] ruffling the water and driving the clouds, [trees] the snow still on the
  * trees: 1 just after a snowfall, gone a couple of days on. Snow never falls from a clear sky:
- * where it falls, the sky is overcast and the distance greys.
+ * where it falls, however lightly, the sky is overcast, and the distance greys.
  */
 data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f, val wind: Float = 0.3f, val trees: Float = 0f) {
 	init {
-		require(clouds >= OVERCAST * snow && fog >= SNOW_FOG * snow) { "snow from a clear sky" }
+		require((snow == 0f || clouds >= OVERCAST) && fog >= SNOW_FOG * snow) { "snow from a clear sky" }
 	}
 
 	/** Anything drifting or falling: frames must keep coming. */
 	val moving: Boolean get() = clouds > 0f || snow > 0f
 
+	/** The light by day under this much cloud: once it hides the sun, the land has no sunlit side and no shadows. */
+	fun light(time: Time): Time = if (time == Time.Day && clouds >= SUNLESS) Time.Overcast else time
+
 	companion object {
-		/** The least cloud and fog under falling snow, at its thickest. */
-		const val OVERCAST = 0.95f
+		private const val SUNLESS = 0.72f
+
+		/** The least cloud under any falling snow, and the least fog under it at its thickest. */
+		const val OVERCAST = 0.9f
 		const val SNOW_FOG = 0.3f
 
 		/** A sky built from the settings' switches. */
@@ -55,7 +60,7 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 		private fun settled(clouds: Float, fog: Float, snow: Float, wind: Float, trees: Float): Sky {
 			val s = snow.coerceIn(0f, 1f)
 			return Sky(
-				clouds = maxOf(clouds, OVERCAST * s).coerceIn(0f, 1f),
+				clouds = maxOf(clouds, if (s > 0f) OVERCAST else 0f).coerceIn(0f, 1f),
 				fog = maxOf(fog, SNOW_FOG * s).coerceIn(0f, 1f),
 				snow = s,
 				wind = wind.coerceIn(0f, 1f),
