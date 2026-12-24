@@ -69,7 +69,7 @@
       [4, 72, 1.2, 1.5, 2, 1]
     ],
     "times": {
-      "day": "sunaz=160&sunel=48&haze=1.5",
+      "day": "sunaz=165&sunel=36&haze=1.2",
       "overcast": "sunaz=160&sunel=48&haze=1.1&overcast=1",
       "sunrise": "sunaz=80&sunel=0.9&haze=1.2",
       "overcastsunrise": "sunaz=80&sunel=0.9&haze=1.4&overcast=1",

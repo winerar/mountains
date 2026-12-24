@@ -294,8 +294,14 @@ def ground_material(near=False):
         u = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, o['x0'] * m), mpp * o['w'])
         v = math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, o['y0'] * m), mpp * o['h']))
         ot = tex_at(nt, image(os.path.join(A.data, A.dem + '-ortho.png')), u, v)
-        mix = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, ot.outputs['Alpha'], mix.inputs['Factor'])
-        link(nt, base, mix.inputs['A']); link(nt, ot.outputs['Color'], mix.inputs['B']); base = mix.outputs['Result']
+        mix = new(nt, 'ShaderNodeMix', data_type='RGBA')
+        if A.snowline:
+            # its detail over the wide colour drawn half as strong again: forty kilometres of air and the
+            # satellite's own blur take that much off it
+            mix.clamp_factor = False
+            link(nt, math_node(nt, 'MULTIPLY', ot.outputs['Alpha'], 1.6), mix.inputs['Factor'])
+        else: link(nt, ot.outputs['Alpha'], mix.inputs['Factor'])
+        link(nt, base, mix.inputs['A']); link(nt, ot.outputs['Color'], mix.inputs['B']); base = vmath(nt, 'MAXIMUM', mix.outputs['Result'], (.008, .007, .005))
         if A.snowline:
             # woods and thickets, as the satellite sees them on a mountain burnt brown: green and dark
             # (Ararat's one birch wood stands on the smaller summit's flank)
@@ -404,14 +410,19 @@ def ground_material(near=False):
     if A.snowline and 'ribs_box' in P:
         # a summit's ribs and chutes (blender/prep.py): they turn the light on the snow and the rock both
         bx = P['ribs_box']
-        crest = tex_at(nt, image(os.path.splitext(A.prep)[0] + '-ribs.png', color=False), math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2])),
-                       math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))).outputs['Color']
+        ru = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2]))
+        rv = math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))
+        crest, chute = (tex_at(nt, image(os.path.splitext(A.prep)[0] + n, color=False), ru, rv).outputs['Color'] for n in ('-ribs.png', '-chutes.png'))
         rbump = new(nt, 'ShaderNodeBump'); rbump.inputs['Distance'].default_value = 1.
-        # they are the frost's work, and end below the snow: farther down the survey has the slopes as they are
+        # the frost's work, deep by the snow; farther down only the scree's low runnels, under what the
+        # survey can tell, and among them the lava's blocks and tongues
         up = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, up.inputs[0])
         high = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, up.outputs[2], high.inputs['Value'])
-        for f, v in (('From Min', A.snowline - EYE[1] - 650.), ('From Max', A.snowline - EYE[1] - 50.), ('To Min', 0.), ('To Max', 60.)): high.inputs[f].default_value = v
-        link(nt, math_node(nt, 'MULTIPLY', crest, high.outputs['Result']), rbump.inputs['Height']); link(nt, landN, rbump.inputs['Normal']); landN = rbump.outputs['Normal']
+        for f, v in (('From Min', A.snowline - EYE[1] - 650.), ('From Max', A.snowline - EYE[1] - 50.), ('To Min', 16.), ('To Max', 60.)): high.inputs[f].default_value = v
+        foot = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, up.outputs[2], foot.inputs['Value'])
+        for f, v in (('From Min', 100.), ('From Max', 900.), ('To Min', 0.), ('To Max', 26.)): foot.inputs[f].default_value = v
+        lava = math_node(nt, 'MULTIPLY', noise(.012, 9., rough=.68), foot.outputs['Result'])
+        link(nt, math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', crest, high.outputs['Result']), lava), rbump.inputs['Height']); link(nt, landN, rbump.inputs['Normal']); landN = rbump.outputs['Normal']
     bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .6; bump.inputs['Distance'].default_value = 1.
     link(nt, relief, bump.inputs['Height']); link(nt, landN, bump.inputs['Normal']); link(nt, bump.outputs['Normal'], rock.inputs['Normal'])
     # snow where the ground is not too steep to hold it, blown off the ribs, kept in the hollows and
@@ -467,6 +478,13 @@ def ground_material(near=False):
             gone = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, over, gone.inputs['Value'])
             gone.inputs['From Min'].default_value = 0.; gone.inputs['From Max'].default_value = .06
             hold = math_node(nt, 'MULTIPLY', hold, math_node(nt, 'SUBTRACT', 1., gone.outputs['Result']))
+            # early in the summer white streaks run on down the deepest chutes well under the line, narrower the
+            # lower: all the snow the smaller summit has left
+            thin = new(nt, 'ShaderNodeMapRange'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 5.), .5), 300.)), thin.inputs['Value'])
+            for f, v in (('From Min', A.snowline - 620.), ('From Max', A.snowline - 160.), ('To Min', 1.), ('To Max', .66)): thin.inputs[f].default_value = v
+            deep = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', chute, thin.outputs['Result']), deep.inputs['Value'])
+            deep.inputs['From Min'].default_value = 0.; deep.inputs['From Max'].default_value = .04
+            hold = math_node(nt, 'MAXIMUM', hold, deep.outputs['Result'])
     mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)
     # wind packed and fresh snow a shade apart, in drifts
