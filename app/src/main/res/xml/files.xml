@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The folder and not the file: FileProvider lends only what lies inside a path given here. -->
 <paths>
 	<cache-path
 		name="update"
-		path="update.apk" />
+		path="." />
 </paths>

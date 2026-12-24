@@ -151,8 +151,14 @@ class Updater(private val context: Context) {
 	fun byHand(f: File): Intent {
 		abandon()
 		journal.add("by hand")
+		val uri = try {
+			FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+		} catch (e: IllegalArgumentException) {
+			journal.add("by hand ${e.message.orEmpty()}")
+			throw Failed(Fail.Install)
+		}
 		return Intent(Intent.ACTION_VIEW)
-			.setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", f), "application/vnd.android.package-archive")
+			.setDataAndType(uri, "application/vnd.android.package-archive")
 			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 	}
 
