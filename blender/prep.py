@@ -123,6 +123,14 @@ def find_boulders(g, eye, fr, fa, fy, above, reach=300.):
     y = fy[ii, jj]
     return np.stack([x, y, z, size, above[ii, jj]], 1).astype(np.float32)
 
+def off_houses(data, dem, b, far=60.):
+    """which of the boulders lie well away from any house: in a village the survey's lumps are cars,
+    sheds and walls"""
+    p = os.path.join(data, dem + '-sb3.npz')
+    if not len(b) or not os.path.exists(p): return np.ones(len(b), bool)
+    from scipy.spatial import cKDTree
+    return cKDTree(np.load(p)['v'][:, [0, 2]]).query(b[:, [0, 2]])[0] > far
+
 def stones(g, eye, a0, f, w, want):
     """the stones set by hand in the lake before the camera, for a foreground: each [column of the
     frame, metres off, size, scan, turn in degrees], a quarter of it under the water"""
@@ -216,6 +224,7 @@ def main():
     wr = rings(20., far, math.radians(.5), 2.)
     wy = grid(g, eye, wr, wa, False)
     boulders = find_boulders(g, eye, fr, fa, fy, above)
+    boulders = boulders[off_houses(data, q['dem'], boulders)]
     boulders = np.concatenate([np.pad(boulders, ((0, 0), (0, 2)), constant_values=-1),
                                stones(g, eye, head, w / 2 / math.tan(math.radians(fov / 2)), w, conf.get('stones', []))])
     trees = np.zeros((0, 4), np.float32)

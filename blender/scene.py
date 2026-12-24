@@ -746,10 +746,9 @@ def tree_kinds():
         finish(f't{k:02d}', bm, larch_m); k += 1
     return col
 
-def tree_kind(T):
+def tree_kind(T, i):
     """the kind of each tree, as the renderer's treeKind: some 28 in a hundred larches, stone pines
-    for up to four in ten from 1800 m up to 2200, the rest spruce; then one of its shapes"""
-    i = np.arange(len(T))
+    for up to four in ten from 1800 m up to 2200, the rest spruce; then one of its shapes. I: the trees' numbers"""
     k = (np.sin(i * 12.9898 + 4.1) * 43758.5453) % 1; s = (np.sin(i * 78.233 + 1.3) * 24634.6345) % 1
     alt = T[:, 1]
     pine = k > 1 - .4 * np.clip((alt - 1800) / 400, 0, 1)
@@ -1266,16 +1265,18 @@ def trees():
     seen = np.zeros(len(T), bool)
     for eye, top in horizon(k):
         lim = np.minimum(top[i, j], top[i, j - 1]); seen |= np.isfinite(lim) & ((T[:, 1] + 1.2 * T[:, 3] - eye) / d >= lim - SIGHT)
-    T = T[(seen & (t <= a[-1])) | (d < 1500)]
+    # a tree's kind, girth and turn go by its number among them all: numbered after the cull, the whole forest
+    # was another one, and no longer the one in the frames baked before
+    i = np.nonzero((seen & (t <= a[-1])) | (d < 1500))[0]; T = T[i]
     print('trees in sight', len(T), 'of', len(P['trees']))
     if not len(T): return
     p = local(T[:, 0].astype(np.float64), T[:, 1].astype(np.float64), T[:, 2].astype(np.float64))
     me = bpy.data.meshes.new('tree-feet'); me.vertices.add(len(p)); me.vertices.foreach_set('co', p.astype(np.float32).ravel())
-    i = np.arange(len(T))
+    me.attributes.new('id', 'INT', 'POINT').data.foreach_set('value', i.astype(np.int32))
     wide = .85 + .3 * ((np.sin(i * 45.164) * 31758.5453) % 1)
     scale = np.stack([T[:, 3] * wide, T[:, 3] * wide, T[:, 3]], 1).astype(np.float32)
     sc = me.attributes.new('scale', 'FLOAT_VECTOR', 'POINT'); sc.data.foreach_set('vector', scale.ravel())
-    kd = me.attributes.new('kind', 'INT', 'POINT'); kd.data.foreach_set('value', tree_kind(T).astype(np.int32))
+    kd = me.attributes.new('kind', 'INT', 'POINT'); kd.data.foreach_set('value', tree_kind(T, i).astype(np.int32))
     ob = bpy.data.objects.new('trees', me); bpy.context.scene.collection.objects.link(ob)
     kinds = tree_kinds()
     gn = bpy.data.node_groups.new('forest', 'GeometryNodeTree')
