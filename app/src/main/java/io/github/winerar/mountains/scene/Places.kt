@@ -40,6 +40,8 @@ data class Place(
 	val eye: Float = 0f,
 	/** Whether each frame has a twin baked with fresh snow on the trees, mixed in as the weather says. */
 	val snowyTrees: Boolean = false,
+	/** A summer's view: what falls there is rain, not snow. */
+	val summer: Boolean = false,
 	val peakAt: Pair<Float, Float> = 0f to 0f,
 	val lockZoom: Float = 1f,
 	val lockY: Float = 0f,
@@ -133,7 +135,7 @@ val PLACES = listOf(
 	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes
 	Place(
 		"ararat", Time.entries, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
-		mist = Mist(distance = 25_000f, y = -0.02f, height = 0.03f, amount = 0.4f), horizon = -0.0195f, eye = 1.8f,
+		mist = Mist(distance = 25_000f, y = -0.02f, height = 0.03f, amount = 0.4f), horizon = -0.0195f, eye = 1.8f, summer = true,
 		// the higher summit stands right of the middle; the lock screen comes to it
 		peakAt = 0.152f to 0.155f, lockX = 0.05f, lockZoom = 1.4f, lockY = 0.12f, lockSide = 0f,
 		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.34f, behindDeck = 25_000f, vfov = 34.3f,

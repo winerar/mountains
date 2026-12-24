@@ -69,7 +69,7 @@
       [4, 72, 1.2, 1.5, 2, 1]
     ],
     "times": {
-      "day": "sunaz=160&sunel=48&haze=0.85",
+      "day": "sunaz=160&sunel=48&haze=1.5",
       "overcast": "sunaz=160&sunel=48&haze=1.1&overcast=1",
       "sunrise": "sunaz=80&sunel=0.9&haze=1.2",
       "overcastsunrise": "sunaz=80&sunel=0.9&haze=1.4&overcast=1",
@@ -77,9 +77,6 @@
       "overcastevening": "sunaz=282&sunel=0.8&haze=1.4&overcast=1",
       "twilight": "sunaz=275&sunel=-4.5&haze=1.0",
       "night": "sunaz=275&sunel=-18&haze=0.8&moon=0.006"
-    },
-    "gullies": [
-      [39.68, 44.36, 11000, 75]
-    ]
+    }
   }
 }

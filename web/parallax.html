@@ -54,7 +54,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
       <button id="prev" aria-label="Предыдущий стол">←</button>
       <button id="next" aria-label="Следующий стол">→</button>
       <button id="lifeBtn" aria-pressed="true">Жизнь: вкл</button>
-      <button id="snowBtn" aria-pressed="false">Снегопад: выкл</button>
+      <button id="snowBtn" aria-pressed="false">Осадки: выкл</button>
       <button id="cloudBtn" aria-pressed="false">Облака: выкл</button>
       <button id="fogBtn" aria-pressed="false">Туман: выкл</button>
       <button id="gradeBtn">Стиль: естественный</button>
@@ -183,7 +183,7 @@ function setStage(n){
 $("lockBtn").onclick = () => setStage(unlockTo === 2 ? 1 : 2);
 $("powerBtn").onclick = () => setStage(unlockTo === 0 ? 1 : 0);
 $("lifeBtn").onclick = () => { life = !life; $("lifeBtn").textContent = "Жизнь: " + (life ? "вкл" : "выкл"); $("lifeBtn").setAttribute("aria-pressed", life); };
-$("snowBtn").onclick = () => { snow = !snow; $("snowBtn").textContent = "Снегопад: " + (snow ? "вкл" : "выкл"); $("snowBtn").setAttribute("aria-pressed", snow); };
+$("snowBtn").onclick = () => { snow = !snow; $("snowBtn").textContent = "Осадки: " + (snow ? "вкл" : "выкл"); $("snowBtn").setAttribute("aria-pressed", snow); };
 $("cloudBtn").onclick = () => { clouds = !clouds; $("cloudBtn").textContent = "Облака: " + (clouds ? "вкл" : "выкл"); $("cloudBtn").setAttribute("aria-pressed", clouds); };
 $("fogBtn").onclick = () => { fog = !fog; $("fogBtn").textContent = "Туман: " + (fog ? "вкл" : "выкл"); $("fogBtn").setAttribute("aria-pressed", fog); };
 $("gradeBtn").onclick = () => { grade = (grade + 1) % GRADES.length; $("gradeBtn").textContent = "Стиль: " + GRADES[grade]; };
@@ -265,9 +265,9 @@ load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINE
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), fixedTime ?? (now * .01) % 97);
     gl.uniform1f(U("fade"), 0); gl.uniform1f(U("sunny"), scene.sunny);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
-    // as the app's Sky: snow brings its clouds and some fog with it
+    // as the app's Sky: snow (a summer's rain) brings its clouds and some fog with it
     const sn = snow && !reduce ? .7 : 0;
-    gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), sn * eL);
+    gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), scene.summer ? 0 : sn * eL); gl.uniform1f(U("rain"), scene.summer ? sn * eL : 0);
     // and the scene's own few clouds at dawn and dusk
     gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), Math.max(fog ? fogAmount : 0, .3 * sn), .3);
     gl.uniform3f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove, scene.behindDeck ? 10 / scene.behindDeck : 0); gl.uniform3f(U("deckQ"), ...scene.deckRows, DECK_SPAN);

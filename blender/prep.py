@@ -173,42 +173,6 @@ def eave_drifts(data, dem, x, z, step=.5):
     inside = (x > x0) & (z > z0) & (x < x0 + W * step) & (z < z0 + H * step)
     return np.where(inside, bank[j, i], 0.).astype(np.float32)
 
-def gullies(g, boxes, x, z, step=11.):
-    """metres to take off the slopes: the ravines the rain and meltwater have cut, which a height map
-    of 90 m has as smooth cones. The water is let run over the ground, each cell's to its lowest
-    neighbour, and cuts by how much of it comes together and how steep it falls: so the ravines branch
-    upwards and lie in the map's own hollows. boxes: [lat, lon, metres round it, how deep]"""
-    from scipy import ndimage
-    cut = np.zeros(x.shape, np.float32)
-    for n, (lat, lon, half, deep) in enumerate(boxes):
-        px, pz = g.merc(lat, lon); N = int(2 * half / step); at = (np.arange(N) + .5) * step - half
-        X, Z = np.meshgrid(px + at, pz + at)
-        h = bilinear(g.dem, X / g.m - .5, Z / g.m - .5).astype(np.float64)
-        rng = np.random.default_rng(700 + n)
-        # what the map does not know, the ground's own unevenness, tells the water where to start
-        rough = sum(ndimage.gaussian_filter(rng.normal(size=h.shape), k) * k * a for k, a in ((1.5, 3.), (4., 5.), (10., 8.)))
-        low = h + rough; taken = np.zeros_like(h)
-        sy, sx = np.gradient(ndimage.gaussian_filter(h, 60 / step), step); steep = ramp(.08, .4, np.hypot(sx, sy))
-        nb = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]
-        for turn in range(2):
-            f = low - taken; best = np.zeros_like(f); to = np.arange(N * N).reshape(N, N)
-            idx = to.copy()
-            for a, b in nb:
-                d = (f - np.roll(f, (-a, -b), (0, 1))) / math.hypot(a, b); m = d > best
-                best[m] = d[m]; to[m] = np.roll(idx, (-a, -b), (0, 1))[m]
-            t = to.ravel().tolist(); w = [1.] * (N * N)
-            for c in np.argsort(-f, axis=None).tolist():
-                if t[c] != c: w[t[c]] += w[c]
-            w = np.array(w).reshape(N, N) * step * step
-            # a trickle's runnel, a stream's ravine: the more water, the deeper and the wider
-            k = np.clip(np.log(w / 1500.) / np.log(1500.), 0, 1)
-            taken = sum(a * ndimage.gaussian_filter(np.where(k > lo, k, 0), r) * r for lo, r, a in ((0., .8, .9), (.35, 1.8, .9), (.6, 3.5, .8))) * steep * deep
-        e = np.minimum(np.arange(N), np.arange(N)[::-1]) / N; taken *= ramp(0, .08, np.minimum(e[:, None], e[None, :]))
-        u, v = (x - px + half) / step - .5, (z - pz + half) / step - .5; ok = (u > 0) & (v > 0) & (u < N - 1) & (v < N - 1)
-        # the unevenness itself too, a little of it
-        cut[ok] += (bilinear(taken, u[ok], v[ok]) - .35 * bilinear(rough * steep, u[ok], v[ok])).astype(np.float32)
-    return cut
-
 def reeds(g, eye, head, w, fov, want, rng):
     """reeds in the shallows, clumps of them as x, y, z of the foot and the height: along the ponds'
     shores a few metres deep where the camera looks, and the stands set by hand, each [metres right,
@@ -347,8 +311,7 @@ def main():
         from scipy import ndimage
         dip = ndimage.gaussian_filter(g.dem, 200 / g.m) - ndimage.gaussian_filter(g.dem, 25 / g.m)
         inside = (fx > 0) & (fz > 0) & (fx < g.meta['w'] * g.m) & (fz < g.meta['h'] * g.m)
-        cut = gullies(g, conf.get('gullies', []), fx, fz); fy = (fy - cut).astype(np.float32)
-        relief['fine_dip'] = (np.where(inside, bilinear(dip, fx / g.m - .5, fz / g.m - .5), 0) * .25 + cut).astype(np.float32)
+        relief['fine_dip'] = np.where(inside, bilinear(dip, fx / g.m - .5, fz / g.m - .5), 0).astype(np.float32)
         relief['reeds'] = reeds(g, eye, head, w, fov, conf.get('reeds', []), rng)
         trees = plain_trees(g, data, q['dem'], eye, head, fov, rng)
         print(len(relief['reeds']), 'clumps of reeds')

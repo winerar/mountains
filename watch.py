@@ -177,14 +177,11 @@ def run_blender(b, log):
     for i, f in enumerate(frames):
         name, when = str(f.get('name', '')), str(f.get('time', ''))
         if not FRAMES.match(name) or when not in conf[place]['times']: raise ValueError('bad frame ' + name)
-        tq = dict(kv.split('=', 1) for kv in conf[place]['times'][when].split('&'))
-        cmd = ['-P', os.path.join(SRC, 'blender', 'scene.py'), '--',
-               prep, os.path.join(OUT, name + '.png'), '--data', data, '--tex', os.path.join(SRC, 'blender', 'tex'), '--dem', q['dem'],
-               '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
+        # the place's own light as a bake has it; what the request gives comes later and wins
+        cmd = ['-P', os.path.join(SRC, 'blender', 'scene.py'), '--', prep, os.path.join(OUT, name + '.png'),
+               '--data', data, '--tex', os.path.join(SRC, 'blender', 'tex'), '--dem', q['dem'], *bake.blender_args(conf[place], when)]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
         if os.path.exists(sb3): cmd += ['--buildings', sb3]
-        for k, kind in (('lights', float), ('moon', float), ('overcast', int)):
-            if k in tq: cmd += ['--' + k, str(kind(tq[k]))]
         for k, kind in (('samples', int), ('scale', int), ('exposure', float), ('key', float), ('tsnow', int)):
             if k in f: cmd += ['--' + k, str(kind(f[k]))]
         if 'crop' in f:

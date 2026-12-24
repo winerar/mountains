@@ -26,6 +26,7 @@
 	<string name="pages_silent">your launcher does not say which home screen is open (it sends %1$s): the view cannot turn, and the clock shows on every screen</string>
 	<string name="life_title">water, clouds and lights move</string>
 	<string name="snowfall_title">snow falls</string>
+	<string name="rainfall_title">rain falls</string>
 	<string name="grade_title">look</string>
 	<string name="grade_natural">natural</string>
 	<string name="grade_cinema">cinema</string>

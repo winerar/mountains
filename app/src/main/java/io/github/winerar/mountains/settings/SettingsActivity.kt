@@ -344,7 +344,7 @@ class SettingsActivity : Activity() {
 			// by hand: the weather from the switches; snow brings its own clouds
 			root.addView(toggle(R.string.clouds_title, prefs.clouds) { prefs.clouds = it })
 			root.addView(toggle(R.string.fog_title, prefs.fog) { prefs.fog = it })
-			root.addView(toggle(R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
+			root.addView(toggle(if (prefs.place.summer) R.string.rainfall_title else R.string.snowfall_title, prefs.snowfall) { prefs.snowfall = it })
 		}
 
 		root.addView(link(R.string.set_live) {

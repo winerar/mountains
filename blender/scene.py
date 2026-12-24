@@ -320,11 +320,11 @@ def ground_material(near=False):
         # the lava's brown under the blue of forty kilometres of air came out mauve; with the thin
         # pasture on it, it is an olive grey
         olive = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); olive.inputs['Factor'].default_value = 1.
-        link(nt, clay.outputs['Result'], olive.inputs['A']); olive.inputs['B'].default_value = (.9, 1., .72, 1)
+        link(nt, clay.outputs['Result'], olive.inputs['A']); olive.inputs['B'].default_value = (.8, 1., .76, 1)
         # the ravines hold the scrub and the dark scree, the ribs between them are bare and pale
         ga = new(nt, 'ShaderNodeAttribute'); ga.attribute_name = 'dip'
         gm = new(nt, 'ShaderNodeMapRange'); link(nt, ga.outputs['Fac'], gm.inputs['Value'])
-        for f, v in (('From Min', -6.), ('From Max', 22.), ('To Min', 1.2), ('To Max', .55)): gm.inputs[f].default_value = v
+        for f, v in (('From Min', -6.), ('From Max', 22.), ('To Min', 1.05), ('To Max', .85)): gm.inputs[f].default_value = v
         shaded = vmath(nt, 'SCALE', olive.outputs['Result']); link(nt, gm.outputs['Result'], shaded.node.inputs['Scale'])
         link(nt, shaded, hsv.inputs['Color'])
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
@@ -414,11 +414,11 @@ def ground_material(near=False):
         da = new(nt, 'ShaderNodeAttribute'); da.attribute_name = 'dip'
         # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its
         # ice; and no gully keeps it more than so far under the line
-        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 22.), -300.), 480.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
+        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 18.), -250.), 250.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
         # the edge itself frayed by rocks and runnels, down the slope more than across it
         # and the cap over 4500 m is a glacier's, whole
-        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 350.), 0.), 1.5))
-        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.022, 6., (1., 1., .3), .7), .5), 900.))
+        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 480.), 0.), 1.5))
+        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.01, 9., (1., 1., .15), .75), .5), 1800.))
         left = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, lift), left.inputs['Value'])
         left.inputs['From Min'].default_value = A.snowline; left.inputs['From Max'].default_value = A.snowline + 90.
         # ice and old snow hold on steeper ground than the winter's
@@ -864,15 +864,18 @@ def reed_kinds():
     for v in range(10):
         last = v >= 5   # last year's: bare straw, the leaves gone
         rng = np.random.default_rng(500 + v); parts = {0: [], 1: [], 2: []}
-        def blade(root, to, bend, w, m, n=5):
-            """a strip from root along to, its tip pulled over by bend, w across at its foot"""
+        def blade(root, to, bend, w, m, n=5, stem=False):
+            """a strip from root along to, its tip pulled over by bend, w to either side at its foot. A stem is two
+            crossed: one strip seen edge on was thinner than a pixel, and the depth map lost it in places"""
             t = np.linspace(0, 1, n + 1)[:, None]; c = root + to * t + bend * t ** 2.2
-            side = np.cross(to, rng.normal(size=3)); side /= np.linalg.norm(side); q = side * w * (1 - t ** 2 * .9)
-            for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]])
+            side = np.cross(to, rng.normal(size=3)); side /= np.linalg.norm(side)
+            for s in (side, np.cross(to, side) / np.linalg.norm(to)) if stem else (side,):
+                q = s * w * (1 - t ** 2 * (.4 if stem else .9))
+                for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]])
         for _ in range(26):
             a, q = rng.uniform(0, 2 * math.pi), .24 * math.sqrt(rng.random()); root = np.array([q * math.cos(a), q * math.sin(a), 0.])
             H = rng.uniform(.65, 1.); lean = np.array([rng.normal(.02 if last else .14, .05), rng.normal(0, .05), H]); old = last or rng.random() < .15
-            blade(root, lean, np.array([.02 if last else .12, 0, 0]), .0022, int(old))
+            blade(root, lean, np.array([.02 if last else .12, 0, 0]), .003, int(old), stem=True)
             for t in np.arange(.2, .97, .11) if not last else (.4, .7):
                 f = rng.uniform(0, 2 * math.pi); L = rng.uniform(.18, .32) if not last else .08
                 blade(root + lean * t, np.array([L * .5 * math.cos(f) + (.02 if last else .13), L * .6 * math.sin(f), L * .8]), np.array([.14, 0, -L * .6]), .0068, int(old or rng.random() < .06), 4)

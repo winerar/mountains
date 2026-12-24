@@ -87,6 +87,7 @@ def take_apart(depth, frames, coverage=None):
     out_d[..., 2] = np.where(water, 255, np.where(layer, np.clip(np.round(alpha * FULL), 1, FULL), 0)).astype(np.uint8)
 
     ly, lx, ty, tx = ridge_over_ridge(disp, water)
+    wy, wx, vy, vx = water_by_land(out_d)
     m = band & layer; my, mx = np.nonzero(m)
     s = band & ~layer; sy, sx = np.nonzero(s)
     am = alpha[my, mx][:, None]
@@ -105,6 +106,7 @@ def take_apart(depth, frames, coverage=None):
         # the sky beside it: the sky's own, from a little further out
         c[sy, sx] = clear(by[sy, sx], bx[sy, sx])
         c[ly, lx] = c[ty, tx]
+        c[wy, wx] = c[vy, vx]
         out[n] = c
     return out_d, out
 
@@ -132,3 +134,14 @@ def ridge_over_ridge(disp, water):
         ys.append(y[ok]); xs.append(x[ok]); ty.append(sy[ok]); tx.append(sx[ok])
     if not ys: return [np.zeros(0, int)] * 4
     return [np.concatenate(a) for a in (ys, xs, ty, tx)]
+
+def water_by_land(depth):
+    """the water's pixels beside what stands in it: a reed's stalk is one pixel in the depth map and,
+    blended, three in the colours. The two on either side stayed with the water when the phone moved the
+    stalk, a dashed ghost of it where it had stood. Returns them and the nearest clean water's to take
+    their colours from."""
+    water = depth[..., 2] == 255; disp = depth[..., 0] * 256. + depth[..., 1]
+    beside = ndimage.binary_dilation(~water & (disp > 0), np.ones((3, 3), bool))
+    y, x = np.nonzero(water & beside)
+    _, (vy, vx) = ndimage.distance_transform_edt(~(water & ~beside), return_indices=True)
+    return y, x, vy[y, x], vx[y, x]

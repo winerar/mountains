@@ -36,7 +36,8 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 		/**
 		 * The sky for a WMO weather code with the cloud cover (%), the visibility (m) and the
 		 * wind (km/h), as weather services report them, and [trees], the snow left on the trees.
-		 * The wallpaper is always winter: rain and drizzle fall as snow, as heavy as they are.
+		 * The view keeps its own season: rain, drizzle and snow all fall as snow there, or in a summer's
+		 * as rain, as heavy as they are.
 		 */
 		fun of(code: Int, cover: Float, visibility: Float, windKmh: Float, trees: Float = 0f): Sky {
 			val snow = when (code) {
