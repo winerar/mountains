@@ -1,1 +1,1 @@
-{"id": "reeds-1", "bake": {"place": "ararat", "only": "day,day-clouds"}}
+{"id": "clouds-riffelsee-all", "bake": {"place": "riffelsee", "only": "day-clouds,sunrise-clouds,evening-clouds,twilight-clouds,night-clouds"}}
