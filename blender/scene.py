@@ -179,7 +179,7 @@ def under_deck(nt, d):
     side = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'POWER', math_node(nt, 'MAXIMUM', to, 0.), 2.), DECK_SIDE), 1.)
     l = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', up, 2.), 1.), DECK_LIGHT * dim / 3.), side)
     c = new(nt, 'ShaderNodeCombineXYZ')
-    for i, k in enumerate((.95 - .15 * low, 1. - .02 * low, 1.07 + .2 * low)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
+    for i, k in enumerate((.95 - .08 * low, 1. - .01 * low, 1.07 + .1 * low)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
     return c.outputs[0]
 
 def air(nt, surface):

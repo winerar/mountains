@@ -4,15 +4,15 @@
     "depth": "sunaz=165&sunel=20",
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": true,
-    "blender": {"samples": 256, "key": {"day": 0.085, "overcast": 0.125, "sunrise": 0.055, "overcastsunrise": 0.06, "evening": 0.06, "overcastevening": 0.055, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
+    "blender": {"samples": 256, "key": {"day": 0.085, "overcast": 0.125, "sunrise": 0.055, "overcastsunrise": 0.075, "evening": 0.06, "overcastevening": 0.07, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
       "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
       "overcast": "sunaz=165&sunel=20&haze=0.9&overcast=1",
       "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
-      "overcastsunrise": "sunaz=105&sunel=0.5&haze=1.2&lights=0.6&overcast=1",
+      "overcastsunrise": "sunaz=105&sunel=0.5&haze=1.2&lights=0.5&overcast=1",
       "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
-      "overcastevening": "sunaz=228&sunel=-1&haze=1.1&lights=0.8&overcast=1",
+      "overcastevening": "sunaz=228&sunel=-1&haze=1.1&lights=0.65&overcast=1",
       "twilight": "sunaz=240&sunel=-4.5&haze=0.6&lights=1&exp=1.45",
       "night": "sunaz=240&sunel=-18&haze=0.4&lights=1&moon=0.006"
     }
