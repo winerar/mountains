@@ -145,7 +145,11 @@ def sky_colour(nt, d):
     through rose higher up; opposite, the pink belt over the earth's shadow"""
     s = sky_node(nt); link(nt, d, s.inputs[0]); c = s.outputs[0]
     k = max(0., 1. - abs(A.sunel + 1.) / 6.)
-    if k == 0.: return c
+    if k == 0.:
+        if not A.hazetop or A.sunel < 0: return c
+        # the dust lies under the summits: over them the summer's sky is a deep clean blue
+        deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1.3; link(nt, c, deep.inputs['Color'])
+        return deep.outputs[0]
     deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1 + .6 * k; link(nt, c, deep.inputs['Color']); c = deep.outputs[0]
     n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
     up = math_node(nt, 'MAXIMUM', sp.outputs[2], 0.)
@@ -164,9 +168,14 @@ def sky_colour(nt, d):
         m = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, weight, m.inputs['Factor'])
         link(nt, c, m.inputs['A']); link(nt, lit, m.inputs['B']); return m.outputs['Result']
     sunny = math_node(nt, 'MULTIPLY', step(to, 0., .8), step(up, .12, .5, .9 * k, 0.))
-    c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
-    belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .35, 1.)), step(up, .1, .42, .75 * k, 0.))
-    return tinted(c, [(0., (.75, .85, 1.35)), (.07, (2.2, .66, .72)), (.2, (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
+    if A.hazetop:
+        # over a plain, the whole of a sunset stands in the frame, as from Yeraskh: a narrow fire along
+        # the horizon, peach and mauve over it, and the blue of the coming night above the summits
+        c = tinted(c, [(0., (3.1, .85, .1)), (.055, (2.9, .98, .26)), (.1, (1.9, .92, .72)), (.165, (.95, .82, 1.1)), (.3, (.3, .55, 1.25))],
+                   math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .55)
+    else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
+    belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
+    return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
 
 def under_deck(nt, d):
     """the light of a closed deck of clouds from d: brightest overhead, a third of that at the horizon
@@ -202,7 +211,9 @@ def air(nt, surface):
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, ray, sep.inputs[0])
     comb = new(nt, 'ShaderNodeCombineXYZ')
     link(nt, sep.outputs[0], comb.inputs[0]); link(nt, sep.outputs[1], comb.inputs[1])
-    link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .03), comb.inputs[2])
+    # a plain's dust with the sun at the horizon lies in the earth's shadow: it has the mauve of the
+    # sky higher up, not the glow beside the sun
+    link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .17 if A.hazetop and A.sunel < 5 else .03), comb.inputs[2])
     em = new(nt, 'ShaderNodeEmission'); link(nt, (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
@@ -297,14 +308,20 @@ def ground_material(near=False):
     if A.snowline:
         # a summer's: the plain's fields green, the slopes over them burnt pale
         zs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, zs.inputs[0])
-        for key, low, high in (('Saturation', 1.15, .45), ('Value', 1.1, .62)):
+        for key, low, high in (('Saturation', .8, .75), ('Value', .75, .72)):
             m = new(nt, 'ShaderNodeMapRange'); link(nt, zs.outputs[2], m.inputs['Value'])
-            for f, v in (('From Min', 40.), ('From Max', 300.), ('To Min', low), ('To Max', high)): m.inputs[f].default_value = v
+            for f, v in (('From Min', 8.), ('From Max', 50.), ('To Min', low), ('To Max', high)): m.inputs[f].default_value = v
             link(nt, m.outputs['Result'], hsv.inputs[key])
         # the lava's brown under the blue of forty kilometres of air came out mauve; with the thin
         # pasture on it, it is an olive grey
         olive = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); olive.inputs['Factor'].default_value = 1.
-        link(nt, base, olive.inputs['A']); olive.inputs['B'].default_value = (.84, 1., .82, 1); link(nt, olive.outputs['Result'], hsv.inputs['Color'])
+        link(nt, base, olive.inputs['A']); olive.inputs['B'].default_value = (.98, 1., .74, 1)
+        # the ravines hold the scrub and the dark scree, the ribs between them are bare and pale
+        ga = new(nt, 'ShaderNodeAttribute'); ga.attribute_name = 'dip'
+        gm = new(nt, 'ShaderNodeMapRange'); link(nt, ga.outputs['Fac'], gm.inputs['Value'])
+        for f, v in (('From Min', -6.), ('From Max', 22.), ('To Min', 1.2), ('To Max', .55)): gm.inputs[f].default_value = v
+        shaded = vmath(nt, 'SCALE', olive.outputs['Result']); link(nt, gm.outputs['Result'], shaded.node.inputs['Scale'])
+        link(nt, shaded, hsv.inputs['Color'])
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
     streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
@@ -390,8 +407,9 @@ def ground_material(near=False):
         zs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, zs.inputs[0]); far = vmath(nt, 'LENGTH', pos)
         alt = math_node(nt, 'ADD', math_node(nt, 'ADD', zs.outputs[2], float(EYE[1])), math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', far, far), .87 / (2 * 6371000.)))
         da = new(nt, 'ShaderNodeAttribute'); da.attribute_name = 'dip'
-        # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its ice
-        lift = math_node(nt, 'ADD', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 22.), -260.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
+        # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its
+        # ice; and no gully keeps it more than so far under the line
+        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 22.), -300.), 480.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
         # the edge itself frayed by rocks and runnels, down the slope more than across it
         # and the cap over 4500 m is a glacier's, whole
         lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 350.), 0.), 1.5))
@@ -402,7 +420,7 @@ def ground_material(near=False):
         held.inputs['From Min'].default_value = .5; held.inputs['From Max'].default_value = .62
         # the cap's ice hangs on walls the old snow slides off
         ice = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.012, 6., (1., 1., .3), .7), .5), 500.)), ice.inputs['Value'])
-        ice.inputs['From Min'].default_value = A.snowline + 380.; ice.inputs['From Max'].default_value = A.snowline + 520.
+        ice.inputs['From Min'].default_value = A.snowline + 520.; ice.inputs['From Max'].default_value = A.snowline + 680.
         hold = math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', hold, ice.outputs['Result']), left.outputs['Result'])
     mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)
@@ -811,7 +829,7 @@ def plain_kinds():
     """a plain's trees a metre tall: four poplars, narrow columns, and four broad crowns, willows and
     apricots, each of a few thousand leaf sprays in lumps with the sky between them"""
     col = bpy.data.collections.new('plain-kinds'); bark = tree_material('bark', (.09, .07, .05), bare=True)
-    greens = leaf_material('poplar', (.055, .1, .025)), leaf_material('willow', (.075, .115, .035))
+    greens = leaf_material('poplar', (.085, .15, .04)), leaf_material('willow', (.11, .17, .05))
     for v in range(8):
         rng = np.random.default_rng(400 + v); broad = v >= 4
         lumps = 34 if broad else 30; t = rng.random(lumps)
@@ -1680,6 +1698,10 @@ def tone(exr, png, back):
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
     c = px * (A.key / key) * 2 ** A.exposure
+    if A.snowline and A.sunel < -6:
+        # by the moon the eye sees next to no colour, and that blue: a summer's green stood out of the night
+        l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
+        k = .7 * np.clip(1 - (l - .3) / .5, 0, 1); c = c * (1 - k) + l * np.array([.72, .95, 1.45], np.float32) * k
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
     hot = np.clip(c - 1.5 * alpha, 0, None)
