@@ -20,7 +20,7 @@
     "depth": "sunaz=100&sunel=38",
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": false,
-  "blender": {"samples": 256, "key": {"day": 0.18, "overcast": 0.19, "sunrise": 0.14, "evening": 0.13, "twilight": 0.045, "night": 0.016}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.4, "twilight": 0.45, "night": 0.35}},
+  "blender": {"samples": 256, "key": {"day": 0.18, "overcast": 0.23, "sunrise": 0.14, "evening": 0.13, "twilight": 0.045, "night": 0.016}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.4, "twilight": 0.45, "night": 0.35}},
     "qaKnown": [[680, 680, 780, 780, "the Matterhorn's summit"]],
     "stones": [[1050, 22, 2.9, 0, 20], [890, 20.5, 1.0, 3, 80], [1190, 19.5, 0.6, 5, 200], [830, 24, 0.5, 2, 10]],
     "times": {
