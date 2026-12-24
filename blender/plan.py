@@ -94,13 +94,6 @@ def held(c):
     low = np.where(l > .4, .4 + .5 * (1 - np.exp(-(l - .4) / .5)), l)
     return c * (1 + (low / l - 1) * much)[..., None]
 
-def settled(plan):
-    """the few rays' grain out of a plan's clouds, H x W x (colour, opacity, depth): it stood along their
-    edges as a ragged fringe of dots, widest where the phone thins a cloud by its depth. Round across, as
-    the plan goes"""
-    soft = lambda v, s: ndimage.gaussian_filter(v, s, mode=('nearest', 'wrap'))
-    return np.stack([soft(plan[..., k], 1. if k < 4 else 3.) for k in range(5)], -1)
-
 def exposure(d, frame, depth, q, sky):
     """what turns the deck's light into the frame's: the clear sky is in both, at the same heights"""
     H, W = frame.shape[:2]; f = W / 2 / np.tan(np.radians(float(d['fov'])) / 2); pitch = float(d['pitch'])
@@ -121,7 +114,7 @@ def main():
     for n in ('deck', 'frame', 'depth', 'out'): ap.add_argument(n)
     ap.add_argument('--haze', type=float, default=.6); ap.add_argument('--gain', type=float, default=1.25)
     a = ap.parse_args(); d = np.load(a.deck)
-    light, al, deep = (d[k][::-1].astype(float) for k in ('light', 'alpha', 'deep')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
+    light, al, turn = (d[k][::-1].astype(float) for k in ('light', 'alpha', 'turn')); h, w = al.shape; up, q0, q1 = (float(d[k]) for k in ('up', 'q0', 'q1'))
     q = q1 - (np.arange(h) + .5) / h * (q1 - q0)
     row = lambda v: np.stack([np.interp(q, np.linspace(q0, q1, len(v)), v[:, k]) for k in range(3)], -1)
     sky, ice = row(d['sky']), row(d['ice'])
@@ -132,7 +125,13 @@ def main():
     # the air before a belt of clouds is the plain's haze, lit by the sky higher up, as the frame has it
     # (scene.py): by the fire at a sunset's horizon the clouds shone yellow before a dark mountain
     haze = np.stack([np.interp(np.maximum(q, .17), q[::-1], sky[::-1, i]) for i in range(3)], -1) if d['band'] else sky
-    lit = np.clip(light, 0, None) / np.maximum(al, 1e-3)[..., None] * T + haze[:, None] * (1 - T)
+    # out at a thin edge the light and the opacity, each with its own grain, make a colour only together with
+    # those round it
+    soft = lambda v: ndimage.gaussian_filter(v, 2., mode=('nearest', 'wrap')); light = np.clip(light, 0, None); thick = smooth(.2, .7, al)
+    near = soft(al); lit = np.stack([light[..., i] / np.maximum(al, 1e-3) * thick + soft(light[..., i]) / np.maximum(near, 1e-3) * (1 - thick) for i in range(3)], -1)
+    # the turn of the cloud nearest by, past its edge too, or the two would mix there
+    at = ndimage.distance_transform_edt(al < .5, return_distances=False, return_indices=True); turn = (np.clip(turn, 0, 1) / np.maximum(al, 1e-3))[tuple(at)]
+    lit = lit * T + haze[:, None] * (1 - T)
     al = al * (1 - smooth(70000, 130000, z))[:, None]   # gone into the haze before the horizon
     # toward a low sun the ice shines many times over its sky, which a frame shows as a burnt yellow: held
     # to where its colour still shows
@@ -141,12 +140,12 @@ def main():
     high = float(d['high']); T = air(high / q); wisp = curve(held((ice * T + sky * (1 - T)) * k)); thin = cirrus(w, q, up)
     # high ice stands far behind the mountain, never before it
     if d['band']: thin = thin * smooth(.1, .15, q)[:, None]
-    A = al + thin * (1 - al); C = curve(held(lit * k)) * al[..., None] + wisp[:, None] * (thin * (1 - al))[..., None]
-    # the wisps over the clouds stay however few there are
-    keep = np.where(al > .02, np.clip(deep * 1.5, 0, 1), thin > .02)
+    # the wisps apart, as light added to the sky: behind the clouds, they are there when a cloud is not
+    thin = np.asarray(Image.fromarray(thin.astype(np.float32)).resize((w, h // 4), Image.BOX))
+    more = np.clip(wisp - curve(held(sky * k / a.gain)), 0, None).reshape(h // 4, 4, 3).mean(1)
     # the overcast is soft: half as fine across is enough
     grey = overcast(w // 2, q, up, q0, q1); grey = np.asarray(Image.fromarray(grey.astype(np.float32)).resize((w, h), Image.BILINEAR))
-    P = settled(np.concatenate([C, np.stack([A, keep], -1)], -1)); out = np.concatenate([P[..., :3], np.dstack([P[..., 3:], grey])])
+    out = np.concatenate([curve(held(lit * k)) * al[..., None], np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 
 if __name__ == '__main__':

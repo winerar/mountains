@@ -87,8 +87,8 @@ def halos(img, d):
 
 def plan_sparks(path):
     a = np.asarray(Image.open(path).convert('RGB')).astype(np.float32) / 255.
-    h = a.shape[0] // 2
-    return int(((a[:h].max(2) - a[h:, :, 0]) > .1).sum())
+    h = a.shape[0] * 4 // 9   # the colour, the opacity under it, and the wisps last
+    return int(((a[:h].max(2) - a[h:2 * h, :, 0]) > .1).sum())
 
 def at_rev(rev, name):
     r = subprocess.run(['git', 'show', f'{rev}:app/src/main/assets/frames/{name}'], cwd=HERE, capture_output=True)

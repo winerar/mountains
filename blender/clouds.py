@@ -16,6 +16,9 @@ RE = 6371000.
 # all the clouds of a sheet: Cycles takes seconds to prepare each object's. A repeat of the deck is a
 # whole number of voxels, or a cloud on its edge would not meet itself
 SHEETS = ((3000., 16000., 8.), (16000., 45000., 25.), (45000., 100000., 50.))
+SKIN = 48.                        # metres in from a cloud's edge, and out, that the grid tells apart
+BILLOWS = ((95., 60.), (42., 30.), (19., 14.), (9., 7.))   # the edge's own, too fine for the grid: size and height, metres
+COARSE = 100.                     # metres a voxel of the grid that tells whose turn it is
 OPAQUE = .06                      # extinction a metre in the thick of it: opaque within some fifty metres
 
 def smooth(a, b, x):
@@ -77,24 +80,43 @@ def heap(rng, width, height, ragged, vox):
         if cell > 1.6 * vox: field += (.55 - 1.6 * np.abs(noise(rng, shape, cell / vox))) * amp * torn
     z = (np.arange(shape[2]) * vox).astype(np.float32)[None, None, :]
     floor = 70. + 26. * noise(rng, shape[:2] + [1], 300 / vox)
-    dens = np.clip(field / max(20., 1.4 * vox), 0, 1) * smooth(-30., 40., z - floor)
+    # how deep within the cloud, in metres about its edge: how dense is the material's to say
+    dens = np.clip(.5 + np.minimum(field, z - floor) / (2 * SKIN), 0, 1)
     dens[dens < .004] = 0.
     on = [np.nonzero(dens.any(tuple(k for k in range(3) if k != ax)))[0] for ax in range(3)]
     if not len(on[0]): return None
     a, b = [int(o[0]) for o in on], [int(o[-1]) + 1 for o in on]
     return dens[a[0]:b[0], a[1]:b[1], a[2]:b[2]], np.array(a) * vox - mid
 
-def material(k):
+def material():
+    """the droplets: dense within the grid's edge, which small billows break up, each size with smaller ones
+    on it, down to a few metres: in the grid they would take a hundred times the memory. And the same clouds
+    unlit, glowing by their turn in the order (turns): red so much, green all of it"""
     m = bpy.data.materials.new('cloud'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
-    at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_name = 'density'
-    mul = nt.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = k
-    sc = nt.nodes.new('ShaderNodeVolumeScatter'); sc.inputs['Color'].default_value = (1, 1, 1, 1)
+    new = nt.nodes.new; link = nt.links.new
+    def calc(op, a, b, clamp=False):
+        n = new('ShaderNodeMath'); n.operation = op; n.use_clamp = clamp
+        for s, v in zip(n.inputs, (a, b)):
+            if isinstance(v, (int, float)): s.default_value = v
+            else: link(v, s)
+        return n.outputs[0]
+    at = new('ShaderNodeAttribute'); at.attribute_name = 'density'; geo = new('ShaderNodeNewGeometry')
+    deep = calc('MULTIPLY', calc('SUBTRACT', at.outputs['Fac'], .5), 2 * SKIN)
+    for size, much in BILLOWS:
+        v = new('ShaderNodeTexVoronoi'); v.inputs['Scale'].default_value = 1. / size; link(geo.outputs['Position'], v.inputs['Vector'])
+        # more torn out than put on: what is put on past the cloud's edge hangs there as a ball
+        deep = calc('ADD', deep, calc('MULTIPLY', calc('SUBTRACT', .32, v.outputs['Distance']), much))
+    dens = calc('MULTIPLY', calc('DIVIDE', deep, 10., True), OPAQUE)
+    sc = new('ShaderNodeVolumeScatter'); sc.inputs['Color'].default_value = (1, 1, 1, 1); link(dens, sc.inputs['Density'])
     # droplets throw the light forward: the bright rims round a cloud before the sun. Milder than the
     # real .85, which only takes more bounces to come out as soft
     sc.inputs['Anisotropy'].default_value = .55
-    out = nt.nodes.new('ShaderNodeOutputMaterial')
-    nt.links.new(at.outputs['Fac'], mul.inputs[0]); nt.links.new(mul.outputs[0], sc.inputs['Density']); nt.links.new(sc.outputs[0], out.inputs['Volume'])
-    return m, mul
+    turn = new('ShaderNodeAttribute'); turn.attribute_name = 'turn'; hue = new('ShaderNodeCombineColor'); hue.inputs[1].default_value = 1.; link(turn.outputs['Fac'], hue.inputs[0])
+    dark = new('ShaderNodeVolumeAbsorption'); dark.inputs['Color'].default_value = (0, 0, 0, 1); link(dens, dark.inputs['Density'])
+    glow = new('ShaderNodeEmission'); link(hue.outputs[0], glow.inputs['Color']); link(dens, glow.inputs['Strength'])
+    flat = new('ShaderNodeAddShader'); link(dark.outputs[0], flat.inputs[0]); link(glow.outputs[0], flat.inputs[1])
+    out = new('ShaderNodeOutputMaterial'); link(sc.outputs[0], out.inputs['Volume'])
+    return m, lambda: link(flat.outputs[0], out.inputs['Volume'])
 
 def camera(ahead, wide):
     cam = bpy.data.cameras.new('plan'); ob = bpy.data.objects.new('plan', cam); sc = bpy.context.scene
@@ -111,12 +133,14 @@ def camera(ahead, wide):
     cam.custom_mode = 'INTERNAL'; cam.custom_shader = t
     return ob
 
-def volume(vdb, name, dens, vox, mat):
+def volume(vdb, name, dens, vox, turn, mat):
     g = vdb.FloatGrid(); step = 128
     for i in range(0, dens.shape[1], step): g.copyFromArray(dens[:, i:i + step].astype(np.float32) / 255, ijk=(0, i, 0), tolerance=.004)
     g.name = 'density'; g.gridClass = vdb.GridClass.FOG_VOLUME
     g.transform = vdb.createLinearTransform(voxelSize=vox)
-    path = os.path.join(bpy.app.tempdir, name + '.vdb'); vdb.write(path, grids=[g])
+    t = vdb.FloatGrid(); t.copyFromArray(np.repeat(turn[..., None], int(dens.shape[2] * vox / COARSE) + 2, 2).astype(np.float32)); t.name = 'turn'; t.gridClass = vdb.GridClass.FOG_VOLUME
+    t.transform = vdb.createLinearTransform(voxelSize=COARSE)
+    path = os.path.join(bpy.app.tempdir, name + '.vdb'); vdb.write(path, grids=[g, t])
     v = bpy.data.volumes.new(name); v.filepath = path; v.materials.append(mat)
     return v
 
@@ -155,6 +179,24 @@ def belt(rng, up):
         got.append((x, z, w / 2, w, h, 1.35, math.sqrt(4 * up / z)))
     return got
 
+def turns(got, up):
+    """each cloud's turn to come as the sky fills, 1 the first and toward 0 the last: every next one far
+    from those there. One behind another, as seen, comes after it, or the other gone would leave a bite in
+    it; those grown together come as one"""
+    n = len(got); x, z, w, h, wide = np.array([(c[0], c[1], c[3], c[4], c[6]) for c in got]).T
+    dx = abs((x[:, None] - x + SPAN / 2) % SPAN - SPAN / 2); half = w * wide / 2
+    one = np.hypot(dx / np.sqrt(wide[:, None] * wide), z[:, None] - z) < (w[:, None] + w) * .45
+    for _ in range(n): one = one | (one @ one)
+    group = one.argmax(1); low, high = up / z, (up + 1.3 * h) / z
+    over = (dx < half[:, None] + half) & (low[:, None] < high) & (low < high[:, None])
+    before = np.array([[bool((over[np.ix_(group == a, group == b)] & (z[group == b] < z[group == a][:, None])).any()) and a != b for b in range(n)] for a in range(n)])
+    apart = np.hypot(dx / 2500, 3 * (np.log(z)[:, None] - np.log(z))); left = sorted(set(group)); there = []; out = np.zeros(n)
+    while left:
+        free = [g for g in left if not before[g, left].any()] or [min(left, key=lambda g: z[group == g].min())]
+        g = max(free, key=lambda g: apart[np.ix_(group == g, there)].min() if there else -abs(math.log(z[g] / z.min()) - .4))
+        out[group == g] = 1 - .95 * len(there) / n; there += list(np.nonzero(group == g)[0]); left.remove(g)
+    return out
+
 def empty(got):
     """how bare the barest stretch of sky gets as the deck drifts by, against the whole: 0 as full, 1 bare"""
     near = [(x, w * h * wide / z ** 2) for x, z, _, w, h, _, wide in got if BAND or SHEETS[0][0] + 1500 < z < 18000]
@@ -166,12 +208,13 @@ def place(eye, ahead, cover, seed):
     the deck stand a repeat over too, past the other edge, for light and shade"""
     import openvdb as vdb
     rng = np.random.default_rng(seed); up = BASE - eye; side = 1500.; turn = math.atan2(-ahead[0], ahead[1])
-    mat, mul = material(OPAQUE)
+    mat, unlit = material()
     # bytes: the fine sheet is nearly a billion voxels
     grids = [np.zeros((int((SPAN + 2 * side) / v), int((b - a + 2 * side) / v), int(1900. / v)), np.uint8) for a, b, v in SHEETS]
     drop = lambda d: d * d / (2 * RE)   # the earth curves away beneath
     # of many skies the one that never goes bare for long
     sky = min((spots(np.random.default_rng([seed, k]), up, cover) for k in range(60)), key=empty)
+    order = turns(sky, up); cx, cz, cr = np.array([(c[0], c[1], c[2]) for c in sky]).T
     for x, z, _, w, h, torn, wide in sky:
         n = [a <= z < b for a, b, _ in SHEETS].index(True); a, _, vox = SHEETS[n]
         got = heap(rng, w, h, torn, vox)
@@ -186,14 +229,17 @@ def place(eye, ahead, cover, seed):
             if (lo >= hi).any(): continue
             g = G[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]]; np.maximum(g, dens[tuple(slice(l - t, u - t) for l, u, t in zip(lo, hi, at))], out=g)
     for n, ((a, b, vox), G) in enumerate(zip(SHEETS, grids)):
-        ob = bpy.data.objects.new(f'clouds{n}', volume(vdb, f'clouds{n}', G, vox, mat)); bpy.context.scene.collection.objects.link(ob)
+        # the turn of the cloud that is the nearest, all the way up
+        gx, gz = np.meshgrid(np.arange(int((SPAN + 2 * side) / COARSE) + 2) * COARSE - SPAN / 2 - side, np.arange(int((b - a + 2 * side) / COARSE) + 2) * COARSE + a - side, indexing='ij')
+        far = np.stack([np.hypot((gx - i + SPAN / 2) % SPAN - SPAN / 2, gz - j) / r for i, j, r in zip(cx, cz, cr)])
+        ob = bpy.data.objects.new(f'clouds{n}', volume(vdb, f'clouds{n}', G, vox, order[far.argmin(0)], mat)); bpy.context.scene.collection.objects.link(ob)
         tilt = math.atan2(drop(b) - drop(a), b - a)   # each sheet a tilted plane along the curve's chord
         x, z = -SPAN / 2 - side, a - side
         # the tilt first and then the turn: the other way round the deck leaned to a side, and its edges met askew
         ob.rotation_mode = 'XYZ'; ob.rotation_euler = (-tilt, 0, turn)
         ob.location = (ahead[1] * x + ahead[0] * z, -ahead[0] * x + ahead[1] * z, up - drop(a) + side * math.tan(tilt) - 70.)
     print('clouds', len(sky), 'near', sum(c[1] < SHEETS[0][1] for c in sky), 'empty', round(empty(sky), 2))
-    return mul
+    return unlit
 
 def ground(eye, summer):
     """the snow far below, or a dry summer's plain, which lights the clouds' undersides"""
@@ -242,7 +288,7 @@ def wisps(out, eye):
     return soft(px[..., :3].sum(1)) / np.maximum(soft(px[..., 3:].sum(1)), 1e-6)
 
 def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5, base=None, rows=None, band=None, summer=False):
-    """OUT.npz: light (linear, times its opacity), opacity and depth in the cloud, the clear sky behind and
+    """OUT.npz: light (linear, times its opacity), opacity and the clouds' turns (as much),  the clear sky behind and
     the high ice's light, bottom row first; and the view they are for"""
     global BASE, Q0, Q1, BAND, SHEETS
     BASE = base or BASE; Q0, Q1 = rows or (Q0, Q1)
@@ -254,24 +300,22 @@ def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5
     if crop:   # a part of the plan, the rest left clear
         x, y, cw, ch = map(float, crop.split(',')); r.use_border = True
         r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = (x + m) / (w + 2 * m), (x + m + cw) / (w + 2 * m), 1 - (y + ch) / h, 1 - y / h
-    mul = place(eye, ahead, cover, seed)
+    unlit = place(eye, ahead, cover, seed)
     # the pink from opposite the sun lights the faces turned to it; when the view is that way it stands
     # behind the clouds, and as the one lamp it is drew a bright line round each
     bpy.context.view_layer.update()
     for ob in bpy.data.objects:
         if ob.name.startswith('belt') and (ob.matrix_world.to_3x3() @ Vector((0, 0, 1))).xy @ Vector(ahead) > 0: ob.hide_render = True
     a = joined(shoot(out + '.exr', samples, w + 2 * m, h, bounces), m)
-    # how much cloud a ray goes through: the same clouds, so thin that few get opaque
-    mul.inputs[1].default_value = OPAQUE * .05; lamps = [(l, l.energy) for l in bpy.data.lights]
-    for l, _ in lamps: l.energy = 0.
-    b = joined(shoot(out + '.deep.exr', max(16, samples // 4), w + 2 * m, h, 0), m)
+    # how much they hide and whose turn it is, drawn as a glow: the renderer takes the grain out of a colour
+    # but not out of its opacity, where it frayed every edge
+    unlit(); b = joined(shoot(out + '.turn.exr', max(16, samples // 2), w + 2 * m, h, 0), m)
     r.use_border = False
-    for l, e in lamps: l.energy = e
     for ob in bpy.data.objects:
         if ob.type == 'VOLUME': ob.hide_render = True
     ice = wisps(out, eye)
     for ob in bpy.data.objects:
         if ob.type != 'CAMERA': ob.hide_render = True
     sky = np.median(shoot(out + '.sky.exr', 16, 32, 256, 0, False, False)[..., :3], 1)   # between the stars
-    np.savez_compressed(out, light=a[..., :3], alpha=a[..., 3], deep=b[..., 3], sky=sky, ice=ice, q0=Q0, q1=Q1, band=bool(BAND), up=BASE - eye, high=HIGH - eye,
+    np.savez_compressed(out, light=a[..., :3], alpha=b[..., 1], turn=b[..., 0], sky=sky, ice=ice, q0=Q0, q1=Q1, band=bool(BAND), up=BASE - eye, high=HIGH - eye,
                         fov=fov, pitch=math.atan2(target[2], math.hypot(*target[:2])))

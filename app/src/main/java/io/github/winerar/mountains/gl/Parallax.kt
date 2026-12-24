@@ -807,27 +807,24 @@ void main() {
       // a true perspective would lean every cloud off the middle outward
       float z = max(w.z * t, 1.), squash = sqrt(4. * deck.y / z);
       vec2 uv = vec2(w.x * t * squash / deckQ.z + .5 - fract(time * turns / 3600.), 1. - (deck.y / z - deckQ.x) / (deckQ.y - deckQ.x));
-      // far off, a pixel spans many texels across. The plan's top half is the deck's colour times its
-      // opacity (so the two blur alike far off), the bottom half the opacity, how deep in its cloud the
-      // place is, and the light of a heavy overcast's base
+      // far off, a pixel spans many texels across. The plan is the deck's colour times its opacity (so the
+      // two blur alike far off), under it the opacity, each cloud's turn to come as the sky fills, and the
+      // light of a heavy overcast's base; and last, a quarter as high, twice the light the high wisps add
       float lod = log2(max(t * squash / f * float(textureSize(cld, 0).x) / deckQ.z, 1.));
-      float vy = clamp(uv.y, .002, .998) * .5;
+      float vy = clamp(uv.y, .002, .998) * 4. / 9.;
       vec3 cc = mix(textureLod(cld, vec2(uv.x, vy), lod).rgb, textureLod(cldn, vec2(uv.x, vy), lod).rgb, fade);
-      vec3 pl = mix(textureLod(cld, vec2(uv.x, vy + .5), lod).rgb, textureLod(cldn, vec2(uv.x, vy + .5), lod).rgb, fade);
+      vec3 pl = mix(textureLod(cld, vec2(uv.x, vy + 4. / 9.), lod).rgb, textureLod(cldn, vec2(uv.x, vy + 4. / 9.), lod).rgb, fade);
+      vec2 hi = vec2(uv.x, (8. + clamp(uv.y, .008, .992)) / 9.);
+      vec3 wisps = mix(textureLod(cld, hi, lod).rgb, textureLod(cldn, hi, lod).rgb, fade) * .5 * smoothstep(1., .97, uv.y);
       float al = pl.r;
       // where the deck is all but clear its colour is the jpeg's noise over next to nothing: the overcast
       // sheet, which shows there too, would light it up into sparks
       cc = mix(vec3(lsk), min(cc / max(al, .04), vec3(1.)), smoothstep(.02, .08, al));
       al *= smoothstep(1., .97, uv.y);
-      // the deck is baked with a few clouds (.5); with fewer the shallow ones go and the deep ones shrink
-      // toward their hearts, still with an edge of their own; and so they do as the overcast closes over them
+      // the deck is baked with a few clouds (.5); with fewer they go one by one, each whole, by their turn: cut
+      // down to its heart a cloud lost its billows. And so they do as the overcast closes over them
       float few = max(.75 - 1.5 * cl, 1.15 * smoothstep(.35, 1., over)), a2 = al;
-      if (few > 0.) {
-        // a crease between two of its heaps is shallow too, and would open as a crack: closed by the
-        // depth round it
-        float wide = textureLod(cld, vec2(uv.x, vy + .5), max(lod, 4.)).g;
-        a2 *= smoothstep(few - .1, few + .1, max(mix(pl.g, wide, .6), wide));
-      }
+      if (few > 0.) a2 *= smoothstep(few - .02, few + .02, pl.g);
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
       float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - pl.b) * smoothstep(-.03, .01, w.y) : 0.;
@@ -846,6 +843,7 @@ void main() {
         cc = mix(cc, grey * (.35 + .95 * dot(cc, LUM)), over * .8);
       }
       float full = water ? .85 : .95;
+      back += wisps * (1. - sh);
       if (before) passing = vec4(cc, a2 * full * open); else back = mix(back, cc, a2 * full);
       veil = max(max(a2, sh) * sk, passing.a);
     }
