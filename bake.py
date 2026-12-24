@@ -26,7 +26,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves the script's folder out
 import look, matte
-TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
+TIMES = ['day', 'overcast', 'sunrise', 'evening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def log(*a):
@@ -95,6 +95,8 @@ def jobs(cfg, size, aa, deck):
     for t in TIMES:
         out.append((t, f"{base}&aa={aa}&{cfg['times'][t]}"))
         if cfg.get('snowyTrees'): out.append((t + '-snowy', f"{base}&aa={aa}&{cfg['times'][t]}&tsnow=1"))
+        # an overcast day has the day's sky, and its deck
+        if t == 'overcast': continue
         # four rays a texel: the march's jitter averaged out
         out.append((t + '-clouds', f"{cfg['view']}&w={deck[0]}&h={deck[1]}&aa=0&{cfg['times'][t]}&{cfg['deck']}&cloudtex=1&ss=2"))
     return out
@@ -174,7 +176,7 @@ def blender_args(cfg, n):
     b = cfg['blender']
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
-         '--ridge', q.get('ridge', '0,0')]
+         '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
     return a
@@ -323,6 +325,11 @@ def main():
         d = np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')).astype(int)
         cover = np.where(d[..., 2] == 255, d[..., 0] + d[..., 1] > 0, cover)
     depth, looks = matte.take_apart(np.asarray(Image.open(os.path.join(out, 'depth.png')).convert('RGB')), looks, cover)
+    # the sky over an overcast land is the day's own, in the lake too: the phone lays the same deck over
+    # both, and as the one fades to the other only the light on the land may change
+    open_sky = (depth[..., 0].astype(int) + depth[..., 1]) == 0
+    for n in looks:
+        if n.startswith('overcast') and 'day' in looks: looks[n] = np.where(open_sky[..., None], looks['day'], looks[n])
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, optimize=True, progressive=True)

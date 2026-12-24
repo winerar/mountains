@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRAMES = os.path.join(HERE, 'app', 'src', 'main', 'assets', 'frames')
-TIMES = ['day', 'sunrise', 'evening', 'twilight', 'night']
+TIMES = ['day', 'overcast', 'sunrise', 'evening', 'twilight', 'night']
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def disparity(im):
@@ -117,6 +117,7 @@ def main():
         print(f'spike     depth  {b[:4]}  ({b[4]} px)'); bad += 1
     for t in TIMES:
         path = os.path.join(a.frames, f'{a.place}-{t}.jpg')
+        if not os.path.exists(path): continue   # not every place has every light
         img = Image.open(path).convert('RGB').resize(dimg.size)
         draw_on = img.copy(); dr = ImageDraw.Draw(draw_on)
         for b in spb: dr.rectangle(b[:4], outline=(255, 0, 0), width=4)

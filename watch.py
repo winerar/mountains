@@ -211,7 +211,7 @@ def run_blender(b, log):
                '--sunaz', tq.get('sunaz', '165'), '--sunel', tq.get('sunel', '20'), '--haze', tq.get('haze', '0.6')]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
         if os.path.exists(sb3): cmd += ['--buildings', sb3]
-        for k, kind in (('lights', float), ('moon', float)):
+        for k, kind in (('lights', float), ('moon', float), ('overcast', int)):
             if k in tq: cmd += ['--' + k, str(kind(tq[k]))]
         for k, kind in (('samples', int), ('scale', int), ('exposure', float), ('key', float), ('tsnow', int)):
             if k in f: cmd += ['--' + k, str(kind(f[k]))]

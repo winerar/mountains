@@ -14,6 +14,8 @@ Options: --buildings B.npz  --data DIR (the place's PNGs)  --tex DIR (web/tex)  
   degrees down)  --lights 0..1 (windows lit, as ?lights=)  --tsnow 1 (fresh snow on the trees)
   --ridge H,D (a ridge H metres high, D metres off towards the sun: its shadow leaves
   only the heights in a low sun)  --key K (the frame's mean brightness: lower for dusk and night)
+  --overcast 1 (no sun: the land in the even grey light of a closed deck; the sky stays clear, for
+  the phone draws the deck over it)
   --clouds OUT.npz [--plan WxH --cover 0..1] (no frame: the deck of clouds, clouds.py)
   --depth D.png (no frame: the app's depth map, as the renderer's ?depth=1 draws it)
 The frame is linear light written as OpenEXR beside OUT.png and tone mapped here, in numpy: the
@@ -36,6 +38,7 @@ def args():
     a.add_argument('--moon', type=float, default=.0025); a.add_argument('--lights', type=float, default=0)
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
+    a.add_argument('--overcast', type=int, default=0)
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -111,6 +114,10 @@ def vmath(nt, op, a, b=None):
         else: link(nt, v, n.inputs[slot])
     return n.outputs[0] if op not in ('DOT_PRODUCT', 'LENGTH', 'DISTANCE') else n.outputs['Value']
 
+# the deck's brightness overhead, in the sky model's units: the snow under it as bright against the clear sky
+# as a frame of the day has it; and how much brighter it is towards the sun
+DECK_LIGHT, DECK_SIDE = 12., .6
+
 def SUN_ROT(az):
     # Blender's sky turns its sun from north towards east: a compass bearing, as the renderer's (tried
     # with a pole's shadow)
@@ -126,7 +133,7 @@ def sky_node(nt):
     s.sun_elevation = math.radians(max(A.sunel, .4) if A.sunel > -3 else A.sunel)
     if -3 < A.sunel < .4: s.sun_intensity = max(0., 1 + (A.sunel - .4) / 3.4) ** 2
     s.sun_rotation = SUN_ROT(A.sunaz)
-    s.altitude = float(EYE[1]); s.sun_disc = True
+    s.altitude = float(EYE[1]); s.sun_disc = not A.overcast
     s.air_density = 1.; s.aerosol_density = max(.3, A.haze * 1.5)
     return s
 
@@ -159,6 +166,20 @@ def sky_colour(nt, d):
     belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .35, 1.)), step(up, .1, .42, .75 * k, 0.))
     return tinted(c, [(0., (.75, .85, 1.35)), (.07, (2.2, .66, .72)), (.2, (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
 
+def under_deck(nt, d):
+    """the light of a closed deck of clouds from d: brightest overhead, a third of that at the horizon
+    (the CIE's overcast sky), and a little brighter where the sun stands behind it, without which
+    the mountain had no shape at all"""
+    n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
+    up = math_node(nt, 'MAXIMUM', sp.outputs[2], 0.)
+    az, el = math.radians(A.sunaz), math.radians(max(A.sunel, 25.))
+    to = vmath(nt, 'DOT_PRODUCT', n, (math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)))
+    side = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'POWER', math_node(nt, 'MAXIMUM', to, 0.), 2.), DECK_SIDE), 1.)
+    l = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', up, 2.), 1.), DECK_LIGHT / 3.), side)
+    c = new(nt, 'ShaderNodeCombineXYZ')
+    for i, k in enumerate((.95, 1., 1.07)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
+    return c.outputs[0]
+
 def air(nt, surface):
     """the air between: what the surface sends, dimmed with distance, and the sky low over the
     horizon in the same direction in its place"""
@@ -172,7 +193,7 @@ def air(nt, surface):
     comb = new(nt, 'ShaderNodeCombineXYZ')
     link(nt, sep.outputs[0], comb.inputs[0]); link(nt, sep.outputs[1], comb.inputs[1])
     link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .03), comb.inputs[2])
-    em = new(nt, 'ShaderNodeEmission'); link(nt, sky_colour(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
+    em = new(nt, 'ShaderNodeEmission'); link(nt, (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
     out = new(nt, 'ShaderNodeOutputMaterial'); link(nt, mix.outputs[0], out.inputs['Surface'])
@@ -1339,6 +1360,11 @@ def sky():
     w = bpy.data.worlds.new('sky'); bpy.context.scene.world = w; nt = nodes(w)
     tc = new(nt, 'ShaderNodeTexCoord'); c = sky_colour(nt, tc.outputs['Generated']); bg = new(nt, 'ShaderNodeBackground'); out = new(nt, 'ShaderNodeOutputWorld')
     link(nt, c, bg.inputs['Color']); link(nt, bg.outputs[0], out.inputs['Surface'])
+    if A.overcast:
+        # what is seen, in the frame and in the lake, is the clear sky; what falls on the land, the deck's light
+        lp = new(nt, 'ShaderNodeLightPath'); seen = math_node(nt, 'MAXIMUM', lp.outputs['Is Camera Ray'], lp.outputs['Is Glossy Ray'])
+        m = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, seen, m.inputs['Factor'])
+        link(nt, under_deck(nt, tc.outputs['Generated']), m.inputs['A']); link(nt, c, m.inputs['B']); link(nt, m.outputs['Result'], bg.inputs['Color'])
     if A.sunel < -3:
         # the sky's own light once the sun's has gone: airglow and the towns' far glow low down, deep blue
         # overhead, and the stars, a few bright and many faint; the sky texture has none of them
