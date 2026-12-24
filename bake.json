@@ -4,7 +4,7 @@
     "depth": "sunaz=165&sunel=20",
     "deck": "cloudalt=5200&cloudthick=1500&cloudq=0.015,0.5&clouds=0.5&cirrus=0.5&cloudgain=2.2",
     "snowyTrees": true,
-    "blender": {"samples": 256, "key": {"day": 0.085, "overcast": 0.17, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
+    "blender": {"samples": 256, "key": {"day": 0.085, "overcast": 0.125, "sunrise": 0.055, "evening": 0.06, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
       "day": "sunaz=165&sunel=20&haze=0.6&exp=0.85",
