@@ -18,6 +18,7 @@ PLACE is a view in bake.json (its dem, near, w, h, fov, view, look...). Writes O
   relief_box (x0, z0, width, depth in metres), relief_lo, relief_range: OUT-relief.png, the ground's
       heights at the detailed survey's spacing (16 bits from lo over range), for the light: the
       mesh far off is a few of its texels apart and smooth shaded, and the ribs and gullies were lost
+  ribs_box (as relief_box): OUT-ribs.png, a summit's rock ribs and the chutes between them (ribs)
 Heights are the drifted snow's top where drift.py laid it, else the bare ground; the earth's
 curve (with the air's refraction, as the renderer has it) is taken off them."""
 import json, math, os, sys
@@ -49,6 +50,37 @@ def grid(g, eye, r, a, surface):
     f = (g.surface if surface else g.bare)
     y[inside] = f(x[inside], z[inside]) - curve(r[:, None].repeat(len(a), 1)[inside])
     return y
+
+def ribs(g, low, cell=8.):
+    """the rock ribs down a summit and the snow chutes between them, over all the ground above low: finer than
+    the survey, whose summits are smooth domes. Noise drawn out along the way water would run, so they
+    fan out from the top and turn with the slope. Its box in metres, and 0 (a chute) to 1 (a rib's crest)"""
+    from scipy import ndimage
+    j, i = np.nonzero(g.dem > low); pad = 4
+    j0, i0 = max(j.min() - pad, 0), max(i.min() - pad, 0); j1, i1 = j.max() + pad, i.max() + pad
+    W, H = int((i1 - i0) * g.m / cell), int((j1 - j0) * g.m / cell)
+    b, a = np.meshgrid(np.arange(H) * cell / g.m, np.arange(W) * cell / g.m, indexing='ij')
+    gy, gx = np.gradient(ndimage.gaussian_filter(g.dem[j0:j1 + 1, i0:i1 + 1].astype(np.float64), 45 / g.m))
+    u, v = (ndimage.map_coordinates(c, [b, a], order=1, mode='nearest') for c in (gx, gy))
+    n = np.maximum(np.hypot(u, v), 1e-6); u /= n; v /= n
+    rng = np.random.default_rng(7); Y, X = np.mgrid[0:H, 0:W].astype(np.float64); out = np.zeros((H, W))
+    for wide, long, weight in ((210., 900., .5), (80., 420., .34), (26., 130., .16)):
+        seed = ndimage.gaussian_filter(rng.normal(size=(H, W)), wide / 2.5 / cell); s = seed.copy()
+        for way in (1, -1):
+            y, x = Y.copy(), X.copy()
+            for _ in range(int(long / 2 / cell)):
+                at = [y, x]
+                dy, dx = (ndimage.map_coordinates(c, at, order=1, mode='nearest') for c in (v, u))
+                y += way * dy; x += way * dx
+                s += ndimage.map_coordinates(seed, [y, x], order=1, mode='nearest')
+        # its rank among all, so that a share of the ground is a share of the map; crests sharp, chutes round
+        r = np.empty(s.size); r[np.argsort(s, None)] = np.linspace(0, 1, s.size)
+        out += weight * (1 - np.abs(2 * r.reshape(s.shape) - 1)) ** 1.5
+    # not all of a summit is ribbed: whole snowfields and smooth screes lie between, the ribs drowned in them
+    q = ndimage.gaussian_filter(rng.normal(size=(H, W)), 170 / cell); q = np.clip(q / q.std() * .4 + .7, .25, 1)
+    r = np.empty(out.size); r[np.argsort(out, None)] = np.linspace(0, 1, out.size)
+    r = r.reshape(out.shape) * q
+    return np.array([i0 * g.m, j0 * g.m, W * cell, H * cell]) + (.5 * g.m, .5 * g.m, 0, 0), r
 
 def shoreline(g, eye, reach, step=.5, wide=25.):
     """the lakes near the camera and their shores, on a square grid of step metres: x0, z0, the ground
@@ -312,6 +344,10 @@ def main():
         dip = ndimage.gaussian_filter(g.dem, 200 / g.m) - ndimage.gaussian_filter(g.dem, 25 / g.m)
         inside = (fx > 0) & (fz > 0) & (fx < g.meta['w'] * g.m) & (fz < g.meta['h'] * g.m)
         relief['fine_dip'] = np.where(inside, bilinear(dip, fx / g.m - .5, fz / g.m - .5), 0).astype(np.float32)
+        line = conf['blender'].get('snowline')
+        if line:
+            relief['ribs_box'], rb = ribs(g, line - 700)
+            Image.fromarray(np.round(rb * 65535).astype(np.uint16)).save(outp[:-4] + '-ribs.png')
         relief['reeds'] = reeds(g, eye, head, w, fov, conf.get('reeds', []), rng)
         trees = plain_trees(g, data, q['dem'], eye, head, fov, rng)
         print(len(relief['reeds']), 'clumps of reeds')

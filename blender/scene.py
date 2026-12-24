@@ -287,7 +287,7 @@ def ground_material(near=False):
     # the satellite's colour all over, SWISSIMAGE's where it reaches
     col = tex_at(nt, image(os.path.join(A.data, A.dem + '-color.png')),
                  math_node(nt, 'DIVIDE', x, m * meta['w']), math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', z, m * meta['h'])), ext='EXTEND')
-    base = col.outputs['Color']
+    base = col.outputs['Color']; grove = None
     op = os.path.join(A.data, A.dem + '-ortho.json')
     if os.path.exists(op):
         o = json.load(open(op)); mpp = m / o['step']
@@ -296,6 +296,15 @@ def ground_material(near=False):
         ot = tex_at(nt, image(os.path.join(A.data, A.dem + '-ortho.png')), u, v)
         mix = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, ot.outputs['Alpha'], mix.inputs['Factor'])
         link(nt, base, mix.inputs['A']); link(nt, ot.outputs['Color'], mix.inputs['B']); base = mix.outputs['Result']
+        if A.snowline:
+            # woods and thickets, as the satellite sees them on a mountain burnt brown: green and dark
+            # (Ararat's one birch wood stands on the smaller summit's flank)
+            rgb = new(nt, 'ShaderNodeSeparateColor'); link(nt, ot.outputs['Color'], rgb.inputs[0])
+            leafy = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'DIVIDE', rgb.outputs[1], math_node(nt, 'MAXIMUM', rgb.outputs[0], .004)), leafy.inputs['Value'])
+            leafy.inputs['From Min'].default_value = 1.1; leafy.inputs['From Max'].default_value = 1.35
+            dark = new(nt, 'ShaderNodeMapRange'); link(nt, rgb.outputs[1], dark.inputs['Value'])
+            for f, v in (('From Min', .1), ('From Max', .16), ('To Min', 1.), ('To Max', 0.)): dark.inputs[f].default_value = v
+            grove = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', leafy.outputs['Result'], dark.outputs['Result']), ot.outputs['Alpha'])
     pos = geo.outputs['Position']
     def noise(scale, detail, stretch=(1., 1., 1.), rough=.55):
         m = new(nt, 'ShaderNodeMapping'); m.inputs['Scale'].default_value = stretch
@@ -327,6 +336,14 @@ def ground_material(near=False):
         for f, v in (('From Min', -6.), ('From Max', 22.), ('To Min', 1.05), ('To Max', .85)): gm.inputs[f].default_value = v
         shaded = vmath(nt, 'SCALE', olive.outputs['Result']); link(nt, gm.outputs['Result'], shaded.node.inputs['Scale'])
         link(nt, shaded, hsv.inputs['Color'])
+        if grove is not None:
+            # crowns some metres across, thinning out at the wood's edge into single bushes
+            crowns = new(nt, 'ShaderNodeTexVoronoi'); crowns.inputs['Scale'].default_value = .09; link(nt, pos, crowns.inputs['Vector'])
+            edge = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', grove, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.7), .5), 1.2)), edge.inputs['Value'])
+            edge.inputs['From Min'].default_value = .3; edge.inputs['From Max'].default_value = .5
+            wood = math_node(nt, 'MULTIPLY', edge.outputs['Result'], math_node(nt, 'MINIMUM', math_node(nt, 'MULTIPLY', grove, 4.), 1.))
+            leaf = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, crowns.outputs['Distance'], leaf.inputs['Factor'])
+            leaf.inputs['A'].default_value = (.12, .17, .015, 1); leaf.inputs['B'].default_value = (.025, .04, .006, 1)
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
     streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
@@ -340,6 +357,9 @@ def ground_material(near=False):
     rc = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); rc.inputs['Factor'].default_value = 1.
     link(nt, hsv.outputs['Color'], rc.inputs['A']); link(nt, sh3.outputs[0], rc.inputs['B'])
     rockc = rc.outputs['Result']
+    if grove is not None:
+        gm = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, wood, gm.inputs['Factor'])
+        link(nt, rockc, gm.inputs['A']); link(nt, leaf.outputs['Result'], gm.inputs['B']); rockc = gm.outputs['Result']
     # at the waterline the stones are wet and dark, and glossy (wet, from blender/prep.py's height over
     # the nearest water; 0 off the lakes)
     wa = new(nt, 'ShaderNodeAttribute'); wa.attribute_name = 'wet'; wet = wa.outputs['Fac']
@@ -380,6 +400,18 @@ def ground_material(near=False):
     if survey is not None:
         sbump = new(nt, 'ShaderNodeBump'); sbump.inputs['Distance'].default_value = 1.
         link(nt, survey, sbump.inputs['Height']); landN = sbump.outputs['Normal']
+    crest = None
+    if A.snowline and 'ribs_box' in P:
+        # a summit's ribs and chutes (blender/prep.py): they turn the light on the snow and the rock both
+        bx = P['ribs_box']
+        crest = tex_at(nt, image(os.path.splitext(A.prep)[0] + '-ribs.png', color=False), math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2])),
+                       math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))).outputs['Color']
+        rbump = new(nt, 'ShaderNodeBump'); rbump.inputs['Distance'].default_value = 1.
+        # they are the frost's work, and end below the snow: farther down the survey has the slopes as they are
+        up = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, up.inputs[0])
+        high = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, up.outputs[2], high.inputs['Value'])
+        for f, v in (('From Min', A.snowline - EYE[1] - 650.), ('From Max', A.snowline - EYE[1] - 50.), ('To Min', 0.), ('To Max', 60.)): high.inputs[f].default_value = v
+        link(nt, math_node(nt, 'MULTIPLY', crest, high.outputs['Result']), rbump.inputs['Height']); link(nt, landN, rbump.inputs['Normal']); landN = rbump.outputs['Normal']
     bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = .6; bump.inputs['Distance'].default_value = 1.
     link(nt, relief, bump.inputs['Height']); link(nt, landN, bump.inputs['Normal']); link(nt, bump.outputs['Normal'], rock.inputs['Normal'])
     # snow where the ground is not too steep to hold it, blown off the ribs, kept in the hollows and
@@ -414,7 +446,7 @@ def ground_material(near=False):
         da = new(nt, 'ShaderNodeAttribute'); da.attribute_name = 'dip'
         # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its
         # ice; and no gully keeps it more than so far under the line
-        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 18.), -250.), 250.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
+        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 10.), -200.), 200.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
         # the edge itself frayed by rocks and runnels, down the slope more than across it
         # and the cap over 4500 m is a glacier's, whole
         lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 480.), 0.), 1.5))
@@ -427,12 +459,24 @@ def ground_material(near=False):
         ice = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.012, 6., (1., 1., .3), .7), .5), 500.)), ice.inputs['Value'])
         ice.inputs['From Min'].default_value = A.snowline + 320.; ice.inputs['From Max'].default_value = A.snowline + 480.
         hold = math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', hold, ice.outputs['Result']), left.outputs['Result'])
+        if crest is not None:
+            # the ribs' crests stand bare in the snow: most of them at its lower edge, few near the top
+            bare = new(nt, 'ShaderNodeMapRange'); link(nt, alt, bare.inputs['Value'])
+            for f, v in (('From Min', A.snowline - 100.), ('From Max', A.snowline + 1000.), ('To Min', .3), ('To Max', .74)): bare.inputs[f].default_value = v
+            over = math_node(nt, 'SUBTRACT', math_node(nt, 'ADD', crest, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.025, 9., rough=.8), .5), .9)), bare.outputs['Result'])
+            gone = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, over, gone.inputs['Value'])
+            gone.inputs['From Min'].default_value = 0.; gone.inputs['From Max'].default_value = .06
+            hold = math_node(nt, 'MULTIPLY', hold, math_node(nt, 'SUBTRACT', 1., gone.outputs['Result']))
     mixs = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mixs.inputs[0])
     sn = snow_bsdf(nt)
     # wind packed and fresh snow a shade apart, in drifts
     drift = noise(.15, 4., (1., .25, 1.))
     sc = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, drift, sc.inputs['Factor'])
     sc.inputs['A'].default_value = (.80, .84, .89, 1); sc.inputs['B'].default_value = (.9, .92, .95, 1)
+    if A.snowline:
+        # a summer's snow is old: coarse grained and dusty, greyer than the winter's
+        sc.inputs['A'].default_value = (.60, .63, .67, 1); sc.inputs['B'].default_value = (.76, .775, .79, 1)
+        link(nt, noise(.012, 8., rough=.7), sc.inputs['Factor'])
     link(nt, sc.outputs['Result'], sn.inputs['Base Color'])
     # the wind's ripples, long across it, and the lumps of the stones under it
     ripple = noise(2.5, 3., (1., .15, 1.))
