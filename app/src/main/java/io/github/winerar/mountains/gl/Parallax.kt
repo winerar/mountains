@@ -387,9 +387,9 @@ vec2 sway(vec2 q, float m, float up, float k) {
   gust = mix(gust, smoothstep(.2, .8, gust), .6);
   // along a strand the paces are the same and only the beats differ: paces of their own would drift apart, and
   // tear one leaf from the next
-  float pace = 3.7 + 2. * hash(vec2(k, 1.3)), beat = noise(vec2(x * 1.7 + k * 7.3, 3.1)) * 5. + noise(vec2(x * 5.3 + k * 3.9, 8.7)) * 1.8 - h * .5 + k * 2.4;
+  float pace = 3.7 + 2. * hash(vec2(k, 1.3)), beat = noise(vec2(x * 1.7 + k * 7.3, 3.1)) * 4. + noise(vec2(x * 5.3 + k * 3.9, 8.7)) * .7 - h * .5 + k * 2.4;
   float swing = .65 * sin(time * pace + beat) + .35 * sin(time * pace * 1.54 + beat * 1.6 + 2.);
-  float bend = pow(h / 2.4, 1.7) * wind * ((.7 + .6 * own) * (.42 * gust - .09) + (.07 + .2 * gust) * swing);
+  float bend = pow(h / 2.4, 1.7) * wind * ((.5 + own) * (.6 * gust - .1) + (.1 + .32 * gust) * swing);
   vec2 leaf = vec2(x + k * 5., h) * 4.5;
   vec2 tremble = vec2(sin(time * 15. + noise(leaf) * 9.), sin(time * 12. + noise(leaf + 31.) * 9.)) * .009 * wind * (.3 + gust) * min(h, 1.);
   // a rod that leans is lower
