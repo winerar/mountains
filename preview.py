@@ -67,7 +67,7 @@ def build(out, plans=None, full=()):
         if os.path.exists(rf): r = Image.open(rf); p['stand'] = url(r.resize((dims[0], r.height * dims[0] // r.width)), 'WEBP', quality=90, exact=True)
         scenes.append(dict(name=f'{NAMES[place]}, {NAMES[t]}', color=url(color, 'JPEG', quality=95 if dims[0] == 1440 else 82), depth=depths[place, dims], **p))
     src = open(os.path.join(HERE, 'web', 'parallax.html')).read()
-    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('__FLAKES__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'flakes.png')).convert('RGB'), 'PNG')).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
+    open(out, 'w').write(src.replace('"__FRAG__"', json.dumps(frag)).replace('"__GLOW__"', json.dumps(glow)).replace('__FLAKES__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'flakes.png')).convert('RGB'), 'PNG')).replace('__BANKS__', url(Image.open(os.path.join(HERE, 'app', 'src', 'main', 'assets', 'fog.png')).convert('RGB'), 'PNG')).replace('"__SCENES__"', json.dumps(scenes, ensure_ascii=False)))
 
 SHOTS = r'''
 const { chromium } = require('playwright');

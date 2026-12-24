@@ -12,10 +12,10 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 	}
 
 	/** Anything drifting or falling: frames must keep coming. */
-	val moving: Boolean get() = clouds > 0f || snow > 0f
+	val moving: Boolean get() = clouds > 0f || snow > 0f || fog > 0f
 
-	/** The light of [time] under this much cloud: once it hides the sun, the land has no sunlit side and no shadows. */
-	fun light(time: Time): Time = if (clouds >= SUNLESS) time.sunless else time
+	/** The light of [time] under this much cloud, or in this thick a fog: once it hides the sun, the land has no sunlit side and no shadows. */
+	fun light(time: Time): Time = if (clouds >= SUNLESS || fog >= SUNLESS) time.sunless else time
 
 	companion object {
 		private const val SUNLESS = 0.72f

@@ -52,7 +52,8 @@ class SkyTest {
 	@Test
 	fun onlyCloudsAndSnowKeepFramesComing() {
 		assertFalse(Sky().moving)
-		assertFalse(Sky.of(clouds = 0f, fog = 0.35f, snow = 0f).moving)
+		assertFalse(Sky.of(clouds = 0f, fog = 0f, snow = 0f).moving)
+		assertTrue(Sky.of(clouds = 0f, fog = 0.35f, snow = 0f).moving)
 		assertTrue(Sky.of(clouds = 0.55f, fog = 0f, snow = 0f).moving)
 	}
 }

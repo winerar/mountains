@@ -31,7 +31,7 @@ class Parallax {
 	private var program = 0
 	private var glowProgram = 0
 	private val fbo = IntArray(1)
-	private val tex = IntArray(11)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds
+	private val tex = IntArray(12)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds, the fog's banks
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
@@ -43,17 +43,19 @@ class Parallax {
 	}
 	private val u = HashMap<String, Int>()
 
-	/** [flakes]: the snowflakes' shapes, flakes.py's sheet; recycled by the caller. */
-	fun start(flakes: Bitmap) {
+	/** [flakes]: the snowflakes' shapes, flakes.py's sheet; [banks]: the fog's, blender/fog.py's. Both are recycled by the caller. */
+	fun start(flakes: Bitmap, banks: Bitmap) {
 		program = link(VERTEX, FRAGMENT)
 		glowProgram = link(VERTEX, GLOW)
-		GLES30.glGenTextures(11, tex, 0)
+		GLES30.glGenTextures(12, tex, 0)
 		GLES30.glGenFramebuffers(1, fbo, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "rds", "rdsn", "sunny", "rain")) {
+		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 		upload(tex[8], flakes, GLES30.GL_LINEAR)
 		mipmaps(tex[8])
+		upload(tex[11], banks, GLES30.GL_LINEAR)
+		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
 	}
 
 	/** Shows [color], [sunlit] or baked under an overcast, with [depth], its cloud deck [clouds] (none: a clear sky) and its near [reeds]; all are recycled by the caller. */
@@ -149,7 +151,7 @@ class Parallax {
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
 		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
-		bind(9, tex[9], "rds"); bind(10, if (hasNext) tex[10] else tex[9], "rdsn")
+		bind(9, tex[9], "rds"); bind(10, if (hasNext) tex[10] else tex[9], "rdsn"); bind(11, tex[11], "bnk")
 		val focal = (srcH / 2f) / tan(Math.toRadians(place.vfov / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -286,6 +288,7 @@ uniform vec4 low;        // under an overcast, the low sun's colour in the gap o
 uniform vec3 tint;       // and what its light takes on at this hour
 uniform vec4 clkBox;     // its middle and half size in the frame, frame pixels, y up
 uniform float clkOn, clkFront;   // how solid, and 1 where it stands before the mountains
+uniform sampler2D bnk;   // three banks of fog from the side, one over another: how much each hides, and how bright
 uniform sampler2D flk;   // the snowflakes' shapes, four by four: how much of the light behind it each hides
 uniform float sunny;     // 1 a frame with the sun's light in it, 0 one baked under an overcast
 const vec3 LUM = vec3(.2126, .7152, .0722);
@@ -856,14 +859,34 @@ void main() {
     float top = mix(450., 1600., min((snow + rain) * 1.4, 1.)), wy = abs(w.y) < 1e-3 ? 1e-3 : w.y;
     float way = v > 0. ? 10. / v : 60000.;
     way = (1. - exp(-clamp(way * wy / top, -2., 40.))) * top / wy;
-    // it drifts in banks
     float bank = .75 + .5 * noise(vec2(pr.x / (220. * px) + time * .01, pr.y / (70. * px)));
-    float range = 350. * pow(30., 1. - fg);
+    // a haze first, thinner than the banks that lie in it
+    float range = 600. * pow(30., 1. - fg);
     float k = (1. - exp(-way * bank / range)) * min(fg * 4., 1.);
     // rain is a thin veil: a mountain forty kilometres off pales behind it, and still stands there
     k = 1. - (1. - k) * exp(-way * bank * rain / 26000.);
-    c = mix(c, grey * 1.06, k);
+    // with the sun on it, it is all but white; and the thicker, the whiter: the light goes round in it, and
+    // what blue of the sky it had is lost. Darker than the snow under it, it was smoke
+    vec3 fog = mix(grey, vec3(dot(grey, LUM)), .7 * fg) * (1.06 + .16 * sunny + .3 * fg * (1. - sunny));
+    // it lies in the ground's own light: blue in the shade of dawn and under the moon, and no brighter there
+    // than that light makes it
+    vec3 amb = mix(textureLod(col, vec2(.5, .6), 7.).rgb, textureLod(nxt, vec2(.5, .6), 7.).rgb, fade);
+    float al = max(dot(amb, LUM), 1e-3);
+    fog *= mix(vec3(1.), amb / al, .6) * min(1., 1.6 * al / dot(fog, LUM));
+    c = mix(c, fog, k);
     veil = max(veil, k * (1. - cov));
+    // the banks, far to near, each before what is farther and as high as it stands there: a summit stays
+    // out over them. They drift, the near ones past the far, whole turns of the pattern an hour
+    if (fg > 0.) for (int i = 2; i >= 0; i--) {
+      float far = 700. * pow(3., float(i)), size = 512. * exp2(float(i) - 1.);
+      float there = v > 0. ? smoothstep(far * .8, far * 1.3, 10. / v) : 1.;
+      if (there == 0.) continue;
+      vec2 at = vec2(w.x * far / size * .25 - fract(time * float(6 - 2 * i) / 3600.), clamp(w.y * far / size + .12, .01, .99));
+      vec2 b = textureLod(bnk, vec2(at.x, (float(i) + 1. - at.y) / 3.), 0.).rg;
+      b.r *= there * smoothstep(.05, .5, fg);
+      c = mix(c, fog * (.55 + .9 * b.g), b.r);
+      veil = max(veil, b.r * (1. - cov));
+    }
   }
   // the clock on the home screen, in the sky behind the mountains: what stands as high hides
   // its digits, and the lake mirrors them; it keeps its place on the screen as the pages turn. Its ink is the sky's own colour, lightened; at night it glows a little.

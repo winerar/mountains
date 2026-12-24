@@ -233,10 +233,10 @@ function tick(){
 tick(); setInterval(tick, 10000);
 
 // the snowflakes' shapes, on unit 8
-load("__FLAKES__").then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINEAR, 0, true); return show(+(ask.get("scene") || 0)); }).then(() => {
+load("__BANKS__").then(im => { texs[11] = gl.createTexture(); tex(11, im, gl.LINEAR, 0, false); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); return load("__FLAKES__"); }).then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINEAR, 0, true); return show(+(ask.get("scene") || 0)); }).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8); gl.uniform1i(U("rds"), 9); gl.uniform1i(U("rdsn"), 9);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8); gl.uniform1i(U("bnk"), 11); gl.uniform1i(U("rds"), 9); gl.uniform1i(U("rdsn"), 9);
   let faced = false;
   document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;

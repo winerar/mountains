@@ -82,7 +82,13 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		if (!egl.start() || !egl.attach(surface)) return@onGl
 		if (!started) {
 			// a shader the driver will not build leaves a still wallpaper, not a crash loop
-			started = runCatching { checkNotNull(decode("flakes.png")).let { parallax.start(it); it.recycle() } }.isSuccess
+			started = runCatching {
+				val flakes = checkNotNull(decode("flakes.png"))
+				val banks = checkNotNull(decode("fog.png"))
+				parallax.start(flakes, banks)
+				flakes.recycle()
+				banks.recycle()
+			}.isSuccess
 			if (!started) { egl.detach(); return@onGl }
 		}
 		val p = place
