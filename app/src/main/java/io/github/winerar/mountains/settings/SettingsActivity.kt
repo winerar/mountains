@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.app.WallpaperManager
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Build
@@ -19,6 +21,7 @@ import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -43,10 +46,13 @@ import io.github.winerar.mountains.R
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
 import io.github.winerar.mountains.scene.CLOCK_LOW
+import io.github.winerar.mountains.scene.CLOCK_Y
 import io.github.winerar.mountains.scene.OVER
 import io.github.winerar.mountains.scene.PLACES
 import io.github.winerar.mountains.scene.Time
+import io.github.winerar.mountains.scene.clockMiddle
 import io.github.winerar.mountains.scene.clockRoom
+import io.github.winerar.mountains.scene.snap
 import io.github.winerar.mountains.update.Journal
 import io.github.winerar.mountains.update.Notices
 import io.github.winerar.mountains.update.Release
@@ -102,6 +108,9 @@ private const val PART = "part"
 
 /** Tap targets are at least this tall, in dp. */
 private const val TARGET = 48
+
+/** How near a line the clock is pulled to it, dp. */
+private const val SNAP = 8
 
 private const val INK = Color.WHITE
 private const val MUTE = 0xFF8A93A3.toInt()
@@ -276,8 +285,17 @@ class SettingsActivity : Activity() {
 		private var clockY = 0f
 		private var offset = .5f
 		private var swiped = false
+		/** What the clock is lined up with as it is carried: a line shows there. */
+		private var onX = false
+		private var onY = false
+		private val line = Paint().apply {
+			color = INK
+			strokeWidth = dp(1).toFloat()
+		}
 
 		init {
+			// or the lines over the picture would never be drawn
+			setWillNotDraw(false)
 			contentDescription = getString(R.string.preview_description)
 			holder.addCallback(object : SurfaceHolder.Callback {
 				override fun surfaceCreated(holder: SurfaceHolder) = painter.attach(holder.surface)
@@ -309,16 +327,48 @@ class SettingsActivity : Activity() {
 					painter.act { it.scroll(o) }
 				}
 				// the way back to the usual place shows once it has moved
-				MotionEvent.ACTION_UP -> if (!swiped) performClick() else if (part == Part.Clock) render()
+				MotionEvent.ACTION_UP -> {
+					guides(x = false, y = false)
+					if (!swiped) performClick() else if (part == Part.Clock) render()
+				}
+				MotionEvent.ACTION_CANCEL -> guides(x = false, y = false)
 			}
 			return true
 		}
 
-		/** The clock goes with the finger, as far as it stays whole and in sight. */
+		/**
+		 * The clock goes with the finger, as far as it stays whole and in sight, and holds to the middle
+		 * across, and to its usual height or the middle down the screen, once near them.
+		 */
 		private fun carry(e: MotionEvent) {
-			val room = clockRoom(width.toFloat() / height, prefs[Level.ClockSize])
-			prefs[Level.ClockX] = (clockX + (e.x - downX) / height / OVER).coerceIn(-room, room)
-			prefs[Level.ClockY] = (clockY - (e.y - downY) / height / OVER).coerceIn(if (prefs.clockFront) Level.ClockY.min else CLOCK_LOW, Level.ClockY.max)
+			val size = prefs[Level.ClockSize]
+			val room = clockRoom(width.toFloat() / height, size)
+			val near = dp(SNAP).toFloat() / height / OVER
+			val low = if (prefs.clockFront) Level.ClockY.min else CLOCK_LOW
+			val x = (clockX + (e.x - downX) / height / OVER).coerceIn(-room, room)
+			val y = (clockY - (e.y - downY) / height / OVER).coerceIn(low, Level.ClockY.max)
+			val heldX = snap(x, near, 0f)
+			val heldY = snap(y, near, CLOCK_Y, clockMiddle(size))?.takeIf { it >= low }
+			prefs[Level.ClockX] = heldX ?: x
+			prefs[Level.ClockY] = heldY ?: y
+			guides(heldX != null, heldY != null)
+		}
+
+		private fun guides(x: Boolean, y: Boolean) {
+			if (x && !onX || y && !onY) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+			onX = x
+			onY = y
+			invalidate()
+		}
+
+		override fun onDrawForeground(canvas: Canvas) {
+			super.onDrawForeground(canvas)
+			if (onX) canvas.drawLine(width / 2f, 0f, width / 2f, height.toFloat(), line)
+			if (onY) {
+				// through the digits' middle
+				val at = height * (.5f - (prefs[Level.ClockY] - clockMiddle(prefs[Level.ClockSize])) * OVER)
+				canvas.drawLine(0f, at, width.toFloat(), at, line)
+			}
 		}
 
 		override fun performClick(): Boolean {

@@ -39,4 +39,10 @@ class PlacesTest {
 			for (t in Time.entries) for (f in listOfNotNull(p.colorAsset(t), p.cloudAsset(t), p.reedsAsset(t), if (p.snowyTrees) p.snowyAsset(t) else null)) assertTrue(f, File(assets, f).isFile)
 		}
 	}
+
+	@Test fun `a clock near a line holds to it, the nearest of them`() {
+		assertEquals(0f, snap(0.01f, 0.02f, 0f))
+		assertEquals(null, snap(0.03f, 0.02f, 0f))
+		assertEquals(0.3f, snap(0.29f, 0.2f, 0.1f, 0.3f))
+	}
 }

@@ -1,5 +1,6 @@
 package io.github.winerar.mountains.scene
 
+import kotlin.math.abs
 import kotlin.math.tan
 
 /**
@@ -132,6 +133,12 @@ const val OVER = 1.1f
 
 /** How far from the middle a clock [size] times its own size can go and stay whole on a screen [aspect] times as wide as high. */
 fun clockRoom(aspect: Float, size: Float): Float = maxOf(0.5f * aspect / OVER * 0.96f - CLOCK_W / 2f * size, 0f)
+
+/** Where the middle of the face of a clock [size] times its own size is when its digits stand in the screen's middle: they are low in it (Dial). */
+fun clockMiddle(size: Float): Float = 0.14f * CLOCK_W / 2f * size
+
+/** The one of [points] nearest to [v], if it is within [near] of it. */
+fun snap(v: Float, near: Float, vararg points: Float): Float? = points.minByOrNull { abs(it - v) }?.takeIf { abs(it - v) <= near }
 
 /** The lowest a clock behind the mountains may stand: lower, there is no sky in any view to show it. */
 const val CLOCK_LOW = 0.1f

@@ -835,6 +835,7 @@ void main() {
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
       float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - pl.b) * smoothstep(-.03, .01, w.y) : 0.;
+      float full = water ? .85 : .95;
       if (over > 0.) {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
         // where it is thin, at a patch's edge, the light comes through: grey over the blue, it was a stain. And
@@ -846,13 +847,13 @@ void main() {
         sheet = mix(sheet, low.rgb * (.45 + .6 * pl.b), min(under, .9));
         // the frame's own low sun comes through it, faint
         sheet *= mix(vec3(1.), back / max(dot(back, LUM), 1e-3), .45 * clamp((back.r - back.b) * 2., 0., 1.));
-        back = mix(back, sheet, sh * (water ? .85 : 1.));
-        // the deck's own clouds stand before it while it closes, their sunny sides going grey
-        cc = mix(cc, grey * (.35 + .95 * dot(cc, LUM)), over * .8);
-      }
-      float full = water ? .85 : .95;
-      back += wisps * (1. - sh);
-      if (before) passing = vec4(cc, a2 * full * open); else back = mix(back, cc, a2 * full);
+        // it draws over the deck's own clouds, which lose their sun as it closes: standing white before a grey
+        // sky they looked pasted on
+        cc = mix(cc, grey * (.55 + 1.05 * dot(cc, LUM)), smoothstep(0., .6, over));
+        back = mix(mix(back + wisps, cc, before ? 0. : a2 * full), sheet, sh * (water ? .85 : 1.));
+        a2 *= 1. - sh;
+      } else back = mix(back + wisps, cc, before ? 0. : a2 * full);
+      if (before) passing = vec4(cc, a2 * full * open);
       veil = max(max(a2, sh) * sk, passing.a);
     }
     c = mix(land + back * sk, passing.rgb, passing.a);
