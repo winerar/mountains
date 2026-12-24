@@ -11,6 +11,7 @@
 	<string name="place_title">place</string>
 	<string name="place_zermatt">zermatt</string>
 	<string name="place_riffelsee">riffelsee</string>
+	<string name="place_ararat">ararat</string>
 
 	<string name="time_title">light</string>
 	<string name="time_auto">clock</string>

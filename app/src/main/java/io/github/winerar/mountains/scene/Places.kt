@@ -129,6 +129,15 @@ val PLACES = listOf(
 		peakAt = 0.0008f to 0.1956f, lockZoom = 1.5f, lockY = 0.14f, lockSide = 0f,
 		pitch = 3.18f, deckAbove = 5_200f - 2_758f,
 	),
+	// both Ararats in summer over the ponds of Armash: a longer lens, 43 km to the higher summit.
+	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes
+	Place(
+		"ararat", Time.entries, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
+		mist = Mist(distance = 25_000f, y = -0.02f, height = 0.03f, amount = 0.4f), horizon = -0.0195f, eye = 1.8f,
+		// the higher summit stands right of the middle; the lock screen comes to it
+		peakAt = 0.152f to 0.155f, lockX = 0.05f, lockZoom = 1.4f, lockY = 0.12f, lockSide = 0f,
+		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.34f, behindDeck = 25_000f, vfov = 34.3f,
+	),
 )
 
 fun place(id: String?): Place = PLACES.firstOrNull { it.id == id } ?: PLACES.first()

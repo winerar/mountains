@@ -300,7 +300,13 @@ class SettingsActivity : Activity() {
 		root.removeAllViews()
 		root.addView(text(getString(R.string.app_name), 24f, INK).apply { setPadding(0, dp(S4), 0, dp(S2)) })
 
-		val places = PLACES.map { getString(if (it.id == "zermatt") R.string.place_zermatt else R.string.place_riffelsee) }
+		val places = PLACES.map {
+			getString(when (it.id) {
+				"zermatt" -> R.string.place_zermatt
+				"riffelsee" -> R.string.place_riffelsee
+				else -> R.string.place_ararat
+			})
+		}
 		root.addView(choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] })
 
 		val times = listOf(null, Time.Day, Time.Sunrise, Time.Evening, Time.Twilight, Time.Night)
