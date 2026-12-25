@@ -74,7 +74,7 @@ small{display:block;color:var(--mute);font-size:13px;margin-top:18px;max-width:4
 <script>
 {
 // filled in by the build: the phone's own fragment shader, and the baked scenes
-const FRAG = "__FRAG__", GLOW = "__GLOW__";
+const FRAG = "__FRAG__", GLOW = "__GLOW__", HOOD = "__HOOD__";
 const SCENES = "__SCENES__";
 const PAGES = 5;
 // as Places.kt: the cloud plans' span across, metres
@@ -103,7 +103,7 @@ function link(frag){
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error("сборка шейдера: " + gl.getProgramInfoLog(p));
   return p;
 }
-const prog = link(FRAG), glowProg = link(GLOW);
+const prog = link(FRAG), glowProg = link(GLOW), hoodProg = link(HOOD);
 gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
 const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -129,6 +129,18 @@ function drawGlow(w, h, sunny){
   gl.viewport(0, 0, w >> 2, h >> 2); gl.useProgram(glowProg);
   gl.uniform1i(gl.getUniformLocation(glowProg, "col"), 0); gl.uniform2f(gl.getUniformLocation(glowProg, "src"), w, h);
   gl.uniform1i(gl.getUniformLocation(glowProg, "dep"), 1); gl.uniform1f(gl.getUniformLocation(glowProg, "sunny"), sunny);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(prog);
+}
+// as Parallax.hood: the depths round about, an eighth the map's size, on unit 12
+const hoodTex = gl.createTexture();
+function drawHood(w, h){
+  gl.activeTexture(gl.TEXTURE0 + 12); gl.bindTexture(gl.TEXTURE_2D, hoodTex);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, (w + 7) >> 3, (h + 7) >> 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hoodTex, 0);
+  gl.viewport(0, 0, (w + 7) >> 3, (h + 7) >> 3); gl.useProgram(hoodProg);
+  gl.uniform1i(gl.getUniformLocation(hoodProg, "dep"), 1);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(prog);
 }
@@ -168,7 +180,7 @@ async function show(i){
   // mipmapped as in the app: the snowflakes are lit by the frame blurred
   tex(0, c, gl.LINEAR, 0, true); tex(1, dp, gl.NEAREST); tex(3, cl, gl.LINEAR, gl.REPEAT);
   if (rd) tex(9, rd, gl.LINEAR);
-  drawGlow(c.width, c.height, s.sunny);
+  drawGlow(c.width, c.height, s.sunny); drawHood(dp.width, dp.height);
   srcW = c.width; srcH = c.height; focal = (srcH / 2) / Math.tan(s.vfov / 2 * Math.PI / 180);
   scene = s;
   [...$("scenes").children].forEach((b, j) => b.setAttribute("aria-pressed", j === i));
@@ -236,7 +248,7 @@ tick(); setInterval(tick, 10000);
 load("__BANKS__").then(im => { texs[11] = gl.createTexture(); tex(11, im, gl.LINEAR, 0, false); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); return load("__FLAKES__"); }).then(im => { texs[8] = gl.createTexture(); tex(8, im, gl.LINEAR, 0, true); return show(+(ask.get("scene") || 0)); }).then(() => {
   if (ask.has("stage")) setStage(+ask.get("stage"));
   if (ask.has("page")) page = pageTo = +ask.get("page");
-  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8); gl.uniform1i(U("bnk"), 11); gl.uniform1i(U("rds"), 9); gl.uniform1i(U("rdsn"), 9);
+  gl.uniform1i(U("col"), 0); gl.uniform1i(U("nxt"), 0); gl.uniform1i(U("dep"), 1); gl.uniform1i(U("cld"), 3); gl.uniform1i(U("cldn"), 3); gl.uniform1i(U("clk"), 5); gl.uniform1i(U("glow"), 6); gl.uniform1i(U("glown"), 6); gl.uniform1i(U("flk"), 8); gl.uniform1i(U("bnk"), 11); gl.uniform1i(U("hod"), 12); gl.uniform1i(U("rds"), 9); gl.uniform1i(U("rdsn"), 9);
   let faced = false;
   document.fonts.ready.then(() => { dialText = ""; tick(); faced = true; });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;

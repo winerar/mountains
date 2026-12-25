@@ -292,8 +292,9 @@ def main():
     Image.fromarray(depth).save(os.path.join(frames, f'{a.place}-depth.png'), optimize=True)
     for n, c in looks.items():
         reeds(out, frames, a.place, n)
+        # not progressive: a phone takes three times as long to unpack one, and the wallpaper waits for it
         # full colour: at half of it the sky's blue ran into the reeds and the thin branches beside it
-        Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, subsampling=0, optimize=True, progressive=True)
+        Image.fromarray((c * 255 + .5).astype(np.uint8)).save(os.path.join(frames, f'{a.place}-{n}.jpg'), quality=88, subsampling=0, optimize=True)
     log('into', frames + ':', 'depth, ' + ', '.join(looks) + ''.join(', ' + n for n in todo if plan(n)))
     # the artifacts that crept into bakes before, looked for before anyone has to find them by eye
     subprocess.run([sys.executable, '-I', os.path.join(HERE, 'qa.py'), a.place, '--frames', frames])

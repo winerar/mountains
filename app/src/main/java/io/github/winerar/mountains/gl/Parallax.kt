@@ -30,8 +30,9 @@ import kotlin.math.tan
 class Parallax {
 	private var program = 0
 	private var glowProgram = 0
+	private var hoodProgram = 0
 	private val fbo = IntArray(1)
-	private val tex = IntArray(12)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds, the fog's banks
+	private val tex = IntArray(13)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds, the fog's banks, the depths round about
 	private var srcW = 1
 	private var srcH = 1
 	private var hasNext = false
@@ -47,9 +48,10 @@ class Parallax {
 	fun start(flakes: Bitmap, banks: Bitmap) {
 		program = link(VERTEX, FRAGMENT)
 		glowProgram = link(VERTEX, GLOW)
-		GLES30.glGenTextures(12, tex, 0)
+		hoodProgram = link(VERTEX, HOOD)
+		GLES30.glGenTextures(tex.size, tex, 0)
 		GLES30.glGenFramebuffers(1, fbo, 0)
-		for (name in listOf("col", "nxt", "dep", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")) {
+		for (name in listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
 		upload(tex[8], flakes, GLES30.GL_LINEAR)
@@ -65,6 +67,7 @@ class Parallax {
 		srcH = color.height
 		upload(tex[0], color, GLES30.GL_LINEAR)
 		upload(tex[2], depth, GLES30.GL_NEAREST)
+		hood(depth)
 		mipmaps(tex[0])
 		glow(tex[6], tex[0], color, sunny)
 		deck(tex[3], clouds)
@@ -103,18 +106,7 @@ class Parallax {
 
 	/** Draws the glow of the frame in [of] into [id], a quarter its size: it is soft. */
 	private fun glow(id: Int, of: Int, frame: Bitmap, sunny: Float) {
-		val w = frame.width / 4
-		val h = frame.height / 4
-		GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
-		for ((k, v) in listOf(
-			GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR, GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
-			GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE, GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
-		)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, k, v)
-		GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
-		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
-		GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, id, 0)
-		GLES30.glViewport(0, 0, w, h)
+		into(id, frame.width / 4, frame.height / 4, GLES30.GL_LINEAR)
 		GLES30.glUseProgram(glowProgram)
 		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, of)
 		GLES30.glUniform1i(GLES30.glGetUniformLocation(glowProgram, "col"), 0)
@@ -125,6 +117,30 @@ class Parallax {
 		GLES30.glUniform1i(GLES30.glGetUniformLocation(glowProgram, "dep"), 2)
 		quad()
 		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+	}
+
+	/** Draws the farthest and the nearest depth round about each patch of [depth], which is in its texture already. */
+	private fun hood(depth: Bitmap) {
+		into(tex[12], (depth.width + 7) / 8, (depth.height + 7) / 8, GLES30.GL_NEAREST)
+		GLES30.glUseProgram(hoodProgram)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[2])
+		GLES30.glUniform1i(GLES30.glGetUniformLocation(hoodProgram, "dep"), 0)
+		quad()
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+	}
+
+	/** Makes [id] a picture of [w] by [h] and has the next [quad] draw into it. */
+	private fun into(id: Int, w: Int, h: Int, filter: Int) {
+		GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+		for ((k, v) in listOf(
+			GLES30.GL_TEXTURE_MIN_FILTER to filter, GLES30.GL_TEXTURE_MAG_FILTER to filter,
+			GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE, GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+		)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, k, v)
+		GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
+		GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, id, 0)
+		GLES30.glViewport(0, 0, w, h)
 	}
 
 	private fun quad() {
@@ -151,7 +167,7 @@ class Parallax {
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
 		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
-		bind(9, tex[9], "rds"); bind(10, if (hasNext) tex[10] else tex[9], "rdsn"); bind(11, tex[11], "bnk")
+		bind(9, tex[9], "rds"); bind(10, if (hasNext) tex[10] else tex[9], "rdsn"); bind(11, tex[11], "bnk"); bind(12, tex[12], "hod")
 		val focal = (srcH / 2f) / tan(Math.toRadians(place.vfov / 2.0).toFloat())
 		GLES30.glUniform2f(u.getValue("src"), srcW.toFloat(), srcH.toFloat())
 		// the screen shows the frame's whole height; its width is the screen's share of it
@@ -291,10 +307,18 @@ uniform float clkOn, clkFront;   // how solid, and 1 where it stands before the 
 uniform sampler2D bnk;   // three banks of fog from the side, one over another: how much each hides, and how bright
 uniform sampler2D flk;   // the snowflakes' shapes, four by four: how much of the light behind it each hides
 uniform float sunny;     // 1 a frame with the sun's light in it, 0 one baked under an overcast
+uniform sampler2D hod;   // the farthest and the nearest depth round about, for every patch of eight by eight
 const vec3 LUM = vec3(.2126, .7152, .0722);
 vec2 uvOf(vec2 q) { return vec2((q.x + src.x * .5) / src.x, 1. - (q.y + src.y * .5) / src.y); }
 vec3 depAt(vec2 q) { return texture(dep, uvOf(q)).rgb; }
-float disp(vec2 q) { vec2 rg = depAt(q).rg; return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
+float dispOf(vec2 rg) { return (rg.r * 255. * 256. + rg.g * 255.) / 65535.; }
+float disp(vec2 q) { return dispOf(depAt(q).rg); }
+// the farthest and the nearest within nine pixels of the frame at least: most of the picture has no edge near,
+// and looking for one there, sixteen places round every point, was a good part of all the work
+vec2 hood(vec2 q) {
+  vec4 t = texelFetch(hod, clamp(ivec2(uvOf(q) * src / 8.), ivec2(0), textureSize(hod, 0) - 1), 0);
+  return vec2(dispOf(t.rg), dispOf(t.ba));
+}
 bool wet(vec2 q) { return depAt(q).b > .5; }
 // the water holds its mirror's depths: the near shore's image just over the far mountain's. A step
 // there would open a gap as the camera moves, its edge pixel smeared across it; smoothed up and
@@ -311,6 +335,11 @@ vec3 colAt(vec2 q) {
   // GPU would take that for a zoomed out view and fetch a small mipmap, the ridge's dark rock in it
   vec3 c = textureLod(col, uv, 0.).rgb;
   if (fade > 0.) c = mix(c, textureLod(nxt, uv, 0.).rgb, fade);
+  return c;
+}
+vec3 deckAt(vec2 uv, float lod) {
+  vec3 c = textureLod(cld, uv, lod).rgb;
+  if (fade > 0.) c = mix(c, textureLod(cldn, uv, lod).rgb, fade);
   return c;
 }
 float hash(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -390,10 +419,10 @@ float airs() {
 // metre: reeds bend like rods held at the foot, the tips most, leaning with each gust that runs through the
 // stand and swinging back past upright. The gust is one for them all; how far each strand gives to it, how soon and
 // at what pace it swings is its own, so neighbours cross and part. Leaves tremble.
-// up is how high over the foot, and below it their image in the water does the same
-vec2 sway(vec2 q, float m, float up, float k) {
+// up is how high over the foot, and below it their image in the water does the same. wind is swayed's
+float swayed() { return (.3 + .7 * weather.z) * mix(.4, 1., airs()); }
+vec2 sway(vec2 q, float m, float up, float k, float wind) {
   float h = min(abs(up) / m, 3.), x = q.x / m, own = hash(vec2(k, 4.7));
-  float wind = (.3 + .7 * weather.z) * mix(.4, 1., airs());
   float gust = noise(vec2((x - time * (1.5 + 5. * wind)) * .22 - own * .25, time * .13));
   gust = mix(gust, smoothstep(.2, .8, gust), .6);
   // along a strand the paces are the same and only the beats differ: paces of their own would drift apart, and
@@ -604,7 +633,7 @@ void main() {
   // the frame's sky right at the mountain is the jpeg's ringing round the hard edge matte.py left
   // there, the mountain's colours bled a pixel or two into it: the sky a little further out is clean,
   // and the edge's softness is drawn here, from the mountain's coverage
-  if (v == 0. && !hole) {
+  if (v == 0. && !hole && hood(p).y > 0.) {
     vec2 away = vec2(0);
     // two or three pixels wide: within one only, the rest drew a faint line along the ridge, where the
     // move has opened sky and the gap's edge meets it
@@ -631,7 +660,9 @@ void main() {
   // a ridge's edge, drawn over what is behind it: the depth map says ridge or not for a whole pixel of
   // the frame, twice the screen's on the lock screen, and an edge drawn by it alone is a staircase. How
   // much of the pixel the ridge covers (matte.py) is read between the pixels instead
-  if (!wet(p) && !wet(q)) {
+  vec2 hp = hood(p), hq = hood(q);
+  bool plain = !hole && hp.x >= .67 * v && max(max(v, hi), hq.y) <= 1.5 * min(min(v, lo), hq.x);
+  if (!plain && !wet(p) && !wet(q)) {
     // the ridge: the one the gap is beside, or this pixel's own, or one that ends just over there
     bool own = false;
     for (int k = 0; k < 8 && !hole && !own; k++) own = disp(p + ring(k) * 2.5) < .67 * v;
@@ -834,10 +865,10 @@ void main() {
       // light of a heavy overcast's base; and last, a quarter as high, twice the light the high wisps add
       float lod = log2(max(t * squash / f * float(textureSize(cld, 0).x) / deckQ.z, 1.));
       float vy = clamp(uv.y, .002, .998) * 4. / 9.;
-      vec3 cc = mix(textureLod(cld, vec2(uv.x, vy), lod).rgb, textureLod(cldn, vec2(uv.x, vy), lod).rgb, fade);
-      vec3 pl = mix(textureLod(cld, vec2(uv.x, vy + 4. / 9.), lod).rgb, textureLod(cldn, vec2(uv.x, vy + 4. / 9.), lod).rgb, fade);
+      vec3 cc = deckAt(vec2(uv.x, vy), lod);
+      vec3 pl = deckAt(vec2(uv.x, vy + 4. / 9.), lod);
       vec2 hi = vec2(uv.x, (8. + clamp(uv.y, .008, .992)) / 9.);
-      vec3 wisps = mix(textureLod(cld, hi, lod).rgb, textureLod(cldn, hi, lod).rgb, fade) * .5 * smoothstep(1., .97, uv.y);
+      vec3 wisps = deckAt(hi, lod) * .5 * smoothstep(1., .97, uv.y);
       float al = pl.r;
       // where the deck is all but clear its colour is the jpeg's noise over next to nothing: the overcast
       // sheet, which shows there too, would light it up into sparks
@@ -954,13 +985,16 @@ void main() {
     bool drawn = under > 0. && rp.w > .7 * px;
     float j = hash(floor(still / px) + 9.1);
     vec4 rd = vec4(0);
-    for (int k = 0; k < 6; k++) {
-      vec2 at = r - sway(r, m, up, float(k)); vec4 one = vec4(0);
+    // the open water between the two stands, farther from both than the most that a reed so high sways (sway), has none
+    float wind = swayed(), most = (pow(min(abs(up) / m, 3.) / 2.4, 1.7) * 1.17 + .012) * wind * m * life + .15 * rp.w * under;
+    // the nearest first: what it hides is not looked for
+    for (int k = 5; k >= 0 && abs(r.x) + most > .24 * src.x - 2. && rd.a < .999; k--) {
+      vec2 at = r - sway(r, m, up, float(k), wind); vec4 one = vec4(0);
       if (drawn) for (int n = 0; n < 3; n++) {
         float o = (float(n) + j) / 3. - .5;
         one += reedAt(at + vec2(o * .3, o * 2.) * rp.w * under, float(k)) / 3.;
       } else one = reedAt(at, float(k));
-      rd = one + rd * (1. - one.a);
+      rd += one * (1. - rd.a);
     }
     rd.rgb *= mix(1., rp.z, .85 * under) / max(rd.a, 1e-3);
     // under a deck that the frame was not baked under, no sun on them
@@ -1108,6 +1142,24 @@ void main() {
     if (sunny > 0. || d.r + d.g > 0.) bl += max(textureLod(col, t, 1.).rgb - .82, 0.) * (1. - r / (30. * px));
   }
   o = vec4(bl / 12. * 6. * vec3(1., .86, .72), 1.);
+}
+"""
+
+		// for every patch of eight by eight of the depth map, the farthest and the nearest in it and ten pixels
+		// round it, as the map's own bytes: drawn once, as the place loads
+		const val HOOD = """#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D dep;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy) * 8, end = textureSize(dep, 0) - 1;
+  vec2 far = vec2(1.), near = vec2(0.);
+  for (int y = -10; y < 18; y++) for (int x = -10; x < 18; x++) {
+    vec2 d = texelFetch(dep, clamp(at + ivec2(x, y), ivec2(0), end), 0).rg;
+    if (d.r < far.r || d.r == far.r && d.g < far.g) far = d;
+    if (d.r > near.r || d.r == near.r && d.g > near.g) near = d;
+  }
+  o = vec4(far, near);
 }
 """
 	}

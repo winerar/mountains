@@ -14,8 +14,15 @@ import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Time
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.math.roundToInt
+
+/** How many pictures are unpacked at once: a phone has about as many fast cores. */
+private const val UNPACKERS = 4
 
 /** Frames come at most this often while the camera moves, in ns. */
 private const val FAST_NS = 1_000_000_000L / 60 - 1_000_000L
@@ -37,6 +44,8 @@ private const val FADE_MS = 2500f
 class Painter(private val assets: AssetManager, private val motion: Motion) : Choreographer.FrameCallback {
 	private val thread = HandlerThread("mountains-gl").apply { start() }
 	private val gl = Handler(thread.looper)
+	/** Unpacks the pictures side by side: one after another, they kept the screen waiting for the wallpaper. */
+	private val unpackers: ExecutorService = Executors.newFixedThreadPool(UNPACKERS)
 	private val egl = Egl()
 	private val parallax = Parallax()
 	private var started = false
@@ -80,19 +89,23 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	fun attach(surface: Surface) = onGl {
 		if (!egl.start() || !egl.attach(surface)) return@onGl
+		val p = place
+		val now = time ?: Time.Day
+		val pictures = if (p != null && drawn != key(p, now, trees)) Pictures(p, now, trees, withDepth = true) else null
 		if (!started) {
+			val shapes = unpack("flakes.png")
+			val fog = unpack("fog.png")
 			// a shader the driver will not build leaves a still wallpaper, not a crash loop
 			started = runCatching {
-				val flakes = checkNotNull(decode("flakes.png"))
-				val banks = checkNotNull(decode("fog.png"))
+				val flakes = checkNotNull(shapes.get())
+				val banks = checkNotNull(fog.get())
 				parallax.start(flakes, banks)
 				flakes.recycle()
 				banks.recycle()
 			}.isSuccess
 			if (!started) { egl.detach(); return@onGl }
 		}
-		val p = place
-		if (p != null && drawn != key(p, time ?: Time.Day, trees)) load(p, time ?: Time.Day, trees, fade = false)
+		if (p != null && pictures != null) load(p, now, trees, pictures, fade = false)
 		minute()
 		// the loop stopped with the last surface
 		frame()
@@ -140,7 +153,8 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		this.time = time
 		this.trees = tenths
 		if (sameFrame || !egl.ready) return@onGl
-		load(place, time, tenths, fade = samePlace && loaded == place.id)
+		val fade = samePlace && loaded == place.id
+		load(place, time, tenths, Pictures(place, time, tenths, withDepth = !fade), fade)
 		frame()
 	}
 
@@ -181,6 +195,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 			stopLoop()
 			gl.removeCallbacks(tick)
 			egl.stop()
+			unpackers.shutdown()
 		}
 		thread.quitSafely()
 	}
@@ -189,17 +204,43 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		gl.post(work)
 	}
 
-	private fun load(place: Place, time: Time, tenths: Int, fade: Boolean) {
-		var color = decode(place.colorAsset(time), mutable = tenths in 1..9) ?: return
+	/** What one frame is drawn from, being unpacked from the moment this is made. */
+	private inner class Pictures(place: Place, time: Time, tenths: Int, withDepth: Boolean) {
+		val color = unpack(place.colorAsset(time), mutable = tenths in 1..9)
+		val snowy = if (tenths > 0) unpack(place.snowyAsset(time)) else null
+		val clouds = unpack(place.cloudAsset(time))
+		val reeds = place.reedsAsset(time)?.let { unpack(it) }
+		val depth = if (withDepth) unpack(place.depthAsset) else null
+	}
+
+	private fun load(place: Place, time: Time, tenths: Int, from: Pictures, fade: Boolean) {
+		var color = from.color.get() ?: return
 		drawn = key(place, time, tenths)
-		val snowy = if (tenths > 0) decode(place.snowyAsset(time)) else null
+		val snowy = from.snowy?.get()
 		when {
 			snowy == null -> {}
 			!snowy.sameSizeAs(color) -> snowy.recycle()
 			tenths >= 10 -> { color.recycle(); color = snowy }
 			else -> { mix(color, snowy, tenths / 10f); snowy.recycle() }
 		}
-		load(place, color, decode(place.cloudAsset(time)), place.reedsAsset(time)?.let { decode(it) }, place.frame(time).clear == null, fade)
+		val clouds = from.clouds.get()
+		val reeds = from.reeds?.get()
+		val sunlit = place.frame(time).clear == null
+		if (fade) {
+			parallax.next(color, clouds, reeds, sunlit)
+			fadeStart = SystemClock.uptimeMillis()
+		} else {
+			val depth = from.depth?.get()
+			if (depth != null) {
+				parallax.frame(color, depth, clouds, reeds, sunlit)
+				depth.recycle()
+				loaded = place.id
+				fadeStart = -1L
+			}
+		}
+		color.recycle()
+		clouds?.recycle()
+		reeds?.recycle()
 	}
 
 	private fun Bitmap.sameSizeAs(o: Bitmap) = width == o.width && height == o.height
@@ -225,25 +266,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		}
 	}
 
-	private fun load(place: Place, color: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean, fade: Boolean) {
-		if (fade) {
-			parallax.next(color, clouds, reeds, sunlit)
-			fadeStart = SystemClock.uptimeMillis()
-		} else {
-			val depth = decode(place.depthAsset)
-			if (depth != null) {
-				parallax.frame(color, depth, clouds, reeds, sunlit)
-				depth.recycle()
-				loaded = place.id
-				fadeStart = -1L
-			}
-		}
-		color.recycle()
-		clouds?.recycle()
-		reeds?.recycle()
-	}
+	private fun unpack(path: String, mutable: Boolean = false): Future<Bitmap?> = unpackers.submit(Callable { decode(path, mutable) })
 
-	private fun decode(path: String, mutable: Boolean = false): Bitmap? = runCatching {
+	private fun decode(path: String, mutable: Boolean): Bitmap? = runCatching {
 		assets.open(path).use {
 			// the depth map's and the cloud plans' bytes are numbers, not colours: no premultiplying, no conversion
 			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false; inScaled = false; inMutable = mutable })
