@@ -340,7 +340,7 @@ def overcast(out, eye, target, w, h, samples, bounces, seed=5, base=None, rows=N
     px = joined(shoot(out + '.exr', samples, w + 2 * m, h, bounces), m)
     np.savez_compressed(out, light=px[..., :3], alpha=px[..., 3])
 
-def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5, base=None, rows=None, band=None, summer=False):
+def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5, base=None, rows=None, band=None, summer=False, mask=None):
     """OUT.npz: light (linear, times its opacity), the opacity its own rays met, the opacity drawn apart and
     the clouds' turns (as much), the clear sky behind and the high ice's light, bottom row first; and the
     view they are for"""
@@ -363,7 +363,10 @@ def deck(out, eye, target, fov, w, h, samples, cover, bounces, crop=None, seed=5
     a = joined(shoot(out + '.exr', samples, w + 2 * m, h, bounces), m)
     # how much they hide and whose turn it is, drawn as a glow: the renderer takes the grain out of a colour
     # but not out of its opacity, where it frayed every edge
-    dim(); b = joined(shoot(out + '.turn.exr', 16, w + 2 * m, h, 0), m)
+    if mask and os.path.exists(mask): b = np.load(mask)['b']
+    else:
+        dim(); b = joined(shoot(out + '.turn.exr', 16, w + 2 * m, h, 0), m)
+        if mask and not crop: np.savez_compressed(mask, b=b)
     r.use_border = False
     for ob in bpy.data.objects:
         if ob.type == 'VOLUME': ob.hide_render = True

@@ -19,7 +19,7 @@ the metres ahead between which they keep to a belt before the mountain; "polaris
 
 Renders go to data/bake/PLACE/. A frame whose options, scripts and data are the same as when it was
 rendered is kept, so a stopped bake picks up where it was."""
-import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import argparse, ast, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 import numpy as np
 from PIL import Image
 from scipy import ndimage
@@ -123,11 +123,44 @@ def blender_exe():
                    key=lambda p: [int(n) for n in re.findall(r'\d+', os.path.basename(os.path.dirname(p)))])
     return found[-1] if found else shutil.which('blender')
 
-def scripts_key():
-    h = hashlib.sha256()
-    for f in sorted(glob.glob(os.path.join(BLENDER_SRC, '*.py')) + glob.glob(os.path.join(BLENDER_SRC, 'stars', '*.npz')) + glob.glob(os.path.join(BLENDER_SRC, 'snow', '*.png'))):
+# what of the scripts a render runs: its own files' names to begin from, the rest is what those come to (reached).
+# By all the scripts at once, a word changed in one had every frame of every place drawn again
+SCENE = ['args', 'ground', 'buildings', 'trees', 'reeds', 'sky', 'far_ridge', 'lamps', 'camera', 'clear', 'local']
+DECK = ['args', 'clear', 'sky', 'device', 'local']
+WHOLE = ['prep.py', 'ground.py', 'pond.py', 'lattice.py', 'lamps.py']   # they make what the scene is built from
+
+def reached(path, names):
+    """the source of what NAMES of a script come to: its functions and values, those they use, and so on; and
+    the lines it runs as it starts"""
+    with open(path, encoding='utf-8') as f: text = f.read()
+    has, always = {}, []
+    for n in ast.parse(text).body:
+        own = [n.name] if isinstance(n, (ast.FunctionDef, ast.ClassDef)) else [t.id for a in getattr(n, 'targets', []) for t in ast.walk(a) if isinstance(t, ast.Name)]
+        for k in own: has.setdefault(k, []).append(n)
+        if not own and not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)): always.append(n)
+    left, seen = list(names), set()
+    while left:
+        k = left.pop()
+        if k in seen or k not in has: continue
+        seen.add(k); left += [m.id for n in has[k] for m in ast.walk(n) if isinstance(m, ast.Name)]
+    missing = [k for k in names if k not in has]
+    if missing: raise KeyError(f'{os.path.basename(path)} has no {missing}: bake.py names what each render begins from')
+    # as a tree: comments and line breaks change no picture
+    return ''.join(ast.dump(n) for n in always + [n for k in sorted(seen) for n in has[k]])
+
+def scripts_key(n):
+    """what frame N's render runs, in short"""
+    src = lambda f: os.path.join(BLENDER_SRC, f); deck = plan(n) or n == 'sheet'; h = hashlib.sha256()
+    h.update(reached(src('scene.py'), DECK if deck else SCENE + ['depth' if n == 'depth' else 'render']).encode())
+    if deck: h.update(reached(src('clouds.py'), ['overcast' if n == 'sheet' else 'deck']).encode())
+    files = [src('lattice.py')] if deck else [src(f) for f in WHOLE] + sorted(glob.glob(src(os.path.join('snow', '*.png'))))
+    for f in files + sorted(glob.glob(src(os.path.join('stars', '*.npz')))):
         with open(f, 'rb') as fh: h.update(fh.read())
     return h.hexdigest()[:16]
+
+def view_key(prep):
+    """where the camera stands and looks: all that a deck of clouds takes from the ground"""
+    with np.load(prep) as p: return ' '.join(p[k].tobytes().hex() for k in ('eye', 'target', 'fov'))
 
 def blender_args(cfg, n):
     """scene.py's options for frame n (depth, day, day-snowy, ...), from the place's times"""
@@ -135,7 +168,7 @@ def blender_args(cfg, n):
     q = dict(kv.split('=', 1) for kv in cfg['times']['day' if n in ('depth', 'sheet') else t].split('&') if '=' in kv)
     b = cfg['blender']
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
-         '--samples', str(b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
+         '--samples', str(b.get('deckSamples', b.get('samples', 256)) if plan(n) else b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
     for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
@@ -153,11 +186,16 @@ def render_blender(exe, prep, cfg, out, n, draft, i=0, of=1):
     sb3 = os.path.join(data, dem + '-sb3.npz')
     if os.path.exists(sb3): a += ['--buildings', sb3]
     if n == 'depth': a += ['--depth', out]
-    if plan(n): a += ['--clouds', out, '--plan', '2048x512' if draft else '4096x1024']
+    deck = plan(n) or n == 'sheet'; ground = view_key(prep) if deck else data_key(dem)
+    if plan(n):
+        a += ['--clouds', out, '--plan', '2048x512' if draft else '4096x1024']
+        # the clouds are the same at every hour, only their light is not: which hides how much is drawn once
+        b = cfg['blender']; same = hashlib.sha256('\n'.join([scripts_key(n), ground, a[-1], str(b.get('deck')), str(b.get('band'))]).encode()).hexdigest()[:16]
+        a += ['--mask', os.path.join(os.path.dirname(out), f'mask-{same}.npz')]
     # soft all over: a third as fine is enough
     if n == 'sheet': a += ['--clouds', out, '--sheet', '1', '--plan', '768x384' if draft else '1536x768']
     qf = out + '.query'
-    key = ' '.join(a) + '\n' + scripts_key() + data_key(dem) + '\n' + cfg['view']
+    key = ' '.join(a) + '\n' + scripts_key(n) + '\n' + ground + '\n' + cfg['view']
     if os.path.exists(out) and os.path.exists(qf) and open(qf).read() == key: return True
     t = time.time()
     # a script that fails must not pass off the last bake's frame as its own

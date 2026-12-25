@@ -44,6 +44,7 @@ def args():
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
     a.add_argument('--deck', default='5200,.015,.5', help="the clouds' base over the sea, metres, and the plan's lowest and highest rows, its height over the eye per metre ahead")
     a.add_argument('--sheet', type=int, default=0, help='1: --clouds draws a closed overcast, the same for every time')
+    a.add_argument('--mask', help="--clouds: how much the clouds hide and whose turn it is, kept here for the place's other hours")
     a.add_argument('--band', help='from,to: metres ahead of a belt of clouds before a mountain, in place of a sky full of them')
     return a.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
@@ -1876,7 +1877,7 @@ if A.clouds:
         clouds.overcast(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], *map(int, A.plan.split('x')), A.samples // 4, 24, base=_deck[0], rows=_deck[1:], summer=bool(A.snowline))
         sys.stdout.flush(); os._exit(0)
     clouds.deck(A.clouds, float(EYE[1]), local(*[np.array([c]) for c in P['target']])[0], float(P['fov']), *map(int, A.plan.split('x')), A.samples, A.cover, A.bounces, A.crop,
-                base=_deck[0], rows=_deck[1:], band=A.band and [float(v) for v in A.band.split(',')], summer=bool(A.snowline))
+                base=_deck[0], rows=_deck[1:], band=A.band and [float(v) for v in A.band.split(',')], summer=bool(A.snowline), mask=A.mask)
     sys.stdout.flush(); os._exit(0)
 clear(); ground(); buildings(); trees(); reeds(); sky(); far_ridge(); lamps(); camera()
 def probe():
