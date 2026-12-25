@@ -10,6 +10,7 @@ import io.github.winerar.mountains.scene.CLOCK_W
 import io.github.winerar.mountains.scene.CLOCK_Y
 import io.github.winerar.mountains.scene.DECK_SPAN
 import io.github.winerar.mountains.scene.Gloom
+import io.github.winerar.mountains.scene.OVER
 import io.github.winerar.mountains.scene.Place
 import io.github.winerar.mountains.scene.Sky
 import io.github.winerar.mountains.scene.Time
@@ -17,6 +18,7 @@ import io.github.winerar.mountains.scene.clockRoom
 import io.github.winerar.mountains.wallpaper.Face
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 import kotlin.math.tan
 
 /**
@@ -31,7 +33,14 @@ class Parallax {
 	private var program = 0
 	private var glowProgram = 0
 	private var hoodProgram = 0
-	private val fbo = IntArray(1)
+	private var upProgram = 0
+	private val fbo = IntArray(2)       // for what is drawn once a picture, and the scene of each frame
+	private val stage = IntArray(1)     // the scene's texture
+	private var stageW = 0
+	private var stageH = 0
+	/** Clocks of the graphics chip, each waiting to tell; none where the driver has no such thing. */
+	private var clocks = IntArray(0)
+	private val running = ArrayDeque<Int>()
 	private val tex = IntArray(13)      // colour, the next colour while fading, depth, clouds, the next clouds, the clock, the glow, the next glow, the snowflakes, the near reeds, the next reeds, the fog's banks, the depths round about
 	private var srcW = 1
 	private var srcH = 1
@@ -49,8 +58,14 @@ class Parallax {
 		program = link(VERTEX, FRAGMENT)
 		glowProgram = link(VERTEX, GLOW)
 		hoodProgram = link(VERTEX, HOOD)
+		upProgram = link(VERTEX, ENLARGE)
+		GLES30.glGenTextures(1, stage, 0)
+		if (GLES30.glGetString(GLES30.GL_EXTENSIONS).orEmpty().contains("GL_EXT_disjoint_timer_query")) {
+			clocks = IntArray(4)
+			GLES30.glGenQueries(clocks.size, clocks, 0)
+		}
 		GLES30.glGenTextures(tex.size, tex, 0)
-		GLES30.glGenFramebuffers(1, fbo, 0)
+		GLES30.glGenFramebuffers(2, fbo, 0)
 		for (name in listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")) {
 			u[name] = GLES30.glGetUniformLocation(program, name)
 		}
@@ -160,9 +175,13 @@ class Parallax {
 	}
 
 	/** [seconds] runs the water, mist and snow; it may turn over now and then. [was]: the light before [time], while one
-	 * fades into the other. [clock]: how the clock's face shows, null not at all. */
-	fun draw(width: Int, height: Int, shot: Shot, fade: Float, seed: Float, place: Place, was: Time, time: Time, seconds: Float, clock: Face?) {
-		GLES30.glViewport(0, 0, width, height)
+	 * fades into the other. [clock]: how the clock's face shows, null not at all. [size]: how large the scene is drawn before
+	 * it is enlarged to the screen, as a share of the baked frame's own fineness: drawn finer it cost half as much again and showed no more. */
+	fun draw(width: Int, height: Int, size: Float, shot: Shot, fade: Float, seed: Float, place: Place, was: Time, time: Time, seconds: Float, clock: Face?) {
+		val share = minOf(srcH / OVER / height, 1f) * size
+		val timed = clocks.firstOrNull { it !in running }
+		if (timed != null) GLES30.glBeginQuery(TIME_ELAPSED, timed)
+		stage((width * share).roundToInt().coerceAtLeast(1), (height * share).roundToInt().coerceAtLeast(1))
 		GLES30.glUseProgram(program)
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
@@ -216,11 +235,11 @@ class Parallax {
 		// the clock stands at one place of the screen in every view, whatever the pages turn: the shader turns
 		// it half as far as the sky, which is taken out here
 		val drift = shot.yaw * 0.008727f * focal / srcH
-		val size = clock?.size ?: 1f
-		val room = clockRoom(width.toFloat() / height, size)
+		val dial = clock?.size ?: 1f
+		val room = clockRoom(width.toFloat() / height, dial)
 		val cx = (clock?.x ?: 0f).coerceIn(-room, room) - drift
 		val cy = maxOf(clock?.y ?: CLOCK_Y, if (clock?.front == true) -1f else CLOCK_LOW)
-		GLES30.glUniform4f(u.getValue("clkBox"), cx * srcH, cy * srcH, CLOCK_W / 2f * size * srcH, CLOCK_W / 4f * size * srcH)
+		GLES30.glUniform4f(u.getValue("clkBox"), cx * srcH, cy * srcH, CLOCK_W / 2f * dial * srcH, CLOCK_W / 4f * dial * srcH)
 		GLES30.glUniform1f(u.getValue("clkOn"), (clock?.ink ?: 0f) * shot.home * shot.first)
 		GLES30.glUniform1f(u.getValue("clkFront"), if (clock?.front == true) 1f else 0f)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
@@ -228,6 +247,54 @@ class Parallax {
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick * t.mist)
 		quad()
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+		// what the screen held is drawn over whole: a phone's chip need not fetch it
+		GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, intArrayOf(GLES30.GL_COLOR), 0)
+		GLES30.glViewport(0, 0, width, height)
+		GLES30.glUseProgram(upProgram)
+		GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, stage[0])
+		GLES30.glUniform1i(GLES30.glGetUniformLocation(upProgram, "scene"), 0)
+		GLES30.glUniform2f(GLES30.glGetUniformLocation(upProgram, "size"), stageW.toFloat(), stageH.toFloat())
+		quad()
+		if (timed != null) {
+			GLES30.glEndQuery(TIME_ELAPSED)
+			running.addLast(timed)
+		}
+	}
+
+	/** What an earlier frame took the graphics chip, in ms, once each; null if none has told since. */
+	fun took(): Float? {
+		val q = running.firstOrNull() ?: return null
+		val r = IntArray(1)
+		GLES30.glGetQueryObjectuiv(q, GLES30.GL_QUERY_RESULT_AVAILABLE, r, 0)
+		if (r[0] == 0) return null
+		running.removeFirst()
+		GLES30.glGetQueryObjectuiv(q, GLES30.GL_QUERY_RESULT, r, 0)
+		// the chip slept or changed its pace meanwhile: the time means nothing
+		val broken = IntArray(1)
+		GLES30.glGetIntegerv(GPU_DISJOINT, broken, 0)
+		return if (broken[0] != 0) null else r[0].toUInt().toFloat() / 1e6f
+	}
+
+	/** Has the scene drawn into its own picture, [w] by [h], made anew only when its size changes. */
+	private fun stage(w: Int, h: Int) {
+		if (w != stageW || h != stageH) {
+			GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+			GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, stage[0])
+			for ((k, v) in listOf(
+				GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR, GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
+				GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE, GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+			)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, k, v)
+			GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+			GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[1])
+			GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, stage[0], 0)
+			stageW = w
+			stageH = h
+		}
+		GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[1])
+		GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, intArrayOf(GLES30.GL_COLOR_ATTACHMENT0), 0)
+		GLES30.glViewport(0, 0, w, h)
 	}
 
 	private fun bind(unit: Int, id: Int, name: String) {
@@ -278,6 +345,28 @@ class Parallax {
 		const val VERTEX = """#version 300 es
 in vec2 p; out vec2 sp;
 void main() { sp = p; gl_Position = vec4(p, 0., 1.); }
+"""
+
+		// GL_EXT_disjoint_timer_query's, which android.opengl does not name
+		const val TIME_ELAPSED = 0x88BF
+		const val GPU_DISJOINT = 0x8FBB
+
+		// The scene enlarged to the screen by a bicubic (Catmull-Rom's) in five reads, its corners left out:
+		// between two pixels a plain blend is soft
+		const val ENLARGE = """#version 300 es
+precision highp float;
+uniform sampler2D scene; uniform vec2 size;
+in vec2 sp; out vec4 o;
+void main() {
+  vec2 at = (sp * .5 + .5) * size, mid = floor(at - .5) + .5, t = at - mid;
+  vec2 a = t * (-.5 + t * (1. - .5 * t)), b = 1. + t * t * (-2.5 + 1.5 * t), c = t * (.5 + t * (2. - 1.5 * t)), d = t * t * (-.5 + .5 * t);
+  // the two in the middle in one read, as the sampler blends them
+  vec2 m = b + c, l = (mid - 1.) / size, n = (mid + c / m) / size, h = (mid + 2.) / size;
+  vec4 s = vec4(texture(scene, n).rgb, 1.) * m.x * m.y;
+  s += vec4(texture(scene, vec2(l.x, n.y)).rgb, 1.) * a.x * m.y + vec4(texture(scene, vec2(h.x, n.y)).rgb, 1.) * d.x * m.y;
+  s += vec4(texture(scene, vec2(n.x, l.y)).rgb, 1.) * m.x * a.y + vec4(texture(scene, vec2(n.x, h.y)).rgb, 1.) * m.x * d.y;
+  o = vec4(s.rgb / s.a, 1.);
+}
 """
 
 		// The same lens as web/parallax.html. Bitmaps come top row first: v runs down.
@@ -977,13 +1066,12 @@ void main() {
     if (fg > 0. && eye > 0. && eye < 10.) for (int i = 3; i >= 0; i--) {
       float n = float(i), far = 16. * pow(2.1, n), size = 4.5 * pow(1.9, n);
       float rise = (p.y - horizon * src.y) / f * far, x = p.x / f * far / size;
-      float scrap = (.45 + .13 * n) * smoothstep(.1, .8, fg) * smoothstep(.25, .6, noise(vec2(x * .5 + n * 7. - time * .006, n)));
-      if (scrap == 0.) continue;
       for (int k = water ? 0 : 1; k < 2; k++) {
         // how high over the water the ray passes there: down to the lake, or up from it
         float y = k == 1 ? rise + eye : -rise - eye;
         float there = smoothstep(-.02, .25, y) * smoothstep(1., .45, y / size) * (water || v == 0. ? 1. : smoothstep(far * .85, far * 1.15, 10. / v));
         if (there == 0.) continue;
+        float scrap = (.45 + .13 * n) * smoothstep(.1, .8, fg) * smoothstep(.25, .6, noise(vec2(x * .5 + n * 7. - time * .006, n)));
         // whole turns of the pattern an hour
         vec2 b = textureLod(bnk, vec2(x * .22 + n * .37 - fract(time * (9. - 2. * n) / 3600.), (float(i % 3) + 1. - clamp(y / size + .1, .01, .99)) / 3.), 1.).rg;
         b.r *= there * scrap * (k == 0 ? .7 : 1.);
@@ -1066,8 +1154,9 @@ void main() {
       mat2 grid = mat2(ct, st, -st, ct);
       vec2 g = grid * (at - vec2(.25, -1.) * sp * time) / cs + float(i) * 17.3;
       vec2 id = floor(g), fr = fract(g) - .5;
-      float h = hash(id), h2 = hash(id + 31.7), h3 = hash(id + 57.1);
+      float h = hash(id);
       if (h > (disc || i > 2 ? .4 : .45) * snow) continue;
+      float h2 = hash(id + 31.7), h3 = hash(id + 57.1);
       // each flake sways on its own beat
       float ph = time * (.8 + h3) + h * 20.;
       vec2 vel = vec2(.25 + cos(ph) * .12 * (.8 + h3) * cs / sp, -1.) * sp;

@@ -43,6 +43,7 @@ import io.github.winerar.mountains.BuildConfig
 import io.github.winerar.mountains.Level
 import io.github.winerar.mountains.Prefs
 import io.github.winerar.mountains.R
+import io.github.winerar.mountains.gl.Pace
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.motion.Stage
 import io.github.winerar.mountains.scene.CLOCK_LOW
@@ -561,6 +562,7 @@ class SettingsActivity : Activity() {
 			}
 		})
 		body.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
+		Pace.last?.let { (ms, size) -> body.addView(text(getString(R.string.frame_took, ms, (size * 100f).roundToInt()), 13f, MUTE)) }
 		updateLink = link(R.string.update_check) {}.also { body.addView(it) }
 		otherLink = link(R.string.update_by_hand) {}.also { body.addView(it) }
 		updateNote = text(updateText, 13f, MUTE).also { body.addView(it) }

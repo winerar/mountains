@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Surface
 import io.github.winerar.mountains.gl.Egl
+import io.github.winerar.mountains.gl.Pace
 import io.github.winerar.mountains.gl.Parallax
 import io.github.winerar.mountains.motion.Motion
 import io.github.winerar.mountains.scene.Place
@@ -39,15 +40,17 @@ private const val FADE_MS = 2500f
 /**
  * Draws the wallpaper on its own thread: the EGL context, the frame's textures, and a frame
  * loop that runs only while the wallpaper is seen and the camera moves. Every public call
- * may come from any thread; the work happens on the GL thread.
+ * may come from any thread; the work happens on the GL thread. [live]: it is the wallpaper itself,
+ * not a preview, and tells the settings how quick its frames are.
  */
-class Painter(private val assets: AssetManager, private val motion: Motion) : Choreographer.FrameCallback {
+class Painter(private val assets: AssetManager, private val motion: Motion, private val live: Boolean = false) : Choreographer.FrameCallback {
 	private val thread = HandlerThread("mountains-gl").apply { start() }
 	private val gl = Handler(thread.looper)
 	/** Unpacks the pictures side by side: one after another, they kept the screen waiting for the wallpaper. */
 	private val unpackers: ExecutorService = Executors.newFixedThreadPool(UNPACKERS)
 	private val egl = Egl()
 	private val parallax = Parallax()
+	private val pace = Pace()
 	private var started = false
 	private var width = 0
 	private var height = 0
@@ -114,6 +117,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	fun resize(w: Int, h: Int) = onGl {
 		width = w
 		height = h
+		pace.reset()
 		drawNow()
 	}
 
@@ -137,6 +141,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		} else {
 			stopLoop()
 			gl.removeCallbacks(tick)
+			if (live) pace.tell()
 		}
 	}
 
@@ -186,7 +191,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 
 	/** Changes the camera's motion on the GL thread, where frames read it, and draws. */
 	fun act(change: (Motion) -> Unit) = onGl {
+		val sky = motion.look.sky
 		change(motion)
+		if (motion.look.sky != sky) pace.reset()
 		frame()
 	}
 
@@ -216,6 +223,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 	private fun load(place: Place, time: Time, tenths: Int, from: Pictures, fade: Boolean) {
 		var color = from.color.get() ?: return
 		drawn = key(place, time, tenths)
+		pace.reset()
 		val snowy = from.snowy?.get()
 		when {
 			snowy == null -> {}
@@ -291,7 +299,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
 		// a whole day in sight would lose the float's fine steps: then the count turns over in view, once
-		parallax.draw(width, height, motion.at(now), fade(now), (now % 9973) / 100f, p, was ?: time ?: Time.Day, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, clock?.takeIf { it.on && says != null })
+		parallax.draw(width, height, pace.size, motion.at(now), fade(now), (now % 9973) / 100f, p, was ?: time ?: Time.Day, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, clock?.takeIf { it.on && says != null })
 		egl.swap()
 	}
 
@@ -319,6 +327,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion) : Ch
 		// the last frame of a move is always drawn, however soon after the one before
 		if (!(fast || slow) || frameTimeNanos - last >= gap) {
 			last = frameTimeNanos
+			parallax.took()?.let { pace.frame(it, gap / 1e6f) }
 			drawNow()
 		}
 		if (fast) frame()

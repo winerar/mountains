@@ -54,6 +54,7 @@
 	<string name="still_failed">android did not allow it.</string>
 
 	<string name="version">version %1$s</string>
+	<string name="frame_took">a frame of the wallpaper takes %1$.1f ms, drawn at %2$d%%</string>
 	<string name="update_check">check for updates →</string>
 	<string name="update_checking">checking…</string>
 	<string name="update_none">this is the newest version.</string>

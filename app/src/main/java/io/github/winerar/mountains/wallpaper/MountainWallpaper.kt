@@ -32,7 +32,8 @@ class MountainWallpaper : WallpaperService() {
 
 	private inner class MountainEngine : Engine() {
 		private val prefs = Prefs(this@MountainWallpaper)
-		private val painter = Painter(assets, Motion(prefs.look()))
+		// an engine does not know yet, as it is made, whether it is a preview
+		private val painter by lazy { Painter(assets, Motion(prefs.look()), live = !isPreview) }
 		private val keyguard = getSystemService(KeyguardManager::class.java)
 		private val power = getSystemService(PowerManager::class.java)
 		private val sync = Sync(this@MountainWallpaper, prefs)
