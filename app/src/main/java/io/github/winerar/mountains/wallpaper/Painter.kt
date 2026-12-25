@@ -50,7 +50,9 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	private val unpackers: ExecutorService = Executors.newFixedThreadPool(UNPACKERS)
 	private val egl = Egl()
 	private val parallax = Parallax()
-	private val pace = Pace()
+	private val moves = Pace()
+	private val rest = Pace()
+	private var pace = rest
 	private var started = false
 	private var width = 0
 	private var height = 0
@@ -102,7 +104,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 			started = runCatching {
 				val flakes = checkNotNull(shapes.get())
 				val banks = checkNotNull(fog.get())
-				parallax.start(flakes, banks)
+				parallax.start(flakes, banks, p)
 				flakes.recycle()
 				banks.recycle()
 			}.isSuccess
@@ -117,7 +119,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	fun resize(w: Int, h: Int) = onGl {
 		width = w
 		height = h
-		pace.reset()
+		unpace()
 		drawNow()
 	}
 
@@ -141,7 +143,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 		} else {
 			stopLoop()
 			gl.removeCallbacks(tick)
-			if (live) pace.tell()
+			if (live) Pace.tell(moves, rest)
 		}
 	}
 
@@ -193,7 +195,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	fun act(change: (Motion) -> Unit) = onGl {
 		val sky = motion.look.sky
 		change(motion)
-		if (motion.look.sky != sky) pace.reset()
+		if (motion.look.sky != sky) unpace()
 		frame()
 	}
 
@@ -205,6 +207,12 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 			unpackers.shutdown()
 		}
 		thread.quitSafely()
+	}
+
+	/** Another scene or weather, or another size: how quick it is has to be found anew. */
+	private fun unpace() {
+		moves.reset()
+		rest.reset()
 	}
 
 	private fun onGl(work: () -> Unit) {
@@ -223,7 +231,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	private fun load(place: Place, time: Time, tenths: Int, from: Pictures, fade: Boolean) {
 		var color = from.color.get() ?: return
 		drawn = key(place, time, tenths)
-		pace.reset()
+		unpace()
 		val snowy = from.snowy?.get()
 		when {
 			snowy == null -> {}
@@ -235,7 +243,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 		val reeds = from.reeds?.get()
 		val sunlit = place.frame(time).clear == null
 		if (fade) {
-			parallax.next(color, clouds, reeds, sunlit)
+			parallax.next(place, color, clouds, reeds, sunlit)
 			fadeStart = SystemClock.uptimeMillis()
 		} else {
 			val depth = from.depth?.get()
@@ -327,6 +335,7 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 		// the last frame of a move is always drawn, however soon after the one before
 		if (!(fast || slow) || frameTimeNanos - last >= gap) {
 			last = frameTimeNanos
+			pace = if (fast) moves else rest
 			parallax.took()?.let { pace.frame(it, gap / 1e6f) }
 			drawNow()
 		}

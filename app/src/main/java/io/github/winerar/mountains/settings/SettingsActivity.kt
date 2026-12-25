@@ -562,7 +562,7 @@ class SettingsActivity : Activity() {
 			}
 		})
 		body.addView(text(getString(R.string.version, BuildConfig.VERSION_NAME), 13f, MUTE).apply { setPadding(0, dp(S4), 0, 0) })
-		Pace.last?.let { (ms, size) -> body.addView(text(getString(R.string.frame_took, ms, (size * 100f).roundToInt()), 13f, MUTE)) }
+		Pace.last?.let { body.addView(text(getString(R.string.frame_took, it.moving, (it.movingSize * 100f).roundToInt(), it.resting, (it.restingSize * 100f).roundToInt()), 13f, MUTE)) }
 		updateLink = link(R.string.update_check) {}.also { body.addView(it) }
 		otherLink = link(R.string.update_by_hand) {}.also { body.addView(it) }
 		updateNote = text(updateText, 13f, MUTE).also { body.addView(it) }

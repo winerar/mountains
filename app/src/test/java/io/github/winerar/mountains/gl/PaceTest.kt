@@ -25,6 +25,19 @@ class PaceTest {
 	}
 
 	@Test
+	fun aSlowStartIsForgivenOnce() {
+		val p = Pace()
+		repeat(8) { p.frame(14f, 16.7f) }
+		assertTrue(p.size < 1f)
+		repeat(100) { p.frame(5f, 16.7f) }
+		assertEquals(1f, p.size, 0f)
+		// too slow again: it stays small, not in and out of focus
+		repeat(8) { p.frame(14f, 16.7f) }
+		repeat(1000) { p.frame(5f, 16.7f) }
+		assertTrue(p.size < 1f)
+	}
+
+	@Test
 	fun whatIsTooSlowForAMoveIsQuickEnoughAtRest() {
 		val p = Pace()
 		repeat(100) { p.frame(25f, 50f) }

@@ -51,7 +51,7 @@
 	<string name="still_failed">android no lo permitió.</string>
 
 	<string name="version">versión %1$s</string>
-	<string name="frame_took">un cuadro del fondo tarda %1$.1f ms, dibujado al %2$d%%</string>
+	<string name="frame_took">un cuadro del fondo tarda %1$.1f ms al %2$d%% en movimiento y %3$.1f ms al %4$d%% en reposo</string>
 	<string name="update_check">buscar actualizaciones →</string>
 	<string name="update_checking">buscando…</string>
 	<string name="update_none">esta es la versión más reciente.</string>

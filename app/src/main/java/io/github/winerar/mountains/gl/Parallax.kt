@@ -30,7 +30,6 @@ import kotlin.math.tan
  * shader. Use it on the GL thread.
  */
 class Parallax {
-	private var program = 0
 	private var glowProgram = 0
 	private var hoodProgram = 0
 	private var upProgram = 0
@@ -51,11 +50,26 @@ class Parallax {
 	private val quad: ByteBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).apply {
 		asFloatBuffer().put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
 	}
-	private val u = HashMap<String, Int>()
+	/** The scene's shader without what is not to be drawn, and where its uniforms are, by what is left out. */
+	private val scenes = HashMap<List<String>, Pair<Int, Map<String, Int>>>()
 
-	/** [flakes]: the snowflakes' shapes, flakes.py's sheet; [banks]: the fog's, blender/fog.py's. Both are recycled by the caller. */
-	fun start(flakes: Bitmap, banks: Bitmap) {
-		program = link(VERTEX, FRAGMENT)
+	/**
+	 * The shader for [place], [fading] into the next frame or not, built when first asked for. What a place never
+	 * has is left out: a phone's chip sets room aside for all there is in a shader, drawn or not, and does fewer
+	 * pixels at once.
+	 */
+	private fun scene(place: Place, fading: Boolean): Pair<Int, Map<String, Int>> {
+		val without = listOfNotNull("SETTLED".takeIf { !fading }, if (place.summer) "SNOWLESS" else "RAINLESS", "REEDLESS".takeIf { place.reeds == null })
+		return scenes.getOrPut(without) {
+			val version = FRAGMENT.lineSequence().first()
+			val p = link(VERTEX, version + without.joinToString("") { "\n#define $it" } + FRAGMENT.removePrefix(version))
+			p to UNIFORMS.associateWith { GLES30.glGetUniformLocation(p, it) }
+		}
+	}
+
+	/** [place], if known, has its shader built here, where a driver that will not build it is caught. [flakes]: the snowflakes' shapes, flakes.py's sheet; [banks]: the fog's, blender/fog.py's. Both are recycled by the caller. */
+	fun start(flakes: Bitmap, banks: Bitmap, place: Place?) {
+		if (place != null) scene(place, fading = false)
 		glowProgram = link(VERTEX, GLOW)
 		hoodProgram = link(VERTEX, HOOD)
 		upProgram = link(VERTEX, ENLARGE)
@@ -66,9 +80,6 @@ class Parallax {
 		}
 		GLES30.glGenTextures(tex.size, tex, 0)
 		GLES30.glGenFramebuffers(2, fbo, 0)
-		for (name in listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")) {
-			u[name] = GLES30.glGetUniformLocation(program, name)
-		}
 		upload(tex[8], flakes, GLES30.GL_LINEAR)
 		mipmaps(tex[8])
 		upload(tex[11], banks, GLES30.GL_LINEAR)
@@ -91,7 +102,9 @@ class Parallax {
 	}
 
 	/** Loads the frame to fade to, from the same camera, its deck and its reeds; [fade] in [draw] blends to them. */
-	fun next(color: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean) {
+	fun next(place: Place, color: Bitmap, clouds: Bitmap?, reeds: Bitmap?, sunlit: Boolean) {
+		// built now, not in the fade's first frame, which it would hold up
+		scene(place, fading = true)
 		sunnyNext = if (sunlit) 1f else 0f
 		upload(tex[1], color, GLES30.GL_LINEAR)
 		mipmaps(tex[1])
@@ -182,7 +195,13 @@ class Parallax {
 		val timed = clocks.firstOrNull { it !in running }
 		if (timed != null) GLES30.glBeginQuery(TIME_ELAPSED, timed)
 		stage((width * share).roundToInt().coerceAtLeast(1), (height * share).roundToInt().coerceAtLeast(1))
+		val (program, u) = scene(place, hasNext)
 		GLES30.glUseProgram(program)
+		fun bind(unit: Int, id: Int, name: String) {
+			GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+			GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+			GLES30.glUniform1i(u.getValue(name), unit)
+		}
 		bind(0, tex[0], "col"); bind(1, if (hasNext) tex[1] else tex[0], "nxt"); bind(2, tex[2], "dep")
 		bind(3, tex[3], "cld"); bind(4, if (hasNext) tex[4] else tex[3], "cldn"); bind(5, tex[5], "clk")
 		bind(6, tex[6], "glow"); bind(7, if (hasNext) tex[7] else tex[6], "glown"); bind(8, tex[8], "flk")
@@ -297,12 +316,6 @@ class Parallax {
 		GLES30.glViewport(0, 0, w, h)
 	}
 
-	private fun bind(unit: Int, id: Int, name: String) {
-		GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
-		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
-		GLES30.glUniform1i(u.getValue(name), unit)
-	}
-
 	private fun upload(id: Int, bitmap: Bitmap, filter: Int) {
 		GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
 		GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
@@ -342,6 +355,8 @@ class Parallax {
 	}
 
 	private companion object {
+		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
+
 		const val VERTEX = """#version 300 es
 in vec2 p; out vec2 sp;
 void main() { sp = p; gl_Position = vec4(p, 0., 1.); }
@@ -376,10 +391,31 @@ in vec2 sp; out vec4 o;
 uniform sampler2D col, nxt, dep, glow, glown;
 uniform vec2 src, view;
 uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
-uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, fade, px;
-uniform float time, life, snow, rain, horizon, eye;   // snow or rain falling, how thick
+uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, px;
+uniform float time, life, horizon, eye;
+// what is not to be drawn is left out of the code whole, see scene()
+#ifdef SETTLED
+const float fade = 0.;
+#else
+uniform float fade;
+#endif
+// snow or rain falling, how thick
+#ifdef SNOWLESS
+const float snow = 0.;
+#else
+uniform float snow;
+#endif
+#ifdef RAINLESS
+const float rain = 0.;
+#else
+uniform float rain;
+#endif
 uniform sampler2D rds, rdsn;   // the near reeds, a layer of their own, and the next frame's
-uniform vec2 reedy;      // their disparity at the frame's left and right, 0 where there are none
+#ifdef REEDLESS
+const vec2 reedy = vec2(0);
+#else
+uniform vec2 reedy;   // their disparity at the frame's left and right, 0 where there are none
+#endif
 uniform vec4 mist;
 uniform vec3 T, weather;   // clouds, fog, wind
 uniform sampler2D cld, cldn;   // the cloud deck's plan, and the next frame's
@@ -694,17 +730,20 @@ void main() {
   // a little over the full frame, so the camera's moves never bring its edge in
   vec2 q = (pin.xy + (sp * view * .5 - pin.zw) / zoom) / 1.1 - vec2(yaw * f * .01745, 0.);
   vec2 still = q;
-  solve(q);
   // ripples tilt the mirror: this pixel shows what a still lake would a little way off. Looked for anew
   // from there, so that edges, clouds and fog in the water move with it, not the colour alone: a ridge's
   // outline stood still in moving water. The waves lie on the lake itself, at its own distance
   vec4 rp = vec4(0, 0, 1, 0);
-  if (life > 0. && wet(p)) {
-    rp = ripple(still + D * min(10. * max(horizon * src.y - still.y, 0.) / ((eye > 0. ? eye : 2.) * f), .06));
+  // in a loop, for the solving to be in the code once: written out four times it was a quarter of it all,
+  // and kept a phone's chip waiting
+  for (int k = 0; k < 4; k++) {
+    solve(q);
+    if (k == 0) {
+      if (life <= 0. || !wet(p)) break;
+      rp = ripple(still + D * min(10. * max(horizon * src.y - still.y, 0.) / ((eye > 0. ? eye : 2.) * f), .06));
+    } else if (wet(p)) break;
     // a ripple never reaches over the shore: toward it, the shift shrinks
-    q = still + rp.xy * life; solve(q);
-    if (!wet(p)) { q = still + rp.xy * .4 * life; solve(q); }
-    if (!wet(p)) { q = still; solve(q); }
+    q = still + rp.xy * (k == 0 ? 1. : k == 1 ? .4 : 0.) * life;
   }
   // a farther mountain's last pixels before a nearer ridge have some of its colour in them, from the
   // render's soft edge and the jpeg: bared by the move, they were a pale line where the ridge had stood
@@ -1142,6 +1181,11 @@ void main() {
     vec3 amb = textureLod(col, clamp(uvOf(q), vec2(0), vec2(1)), 5.).rgb;
     float la = min(dot(amb, LUM) * 5., 1.) * (1. - smoothstep(.1, .25, lsk));
     vec3 flake = vec3(.97, .985, 1.) * max(l0, la) * mix(vec3(1), amb / max(dot(amb, LUM), 1e-3), .4 * smoothstep(0., .15, la - l0));
+    // white in the blue of a dusk they looked yellow, and were darker than the sky behind them: they take on
+    // the light of what is there
+    float lc = dot(c, LUM);
+    vec3 lent = c / max(lc, 1e-3) * max(dot(flake, LUM), min(1.3 * lc, .97));
+    flake = mix(flake, lent, .75 * smoothstep(.6, .3, lsk) * smoothstep(.02, .1, lc) * (1. - smoothstep(0., .1, la - l0)));
     for (int i = 0; i < 7; i++) {
       bool disc = i == 0;
       float vl = disc ? 4. : i == 1 ? 1. : i == 2 ? .4 : i < 5 ? .14 : .0625;
