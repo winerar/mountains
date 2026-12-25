@@ -2,14 +2,12 @@
   "zermatt": {
     "view": "dem=matterhorn&fov=26.9&view=46.0250,7.7543,2&alt=1650&look=45.9763,7.6586,0&lookalt=2300&near=zermatt&snowcover=1",
     "snowyTrees": true,
-    "blender": {"samples": 256, "deckSamples": 128, "key": {"day": 0.085, "overcast": 0.125, "storm": 0.11, "storma": 0.11, "stormb": 0.11, "sunrise": 0.055, "overcastsunrise": 0.075, "evening": 0.06, "overcastevening": 0.07, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
+    "blender": {"samples": 256, "deckSamples": 128, "key": {"day": 0.085, "overcast": 0.125, "storm": 0.14, "sunrise": 0.055, "overcastsunrise": 0.075, "evening": 0.06, "overcastevening": 0.07, "twilight": 0.02, "night": 0.03}, "clouds": {"day": 1.25, "sunrise": 1.25, "evening": 1.1, "twilight": 0.3, "night": 0.35}},
     "qaKnown": [[1018, 560, 1118, 660, "spruces on the ridge"], [154, 800, 254, 900, "a hut on the ridge"]],
     "times": {
       "day": "sunaz=165&sunel=20&haze=0.6",
       "overcast": "sunaz=165&sunel=20&haze=0.9&overcast=1",
-      "storm": "sunaz=165&sunel=20&haze=0.9&overcast=1&lights=0.7&dim=0.1",
-      "storma": "sunaz=165&sunel=20&haze=0.9&overcast=1&lights=0.7&dim=0.05",
-      "stormb": "sunaz=165&sunel=20&haze=0.9&overcast=1&lights=0.7&dim=0.2",
+      "storm": "sunaz=165&sunel=20&haze=0.9&overcast=1&lights=0.7&dim=0.2",
       "sunrise": "sunaz=105&sunel=0.5&ridge=4150,20000&haze=1.0&lights=0.5",
       "overcastsunrise": "sunaz=105&sunel=0.5&haze=1.2&lights=0.5&overcast=1",
       "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
