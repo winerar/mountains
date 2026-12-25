@@ -34,6 +34,18 @@ def cirrus(w, q, up):
     field = vnoise(x * 2, 3., z * 4, 2)
     return smooth(.5, .85, n) * smooth(.75 - .5 * CIRRUS, 1., field + .3 * CIRRUS) * .45 * smooth(0, .03, q)[:, None]
 
+SPOT = 17   # texels: lights inside a cloud smaller than this every way are the clear sky through a thin place in it
+
+def unspot(c, al):
+    """the clouds' colours without the small lights in their midst, which shone at dusk as lamps. A ridge or a
+    rim in the sun is long some way, and stays: what none of four lines, that long, fits under is a spot"""
+    l = c @ LUM; best = np.zeros(l.shape)
+    lines = [np.ones((1, SPOT), bool), np.ones((SPOT, 1), bool), np.eye(SPOT * 5 // 7, dtype=bool), np.eye(SPOT * 5 // 7, dtype=bool)[::-1]]
+    for k in lines: best = np.maximum(best, ndimage.grey_opening(l, footprint=k, mode='wrap'))
+    much = ndimage.gaussian_filter(best, 2.) / np.maximum(l, 1e-4)
+    deep = smooth(.9, 1., ndimage.minimum_filter(al, 9))   # not at an edge, where the colour is thin with the cloud
+    return c * (1 + (np.minimum(much, 1) - 1) * deep)[..., None]
+
 def steady(turn, al):
     """one turn all over a cloud: strays in it, of what lies behind, came before the rest or after, as specks"""
     whole, n = ndimage.label(al > .5); size = np.bincount(whole.ravel()); step = np.round(turn * 40).astype(int)
@@ -111,7 +123,7 @@ def main():
     thin = np.asarray(Image.fromarray(thin.astype(np.float32)).resize((w, h // 4), Image.BOX))
     more = np.clip(wisp - curve(held(sky * k / a.gain)), 0, None).reshape(h // 4, 4, 3).mean(1)
     grey = overcast(a.sheet, w, h)
-    out = np.concatenate([curve(held(lit * k)) * al[..., None], np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
+    out = np.concatenate([unspot(curve(held(lit * k)) * al[..., None], al), np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 
 if __name__ == '__main__':
