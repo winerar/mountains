@@ -655,7 +655,11 @@ void main() {
       }
       vec2 in2 = vec2(0); float n = 0.;
       for (int k = 0; k < 8; k++) if (disp(pn + ring(k) * 2.5) > thr) { in2 += ring(k); n += 1.; }
-      if (sure && n > 0. && n < 8. && dot(in2, in2) > .01) {
+      if (sure && n == 8. && !own && !hole) {
+        // moved here by a pixel or so, the ridge covers this point whole, its edge just past it: left to what
+        // is behind, it was a dotted line of sky inside the ridge
+        c = colAt(pn); v = vn; p = pn; cov = 1.;
+      } else if (sure && n > 0. && n < 8. && dot(in2, in2) > .01) {
         in2 = normalize(in2);
         vec2 g = floor(pn - .5) + .5, w = pn - g;
         float a = mix(mix(coverOver(g, thr), coverOver(g + vec2(1, 0), thr), w.x),
