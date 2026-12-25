@@ -1,1 +1,1 @@
-{"id": "clouds-zermatt-all", "bake": {"place": "zermatt", "only": "day-clouds,sunrise-clouds,evening-clouds,twilight-clouds,night-clouds"}}
+{"id": "ararat-all", "bake": {"place": "ararat", "only": "sunrise,evening,twilight,night,overcast,overcastsunrise,overcastevening,sunrise-clouds,evening-clouds,twilight-clouds,night-clouds"}}
