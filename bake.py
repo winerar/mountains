@@ -27,9 +27,9 @@ from scipy import ndimage
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # -I leaves the script's folder out
 import look, matte
-TIMES = ['day', 'overcast', 'sunrise', 'overcastsunrise', 'evening', 'overcastevening', 'twilight', 'night']
+TIMES = ['day', 'overcast', 'storm', 'sunrise', 'overcastsunrise', 'evening', 'overcastevening', 'twilight', 'night']
 # the frames with no sun on the land, and the clear ones whose sky and deck of clouds they have
-CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
+CLEAR = {'overcast': 'day', 'storm': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
 LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def log(*a):
@@ -169,7 +169,7 @@ def blender_args(cfg, n):
     b = cfg['blender']
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('deckSamples', b.get('samples', 256)) if plan(n) else b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
-         '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0')]
+         '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0'), '--dim', q.get('dim', '1')]
     for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]

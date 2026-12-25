@@ -39,6 +39,7 @@ def args():
     a.add_argument('--tsnow', type=float, default=0); a.add_argument('--key', type=float, default=.18)
     a.add_argument('--ridge', default='0,0'); a.add_argument('--depth')
     a.add_argument('--overcast', type=int, default=0)
+    a.add_argument('--dim', type=float, default=1, help='how much of the sky\'s light is left: a storm\'s noon is dark enough for lamps to show')
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
     a.add_argument('--hazetop', type=float, default=0, help="metres over the eye in which the haze thins to a third; 0: the same all the way up")
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
@@ -218,7 +219,7 @@ def air(nt, surface):
     # a plain's dust with the sun at the horizon lies in the earth's shadow: it has the mauve of the
     # sky higher up, not the glow beside the sun
     link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .17 if A.hazetop and A.sunel < 5 else .03), comb.inputs[2])
-    em = new(nt, 'ShaderNodeEmission'); link(nt, (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
+    em = new(nt, 'ShaderNodeEmission', Strength=A.dim); link(nt, (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
     out = new(nt, 'ShaderNodeOutputMaterial'); link(nt, mix.outputs[0], out.inputs['Surface'])
@@ -1582,7 +1583,7 @@ def night_map():
 
 def sky():
     w = bpy.data.worlds.new('sky'); bpy.context.scene.world = w; nt = nodes(w)
-    tc = new(nt, 'ShaderNodeTexCoord'); c = sky_colour(nt, tc.outputs['Generated']); bg = new(nt, 'ShaderNodeBackground'); out = new(nt, 'ShaderNodeOutputWorld')
+    tc = new(nt, 'ShaderNodeTexCoord'); c = sky_colour(nt, tc.outputs['Generated']); bg = new(nt, 'ShaderNodeBackground', Strength=A.dim); out = new(nt, 'ShaderNodeOutputWorld')
     link(nt, c, bg.inputs['Color']); link(nt, bg.outputs[0], out.inputs['Surface'])
     if A.overcast:
         # what is seen, in the frame and in the lake, is the clear sky; what falls on the land, the deck's light
