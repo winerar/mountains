@@ -11,13 +11,15 @@ import kotlin.math.tan
  */
 enum class Time(val clouds: Float, val clear: Time? = null) {
 	Day(0f), Sunrise(0.35f), Evening(0.5f), Twilight(0f), Night(0f),
-	Overcast(0f, Day), OvercastSunrise(0.35f, Sunrise), OvercastEvening(0.5f, Evening);
+	Overcast(0f, Day), OvercastSunrise(0.35f, Sunrise), OvercastEvening(0.5f, Evening),
+	/** An overcast noon so dark with snow or fog that the houses have their lights on; mornings and evenings have them anyway. */
+	Storm(0f, Day);
 
 	/** What an overcast's light is at this hour: a cold, clear morning with a rosy gap, a plain noon, a dark evening burning low. */
 	val gloom: Gloom get() = when (this) {
 		Sunrise, OvercastSunrise -> Gloom(Rgb(1f, 0.74f, 0.66f), 0.7f, Rgb(1f, 1.03f, 1.1f))
 		Evening, OvercastEvening -> Gloom(Rgb(0.95f, 0.5f, 0.28f), 0.85f, Rgb(0.7f, 0.67f, 0.74f))
-		Day, Overcast -> Gloom(Rgb(1f, 1f, 1f), 0f, Rgb(1.06f, 1.06f, 1.06f))
+		Day, Overcast, Storm -> Gloom(Rgb(1f, 1f, 1f), 0f, Rgb(1.06f, 1.06f, 1.06f))
 		Twilight, Night -> Gloom(Rgb(1f, 1f, 1f), 0f, Rgb(1f, 1f, 1f))
 	}
 
@@ -88,6 +90,8 @@ data class Place(
 	 */
 	fun frame(time: Time): Time = when {
 		time in times -> time
+		// nobody lives there
+		time == Time.Storm -> frame(Time.Overcast)
 		time.clear != null -> frame(time.clear)
 		time == Time.Twilight && Time.Night in times -> Time.Night
 		time != Time.Day && Time.Sunrise in times -> Time.Sunrise
@@ -159,7 +163,7 @@ val PLACES = listOf(
 	// the Riffelsee and its mirror: stones stand in the lake 20 m off, so the camera moves less;
 	// mist rises from the Zermatt valley, hidden below the far shore
 	Place(
-		"riffelsee", Time.entries, peak = 10f / 7_300f, step = 1.5f, side = 1.2f,
+		"riffelsee", Time.entries - Time.Storm, peak = 10f / 7_300f, step = 1.5f, side = 1.2f,
 		mist = Mist(distance = 3_000f, y = -0.066f, height = 0.045f, amount = 0.55f), horizon = -0.075f, eye = 1.8f,
 		// the lake and its stones stay at the foot of the lock screen: a step aside
 		// would tear them, so the camera only comes closer
@@ -170,7 +174,7 @@ val PLACES = listOf(
 	// The reeds stand 25 m off, so the camera hardly moves; the clouds hang in a belt before the slopes.
 	// Both summits stay whole on every home screen, near its edges, so the pages turn it little
 	Place(
-		"ararat", Time.entries, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
+		"ararat", Time.entries - Time.Storm, peak = 10f / 42_900f, step = 0.5f, side = 0.4f,
 		mist = Mist(distance = 25_000f, y = -0.0179f, height = 0.0268f, amount = 0.4f), horizon = -0.0175f, eye = 1.8f, summer = true, reeds = 0.294f to 0.36f, pages = 0.25f to -0.2f,
 		// the higher summit stands right of the middle; the lock screen comes to it
 		peakAt = 0.136f to 0.1387f, lockX = 0.05f, lockZoom = 1.56f, lockY = 0.12f, lockSide = 0f,

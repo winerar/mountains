@@ -224,7 +224,7 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("clkOn"), (clock?.ink ?: 0f) * shot.home * shot.first)
 		GLES30.glUniform1f(u.getValue("clkFront"), if (clock?.front == true) 1f else 0f)
 		// mist is thickest at dawn and dusk, thinnest in the midday sun
-		val thick = when (time) { Time.Day, Time.Overcast -> 0.55f; Time.Sunrise, Time.Evening, Time.OvercastSunrise, Time.OvercastEvening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
+		val thick = when (time) { Time.Day, Time.Overcast, Time.Storm -> 0.55f; Time.Sunrise, Time.Evening, Time.OvercastSunrise, Time.OvercastEvening -> 1f; Time.Twilight -> 0.85f; Time.Night -> 0.7f }
 		val m = place.mist
 		GLES30.glUniform4f(u.getValue("mist"), if (m.distance > 0f) 10f / m.distance else 0f, m.y, m.height, m.amount * thick * t.mist)
 		quad()
@@ -923,22 +923,41 @@ void main() {
     // where there is only sky, so a mountain fades into the same air as the sky beside it. With snow
     // or rain falling it fills the air higher up
     float top = mix(450., 1600., min((snow + rain) * 1.4, 1.)), wy = abs(w.y) < 1e-3 ? 1e-3 : w.y;
-    float way = v > 0. ? 10. / v : 60000.;
-    way = (1. - exp(-clamp(way * wy / top, -2., 40.))) * top / wy;
+    float way0 = v > 0. ? 10. / v : 60000.;
+    float way = (1. - exp(-clamp(way0 * wy / top, -2., 40.))) * top / wy;
     float bank = .75 + .5 * noise(vec2(pr.x / (220. * px) + time * .01, pr.y / (70. * px)));
-    // a haze first, thinner than the banks that lie in it
+    // a haze first, thinner than the banks that lie in it; rain is a thinner veil yet
     float range = 600. * pow(30., 1. - fg);
-    float k = (1. - exp(-way * bank / range)) * min(fg * 4., 1.);
-    // rain is a thin veil: a mountain forty kilometres off pales behind it, and still stands there
-    k = 1. - (1. - k) * exp(-way * bank * rain / 26000.);
+    float tau = way * bank * (min(fg * 4., 1.) / range + rain / 26000.);
+    if (v > 0.) {
+      // the higher a slope, the less of it is hidden, however thick the weather: a mountain is a pale shape
+      // over a foot lost in the fog, not gone. Slow gaps drift by, and it stands out more, then less
+      float high = way0 * wy;
+      float gap = noise(vec2(w.x * 5. - time * .011, w.y * 9. + 3.)) + .4 * noise(vec2(w.x * 14. - time * .019, w.y * 22.));
+      float most = mix(mix(3., 1.3, smoothstep(300., 1900., high)), .75, smoothstep(2600., 4000., high));
+      tau /= 1. + tau / (most * mix(1.25, .85, smoothstep(.4, 1., gap)));
+      // so high, its snow is as pale as the fog before it: with the weather shading it, it shows
+      c *= 1. - .34 * smoothstep(1900., 3800., high) * min(tau, 1.) * (water ? 1. : cov);
+    }
+    float k = 1. - exp(-tau);
     // with the sun on it, it is all but white; and the thicker, the whiter: the light goes round in it, and
     // what blue of the sky it had is lost. Darker than the snow under it, it was smoke
     vec3 fog = mix(grey, vec3(dot(grey, LUM)), .7 * fg) * (1.06 + .16 * sunny + .3 * fg * (1. - sunny));
     // it lies in the ground's own light: blue in the shade of dawn and under the moon, and no brighter there
     // than that light makes it
     vec3 amb = mix(textureLod(col, vec2(.5, .6), 7.).rgb, textureLod(nxt, vec2(.5, .6), 7.).rgb, fade);
-    float al = max(dot(amb, LUM), 1e-3);
-    fog *= mix(vec3(1.), amb / al, .6) * min(1., 1.6 * al / dot(fog, LUM));
+    // a dull noon's light is cold: what is warm there are a storm's lamps, too weak to colour the fog
+    amb = mix(amb, min(amb, vec3(amb.b)), (1. - sunny) * max(1. - low.a * 3., 0.));
+    float al = max(dot(amb, LUM), 1e-3), dark = smoothstep(.22, .1, lsk);
+    // at night what light the ground has is a village's, warm; the fog over it is the moon's, and warm only
+    // about the lamps
+    fog *= mix(mix(vec3(1.), amb / al, .6), vec3(.72, .98, 1.35), dark);
+    // and no darker than the moonlit snow it lies on
+    float lit = dot(fog, LUM); fog *= clamp(lit, .85 * al * dark, mix(2.6, 1.3, dark) * al) / lit;
+    if (dark > 0.) {
+      vec3 near = mix(textureLod(col, uvOf(p), 6.).rgb, textureLod(nxt, uvOf(p), 6.).rgb, fade);
+      fog += max(near.r - near.b, 0.) * vec3(1., .62, .3) * .8 * dark;
+    }
     c = mix(c, fog, k);
     veil = max(veil, k * (1. - cov));
     // the banks, far to near, each before what is farther and as high as it stands there: a summit stays
@@ -952,6 +971,25 @@ void main() {
       b.r *= there * smoothstep(.05, .5, fg);
       c = mix(c, fog * (.55 + .9 * b.g), b.r);
       veil = max(veil, b.r * (1. - cov));
+    }
+    // and low over a lake its own breath, in scraps, the far ones thicker; the water shows them too. From a
+    // village high over its river there is none to see
+    if (fg > 0. && eye > 0. && eye < 10.) for (int i = 3; i >= 0; i--) {
+      float n = float(i), far = 16. * pow(2.1, n), size = 4.5 * pow(1.9, n);
+      float rise = (p.y - horizon * src.y) / f * far, x = p.x / f * far / size;
+      float scrap = (.45 + .13 * n) * smoothstep(.1, .8, fg) * smoothstep(.25, .6, noise(vec2(x * .5 + n * 7. - time * .006, n)));
+      if (scrap == 0.) continue;
+      for (int k = water ? 0 : 1; k < 2; k++) {
+        // how high over the water the ray passes there: down to the lake, or up from it
+        float y = k == 1 ? rise + eye : -rise - eye;
+        float there = smoothstep(-.02, .25, y) * smoothstep(1., .45, y / size) * (water || v == 0. ? 1. : smoothstep(far * .85, far * 1.15, 10. / v));
+        if (there == 0.) continue;
+        // whole turns of the pattern an hour
+        vec2 b = textureLod(bnk, vec2(x * .22 + n * .37 - fract(time * (9. - 2. * n) / 3600.), (float(i % 3) + 1. - clamp(y / size + .1, .01, .99)) / 3.), 1.).rg;
+        b.r *= there * scrap * (k == 0 ? .7 : 1.);
+        c = mix(c, fog * (.6 + .8 * b.g), b.r);
+        veil = max(veil, b.r * (1. - cov));
+      }
     }
   }
   // the clock on the home screen, in the sky behind the mountains: what stands as high hides

@@ -14,11 +14,19 @@ data class Sky(val clouds: Float = 0f, val fog: Float = 0f, val snow: Float = 0f
 	/** Anything drifting or falling: frames must keep coming. */
 	val moving: Boolean get() = clouds > 0f || snow > 0f || fog > 0f
 
-	/** The light of [time] under this much cloud, or in this thick a fog: once it hides the sun, the land has no sunlit side and no shadows. */
-	fun light(time: Time): Time = if (clouds >= SUNLESS || fog >= SUNLESS) time.sunless else time
+	/** The light of [time] under this much cloud, or in this thick a fog: once it hides the sun, the land has no sunlit side and no shadows. In the thick of it a day is a dark one. */
+	fun light(time: Time): Time = when {
+		time == Time.Day && (snow >= DARK_SNOW || fog >= DARK_FOG) -> Time.Storm
+		clouds >= SUNLESS || fog >= SUNLESS -> time.sunless
+		else -> time
+	}
 
 	companion object {
 		private const val SUNLESS = 0.72f
+
+		/** From here on it is dark enough by day for lamps: a steady fall, not a shower, or a real fog. */
+		private const val DARK_SNOW = 0.6f
+		private const val DARK_FOG = 0.8f
 
 		/** The least cloud under any falling snow, and the least fog under it at its thickest. */
 		const val OVERCAST = 0.9f

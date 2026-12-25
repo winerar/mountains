@@ -28,6 +28,8 @@ class PlacesTest {
 		assertEquals(Time.Night, q.frame(Time.Twilight))
 		assertEquals(Time.Day, p.frame(Time.Day))
 		assertEquals(Time.Day, p.frame(Time.Overcast))
+		assertEquals(Time.Day, p.frame(Time.Storm))
+		assertEquals(Time.Overcast, p.copy(times = listOf(Time.Day, Time.Overcast)).frame(Time.Storm))
 		assertEquals(Time.Sunrise, p.frame(Time.OvercastEvening))
 	}
 

@@ -25,13 +25,13 @@ PLACES = {
 # what Place has by default
 for p in PLACES.values(): p.update({k: p.get(k, v) for k, v in dict(deckRows=[.015, .5], behindDeck=0, vfov=43.3, summer=False, reeds=[0, 0], pages=[-1, 1]).items()})
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
-THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55, 'overcastsunrise': 1, 'overcastevening': 1}
-CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0, 'overcastsunrise': .35, 'overcastevening': .5}
+THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55, 'overcastsunrise': 1, 'overcastevening': 1, 'storm': .55}
+CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0, 'overcastsunrise': .35, 'overcastevening': .5, 'storm': 0}
 # an overcast's light by the hour, as Time.gloom: the low sun's colour and strength, and the tint
 GLOOM = {'sunrise': ([1, .74, .66, .7], [1, 1.03, 1.1]), 'evening': ([.95, .5, .28, .85], [.7, .67, .74]), 'day': ([1, 1, 1, 0], [1.06] * 3)}
 # the frames with no sun on the land, and the clear ones whose deck they have
-CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
-NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'ararat': 'Арарат', 'day': 'день', 'overcast': 'пасмурный день', 'overcastsunrise': 'пасмурный рассвет', 'overcastevening': 'пасмурный вечер', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening', 'storm': 'day'}
+NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'ararat': 'Арарат', 'day': 'день', 'overcast': 'пасмурный день', 'overcastsunrise': 'пасмурный рассвет', 'overcastevening': 'пасмурный вечер', 'storm': 'метель', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
 
 # the scene buttons' order
 SCENES = [(place, t) for place in ['riffelsee', 'zermatt', 'ararat'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [(place, t) for t in CLEAR for place in ['riffelsee', 'zermatt', 'ararat']]

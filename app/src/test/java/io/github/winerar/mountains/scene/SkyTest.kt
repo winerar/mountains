@@ -40,7 +40,11 @@ class SkyTest {
 	@Test
 	fun anOvercastDayHasNoSunOnTheLand() {
 		assertEquals(Time.Overcast, Sky.of(3, 100f, 30_000f, 0f).light(Time.Day))
-		assertEquals(Time.Overcast, Sky.of(clouds = 0f, fog = 0f, snow = 0.7f).light(Time.Day))
+		assertEquals(Time.Overcast, Sky.of(clouds = 0f, fog = 0f, snow = 0.5f).light(Time.Day))
+		// heavy snow or a real fog: a dark day, but a morning is a morning
+		assertEquals(Time.Storm, Sky.of(clouds = 0f, fog = 0f, snow = 0.7f).light(Time.Day))
+		assertEquals(Time.Storm, Sky.of(45, 100f, 20_000f, 0f).light(Time.Day))
+		assertEquals(Time.OvercastSunrise, Sky.of(clouds = 0f, fog = 0f, snow = 0.7f).light(Time.Sunrise))
 		// between a few clouds there is sun
 		assertEquals(Time.Day, Sky.of(clouds = 0.55f, fog = 0f, snow = 0f).light(Time.Day))
 		assertEquals(Time.OvercastEvening, Sky.of(3, 100f, 30_000f, 0f).light(Time.Evening))
