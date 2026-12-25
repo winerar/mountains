@@ -191,6 +191,15 @@ def lift(im):
 # between these rows, all as shares of the frame: Parallax.kt has the same (reedAt)
 SIDE, ROWS = .26, (.53, .84)
 
+LOOSE = 400   # pixels: a bit of a leaf, never a stem with its leaves
+
+def held(a):
+    """a strand's coverage without what hangs in the air: a flat leaf turned edge on is thinner than a pixel at
+    its foot, and its tip was left alone. What the picture's side cuts off is held beyond it"""
+    l, _ = ndimage.label(a > 12, np.ones((3, 3))); size = np.bincount(l.ravel()); loose = size < LOOSE; loose[0] = False
+    loose[np.unique(l[:, [0, -1]])] = False
+    return np.where(loose[l], np.uint8(0), a)
+
 def reeds(out, frames, place, n):
     """the near reeds' strands (scene.py, stand) as the phone reads them: the frame's look on their own
     colours, spread out past their edges so no other colour runs in between the pixels, and their
@@ -201,6 +210,7 @@ def reeds(out, frames, place, n):
         c = np.asarray(Image.open(f % k + '.png').convert('RGB'), np.float32) / 255; a = np.asarray(Image.open(f % k + '.cover.png').convert('L'))
         H, W = a.shape; y0, y1 = (round(H * s) for s in ROWS); w = round(W * SIDE)
         if a[:y0].any() or a[y1:].any() or a[:, w:W - w].any(): sys.exit(f'{n}: the reeds reach out of their room: rows {np.nonzero(a.any(1))[0][[0, -1]]} of {H}, columns {np.nonzero(a[:, :W // 2].any(0))[0].max()}, {W // 2 + np.nonzero(a[:, W // 2:].any(0))[0].min()} of {W}')
+        a = held(a)
         away, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
         im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
         im = np.dstack([np.where((away > 6)[..., None], np.uint8(60), lift(im) if n.startswith('day') else im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))

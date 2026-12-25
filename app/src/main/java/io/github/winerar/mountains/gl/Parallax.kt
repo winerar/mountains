@@ -856,7 +856,9 @@ void main() {
         float shred = (shreds(vec2(uv.x * cells, 4. * sqrt(deck.y * z) / deckQ.z * cells), cells) - .47) * smoothstep(1., .75, over);
         torn += shred * 1.1; pl.b = clamp(pl.b + shred * .45, 0., 1.);
       }
-      float sh = over > 0. ? smoothstep(0., .4, over * 1.6 - torn) * smoothstep(-.03, .01, w.y) : 0.;
+      // all but closed, it has no holes left: the sky a little through its light places made them darker than their rims
+      float shut = smoothstep(.55, .72, over);
+      float sh = over > 0. ? smoothstep(0., .4, over * 1.6 + shut * .4 - torn) * smoothstep(-.03, .01, w.y) : 0.;
       float full = water ? .85 : .95;
       if (over > 0.) {
         vec3 sheet = grey * mix(.4 + .95 * pl.b, 1.12, smoothstep(.2, .02, w.y) * .75);
@@ -869,6 +871,11 @@ void main() {
         sheet = mix(sheet, low.rgb * (.45 + .6 * pl.b), min(under, .9));
         // the frame's own low sun comes through it, faint
         sheet *= mix(vec3(1.), back / max(dot(back, LUM), 1e-3), .45 * clamp((back.r - back.b) * 2., 0., 1.));
+        // over the deep blue its edges are light; before a sky as pale as they are they were an outline, lighter
+        // than the cloud and the sky both
+        float behind = dot(back, LUM), pale = smoothstep(.85, .65, over)
+          * max(smoothstep(.3, .5, behind) * smoothstep(.3, .1, back.b - back.r), .8 * smoothstep(.45, .65, behind));
+        sheet = mix(sheet, back, pale * smoothstep(.65, 1., dot(sheet, LUM) / max(behind, 1e-3)));
         // it draws over the deck's own clouds, which lose their sun as it closes: standing white before a grey
         // sky they looked pasted on
         cc = mix(cc, grey * (.55 + 1.05 * dot(cc, LUM)), smoothstep(0., .6, over));

@@ -18,6 +18,22 @@ LUM = np.array([.2126, .7152, .0722])
 def smooth(a, b, x):
     x = np.clip((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x)
 
+PIN = (9, 25)   # quarter texels, up and across: a light in the overcast's base smaller than this is a pinhole, not a gap
+
+def unpin(b):
+    """the overcast's base without its pinholes overhead: a lone white speck with a ragged edge in an even grey
+    sky. What is as large as a gap is kept whole, to its own edge: grown back from its heart as far as it goes.
+    Lower down the gaps are seen aslant, thin streaks of light, and stay"""
+    wrap = ('nearest', 'wrap'); h, w = b.shape
+    low = b.reshape(h // 4, 4, w // 4, 4).mean((1, 3)); keep = ndimage.grey_opening(low, PIN, mode=wrap)
+    while True:
+        more = np.minimum(ndimage.grey_dilation(keep, (3, 3), mode=wrap), low)
+        if (more - keep).max() < .004: break
+        keep = more
+    keep = ndimage.gaussian_filter(ndimage.grey_dilation(keep, (3, 3), mode=wrap), 1., mode=wrap)
+    most = ndimage.zoom(np.pad(keep, ((0, 0), (1, 1)), 'wrap'), 4, order=1, mode='nearest', grid_mode=True)[:, 4:-4]
+    return np.minimum(b, most + .03 + smooth(.32, .45, np.arange(h) / h)[:, None])
+
 def overcast(path, w, h):
     """how bright the closed deck is from below (clouds.py, overcast), .45 as a rule"""
     d = np.load(path); light = d['light'][::-1] @ LUM; a = d['alpha'][::-1]
@@ -122,7 +138,7 @@ def main():
     # the wisps apart, as light added to the sky: behind the clouds, they are there when a cloud is not
     thin = np.asarray(Image.fromarray(thin.astype(np.float32)).resize((w, h // 4), Image.BOX))
     more = np.clip(wisp - curve(held(sky * k / a.gain)), 0, None).reshape(h // 4, 4, 3).mean(1)
-    grey = overcast(a.sheet, w, h)
+    grey = unpin(overcast(a.sheet, w, h))
     out = np.concatenate([unspot(curve(held(lit * k)) * al[..., None], al), np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 
