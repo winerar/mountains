@@ -153,10 +153,11 @@ def sky_colour(nt, d):
     s = sky_node(nt); link(nt, d, s.inputs[0]); c = s.outputs[0]
     k = max(0., 1. - abs(A.sunel + 1.) / 6.)
     if k == 0.:
-        if not A.hazetop or A.sunel < 0: return c
+        if not (A.hazetop or A.ice) or A.sunel < 0: return c
         # the dust lies under the summits: over them the summer's sky is a deep clean blue
         deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1.1; link(nt, c, deep.inputs['Color'])
-        return deep.outputs[0]
+        # as a polariser has it, in the south's clean air
+        return vmath(nt, 'MULTIPLY', deep.outputs[0], (.8, .86, 1.1)) if A.ice else deep.outputs[0]
     deep = new(nt, 'ShaderNodeHueSaturation'); deep.inputs['Saturation'].default_value = 1 + .6 * k; link(nt, c, deep.inputs['Color']); c = deep.outputs[0]
     n = vmath(nt, 'NORMALIZE', d); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, n, sp.inputs[0])
     up = math_node(nt, 'MAXIMUM', sp.outputs[2], 0.)
@@ -570,9 +571,10 @@ def glacier_material(near=False):
         b = new(nt, 'ShaderNodeBump'); b.inputs['Distance'].default_value = 1.
         link(nt, mul(math_node(nt, 'SUBTRACT', hgt, add(up, float(EYE[1]))), step(edge, 0., .04)), b.inputs['Height']); landN = b.outputs['Normal']
     ns = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, landN, ns.inputs[0]); flat = ns.outputs[2]
-    # (by the ground's own lie, not the rough one's: by that the mask flickered, and the rock stood up in spines)
-    gs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], gs.inputs[0])
-    wall = step(add(gs.outputs[2], off(mid, .1)), .66, .42)
+    # how steep it lies by its own lie (ground), not by what stands out of it: by that one the masks
+    # flickered, the rock stood up in spines and snow stuck to the walls in scratches
+    la = new(nt, 'ShaderNodeAttribute'); la.attribute_name = 'lie'; lie = la.outputs['Fac']
+    wall = step(add(lie, off(mid, .1)), .66, .42)
     # the granite breaks along upright joints into slabs and pillars, each standing out by its own, smaller
     # ones within the great: how far, in metres, and a shade of its own to each
     wob = new(nt, 'ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = .02; wob.inputs['Detail'].default_value = 5.; link(nt, pos, wob.inputs['Vector'])
@@ -582,11 +584,11 @@ def glacier_material(near=False):
         vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], vo.inputs['Vector'])
         c = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], c.inputs[0]); return c.outputs[0], c.outputs[1]
     (o1, t1), (o2, t2), (o3, t3) = slabs(85., 700.), slabs(30., 260.), slabs(11., 95.)
-    slab = add(add(mul(off(o1, 1.), 16.), mul(off(o2, 1.), 6.5)), mul(off(o3, 1.), 1.3))
+    slab = add(add(mul(off(o1, 1.), 16.), mul(off(o2, 1.), 8.)), mul(off(o3, 1.), 2.4))
     # grey, cream where it is dry, rust in places, darker where water runs
     tall = noise(.007, 7., (1., 1., .3), .6); streak = noise(.03, 5., (1., 1., .06), .55)
     granite = mix(step(add(tall, off(t1, .16)), .4, .62), (.36, .365, .375), (.50, .475, .44))
-    granite = mix(mul(step(add(noise(.005, 6., (1., 1., .5)), off(t2, .12)), .56, .7), .55), granite, (.50, .37, .26))
+    granite = mix(mul(step(add(noise(.005, 6., (1., 1., .5)), off(t2, .16)), .46, .62), step(up, 1000., 1500., .15, .85)), granite, (.55, .405, .27))
     granite = times(granite, add(add(.68, mul(t2, .2)), add(mul(t3, .12), mul(streak, .3))))
     granite = times(granite, step(streak, .3, .42, .72, 1.))
     cliff = 'marble_cliff_05'; bw = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, cliff + '_diff_2k.jpg', 90.), bw.inputs[0])
@@ -602,13 +604,13 @@ def glacier_material(near=False):
         vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = scale; link(nt, pos, vo.inputs['Vector'])
         sc = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], sc.inputs[0]); return sc.outputs[0], vo.outputs['Distance']
     (s1, d1), (s2, d2) = stones(1.5), stones(.45)
-    speck = add(add(.55, mul(math_node(nt, 'POWER', s1, 2.), .8)), mul(math_node(nt, 'POWER', s2, 8.), .7))
+    speck = add(add(.68, mul(math_node(nt, 'POWER', s1, 2.), .6)), mul(math_node(nt, 'POWER', s2, 10.), .5))
     scree = mix(.35, (.10, .095, .09), times(grey.outputs['Color'], .42))
     scree = mix(step(add(noise(.012, 9., (1., 1., .5), .72), off(s1, .1)), .55, .66, 0., .6), scree, (.17, .085, .05))
     scree = times(scree, speck)
     # crags: gneiss and granite, pink and rust or near black, by what the satellite sees there
     pink = mix(step(noise(.05, 9., rough=.72), .4, .62), (.30, .25, .205), (.26, .175, .12))
-    warm = step(add(math_node(nt, 'DIVIDE', hi.outputs[0], math_node(nt, 'MAXIMUM', hi.outputs[2], .01)), off(noise(.018, 8., rough=.7), 2.4)), 1.7, 2.9)
+    warm = step(add(math_node(nt, 'DIVIDE', hi.outputs[0], math_node(nt, 'MAXIMUM', hi.outputs[2], .01)), off(noise(.018, 8., rough=.7), 1.6)), 1.45, 2.3)
     crags = mix(warm, (.095, .09, .086), pink)
     gn = 'rock_face_03_diff_2k.jpg'; bw = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, gn, 17.), bw.inputs[0])
     crags = times(crags, mul(bw.outputs[0], 1 / mean_grey(gn)))
@@ -618,7 +620,7 @@ def glacier_material(near=False):
     out_ = step(add(ps.outputs[2], off(fine, .5)), .4, .6)
     stone = mix(out_, scree, crags)
     seen = mul(step(most, .03, .09), step(least, .5, .36))
-    high = step(add(up, off(mid, 500.)), 560., 900.)
+    high = step(add(up, off(mid, 300.)), 420., 640.)
     dark = times(mix(step(tall, .4, .6), (.12, .112, .105), (.21, .185, .16)), add(.55, mul(t2, .8)))
     face = mix(high, dark, granite)
     bare = mix(seen, face, mix(mul(high, wall), stone, granite))
@@ -642,21 +644,22 @@ def glacier_material(near=False):
     else: link(nt, landN, rock.inputs['Normal'])
     # snow where it is white from above and not too steep to lie; on the walls, in the cracks and on ledges
     white = step(add(least, off(add(mul(mid, .6), mul(noise(.012, 8., rough=.7), .4)), .5)), .52, .6)
-    lies = step(add(flat, add(off(mid, .3), off(fine, .15))), .36, .5)
-    ledge = mul(mul(step(noise(.012, 6., (1., 1., 2.2), .6), .6, .66), high), step(flat, .3, .5))
+    lies = step(add(lie, add(off(flat, .3), add(off(mid, .3), off(fine, .1)))), .45, .59)
+    ledge = mul(mul(step(noise(.012, 6., (1., 1., 2.2), .6), .6, .66), high), step(lie, .25, .45))
     hold = math_node(nt, 'MAXIMUM', mul(white, lies), mul(ledge, .8))
     ba = new(nt, 'ShaderNodeAttribute'); ba.attribute_name = 'bare'; hold = mul(hold, math_node(nt, 'SUBTRACT', 1., ba.outputs['Fac']))
     sn = snow_bsdf(nt)
     # old snow, dusty in drifts, and low down the glacier's own ice, grey blue, crevassed across its flow
-    low = step(add(up, off(mid, 260.)), 620., 330.)
+    low = step(add(up, off(mid, 260.)), 800., 400.)
     old = mix(noise(.012, 8., rough=.7), (.70, .73, .77), (.86, .875, .89))
-    icy = mix(noise(.03, 8., rough=.7), (.42, .5, .56), (.7, .74, .77))
-    link(nt, mix(low, old, icy), sn.inputs['Base Color'])
+    icy = mix(noise(.03, 8., rough=.7), (.36, .45, .52), (.68, .73, .77))
     wave = new(nt, 'ShaderNodeTexWave', wave_type='BANDS', bands_direction='X'); wave.inputs['Scale'].default_value = .012
     wave.inputs['Distortion'].default_value = 14.; wave.inputs['Detail'].default_value = 5.; wave.inputs['Detail Scale'].default_value = .8; link(nt, pos, wave.inputs['Vector'])
-    split = mul(step(wave.outputs['Fac'], .14, .02), step(noise(.004, 4.), .48, .58))
+    split = mul(step(add(wave.outputs['Fac'], off(noise(.03, 5.), .3)), .13, .02), mul(step(noise(.004, 4.), .46, .6), add(.25, mul(low, .75))))
+    # blue in the depth of a crevasse
+    link(nt, mix(mul(split, .5), mix(low, old, icy), (.28, .43, .53)), sn.inputs['Base Color'])
     sb = new(nt, 'ShaderNodeBump'); sb.inputs['Strength'].default_value = .7; sb.inputs['Distance'].default_value = 1.
-    link(nt, add(add(mul(noise(.02, 8., rough=.6), 9.), mul(split, -5.)), mul(fine, .3)), sb.inputs['Height']); link(nt, landN, sb.inputs['Normal']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
+    link(nt, add(add(mul(noise(.02, 8., rough=.6), 9.), mul(split, -9.)), mul(fine, .3)), sb.inputs['Height']); link(nt, landN, sb.inputs['Normal']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
     ms = new(nt, 'ShaderNodeMixShader'); link(nt, hold, ms.inputs[0]); link(nt, rock.outputs[0], ms.inputs[1]); link(nt, sn.outputs[0], ms.inputs[2])
     out = air(nt, ms.outputs[0])
     if near:
@@ -1171,9 +1174,12 @@ def ground():
     mat = make()
     k = A.thin
     r, a, y = P['fine_r'][::k].astype(np.float64), P['fine_a'][::k].astype(np.float64), P['fine_y'][::k, ::k]
+    # how level the ground lies, 1 flat to 0 a wall
+    lie = lambda r, a, y: 1 / np.sqrt(1 + np.gradient(y, r, axis=0) ** 2 + (np.gradient(y, a, axis=1) / r[:, None]) ** 2)
     above = P['fine_above'][::k, ::k] if 'fine_above' in P else np.full(y.shape, 99., np.float32)
     # wet a hand or two over the water; bare of snow at the very edge
     attrs = dict(wet=smooth(.35, .03, above), bare=smooth(.12, .02, above))
+    if A.ice: attrs['lie'] = np.nan_to_num(lie(r, a, y), nan=1.)
     if 'fine_dip' in P: attrs['dip'] = P['fine_dip'][::k, ::k]
     # near: diced to the pixel and displaced by the scanned relief; one row shared with the rest
     n = min(int(np.searchsorted(r, NEAR_R)), len(r) - 1)
@@ -1218,7 +1224,7 @@ def ground():
     cut = (slice(n, n + R * b + 1, b), slice(0, C * b + 1, b))
     ob = ring_grid('hidden', r[cut[0]], a[cut[1]], y[cut], {key: v[cut] for key, v in attrs.items()}, faces=~keep); ob.data.materials.append(mat)
     print('ground in sight', round(float(keep.mean()), 3))
-    ob = ring_grid('wide', P['wide_r'].astype(np.float64), P['wide_a'].astype(np.float64), P['wide_y']); ob.data.materials.append(mat)
+    ob = ring_grid('wide', P['wide_r'].astype(np.float64), P['wide_a'].astype(np.float64), P['wide_y'], dict(lie=np.nan_to_num(lie(P['wide_r'], P['wide_a'], P['wide_y']), nan=1.)) if A.ice else {}); ob.data.materials.append(mat)
     water(); boulders()
 
 def boulder_material(tex):

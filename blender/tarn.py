@@ -56,13 +56,15 @@ def main():
     def soft(size): a = ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), size / mpp); return a / a.std()
     crag = ramp(.05, .5, .55 * soft(32) + .4 * soft(9) + .25 * soft(3) + 3.4 * (ndimage.gaussian_filter(slope, 14 / mpp) - .62)) * (1 - ice)
     h = base + add * rocky * (1 - .9 * ice); wx, wy = 5 * soft(9) + 1.5 * soft(3), 5 * soft(9) + 1.5 * soft(3)
+    # along a crest they stand in spires
+    crest = ramp(4., 26., base - ndimage.gaussian_filter(base, 55 / mpp)) * ramp(-.1, .8, soft(28)) * (1 - ice); crag = np.maximum(crag, crest)
     # the rock breaks in blocks, each a flat face turned its own way, blocks within blocks
     px, py = X * mpp + wx, Y * mpp + wy
     for size, high in ((34., 7.), (13., 3.2), (5.5, 1.5)):
         n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
         k = cKDTree(c).query(np.stack([py, px], -1).reshape(-1, 2), workers=-1)[1].reshape(SIZE, SIZE)
         rise = rng.uniform(-.5, .5, n * n)[k]; ty, tx = (rng.normal(0, .55, n * n)[k] for _ in range(2))
-        h += high * (rise + ((py - c[k, 0]) * ty + (px - c[k, 1]) * tx) / size) * crag
+        h += high * (rise + ((py - c[k, 0]) * ty + (px - c[k, 1]) * tx) / size + .9 * crest * np.maximum(rise, 0) * 2) * crag
     # and the scree is all stones
     h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice)
     h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10
