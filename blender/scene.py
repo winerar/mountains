@@ -41,6 +41,8 @@ def args():
     a.add_argument('--overcast', type=int, default=0)
     a.add_argument('--dim', type=float, default=1, help='how much of the sky\'s light is left: a storm\'s noon is dark enough for lamps to show')
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
+    a.add_argument('--ice', type=int, default=0, help='1: a summer among glaciers: snow and ice where the satellite sees them white, walls of granite')
+    a.add_argument('--flour', help='r,g,b: the colour of a lake full of the rock a glacier grinds')
     a.add_argument('--hazetop', type=float, default=0, help="metres over the eye in which the haze thins to a third; 0: the same all the way up")
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
     a.add_argument('--deck', default='5200,.015,.5', help="the clouds' base over the sea, metres, and the plan's lowest and highest rows, its height over the eye per metre ahead")
@@ -519,6 +521,133 @@ def ground_material(near=False):
         d = new(nt, 'ShaderNodeDisplacement'); d.inputs['Midlevel'].default_value = 0.; d.inputs['Scale'].default_value = 1.
         link(nt, math_node(nt, 'MULTIPLY', h, fade.outputs['Result']), d.inputs['Height'])
         link(nt, d.outputs[0], out.inputs['Displacement'])
+        mat.displacement_method = 'BOTH'; mat.max_vertex_displacement = .2
+    return mat
+
+def glacier_material(near=False):
+    """a summer's ground among glaciers: bare rock and scree in the satellite's own colours, ice and old
+    snow where it sees them white, and the walls it cannot see, looking down, of granite: pale, warm
+    where the weather has rusted it, split by long upright cracks"""
+    import json
+    mat = bpy.data.materials.new('ground-near' if near else 'ground'); nt = nodes(mat)
+    meta = json.load(open(os.path.join(A.data, A.dem + '.json'))); m = meta['m']
+    x, z, geo = world_xz(nt); pos = geo.outputs['Position']
+    def noise(scale, detail, stretch=(1., 1., 1.), rough=.55):
+        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = stretch; link(nt, pos, mp.inputs['Vector'])
+        n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = scale; n.inputs['Detail'].default_value = detail
+        n.inputs['Roughness'].default_value = rough; link(nt, mp.outputs[0], n.inputs['Vector']); return n.outputs['Factor']
+    def step(v, a, b, lo=0., hi=1.):
+        r = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, v, r.inputs['Value'])
+        for f, c in (('From Min', a), ('From Max', b), ('To Min', lo), ('To Max', hi)): r.inputs[f].default_value = c
+        return r.outputs['Result']
+    def mix(f, a, b, how='MIX'):
+        n = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type=how)
+        for v, i in ((f, 'Factor'), (a, 'A'), (b, 'B')):
+            if hasattr(v, 'node'): link(nt, v, n.inputs[i])
+            else: n.inputs[i].default_value = v if i == 'Factor' else (*v, 1)
+        return n.outputs['Result']
+    def times(c, f):
+        v = vmath(nt, 'SCALE', c)
+        if hasattr(f, 'node'): link(nt, f, v.node.inputs['Scale'])
+        else: v.node.inputs['Scale'].default_value = f
+        return v
+    def mul(a, b): return math_node(nt, 'MULTIPLY', a, b)
+    def add(a, b): return math_node(nt, 'ADD', a, b)
+    def off(n, by): return mul(math_node(nt, 'SUBTRACT', n, .5), by)
+    # the satellite's texels, 12 m across, lost their squares: read a little aside, more or less by a noise
+    u = math_node(nt, 'DIVIDE', add(x, off(noise(.045, 6., rough=.7), 34.)), m * meta['w'])
+    v = math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', add(z, off(noise(.05, 6., rough=.7), 34.)), m * meta['h']))
+    sat = tex_at(nt, image(os.path.join(A.data, A.dem + '-color.png')), u, v, interp='Cubic', ext='EXTEND').outputs['Color']
+    up = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, up.inputs[0]); up = up.outputs[2]
+    fine = noise(.7, 5.); mid = noise(.05, 7., rough=.62)
+    # its own rough ground, from the survey's relief where the mesh is coarser, and from scans of rock
+    landN = geo.outputs['Normal']; rp = os.path.splitext(A.prep)[0] + '-relief.png'
+    bx = P['relief_box']
+    ru, rv = math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', x, float(bx[0])), float(bx[2])), math_node(nt, 'SUBTRACT', 1., math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', z, float(bx[1])), float(bx[3])))
+    if not near:
+        hgt = add(mul(tex_at(nt, image(rp, color=False), ru, rv, ext='EXTEND').outputs['Color'], float(P['relief_range'])), float(P['relief_lo']))
+        edge = math_node(nt, 'MINIMUM', math_node(nt, 'MINIMUM', ru, rv), math_node(nt, 'MINIMUM', math_node(nt, 'SUBTRACT', 1., ru), math_node(nt, 'SUBTRACT', 1., rv)))
+        b = new(nt, 'ShaderNodeBump'); b.inputs['Distance'].default_value = 1.
+        link(nt, mul(math_node(nt, 'SUBTRACT', hgt, add(up, float(EYE[1]))), step(edge, 0., .04)), b.inputs['Height']); landN = b.outputs['Normal']
+    ns = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, landN, ns.inputs[0]); flat = ns.outputs[2]
+    wall = step(add(flat, off(mid, .16)), .62, .42)
+    # the granite: grey, cream and rust in tall streaks, darker where water runs, its cracks upright
+    tall = noise(.011, 9., (1., 1., .16), .68); streak = noise(.018, 7., (1., 1., .07), .6); thin = noise(.05, 4., (1., 1., .08), .55)
+    granite = mix(step(tall, .38, .62), (.40, .405, .415), (.53, .495, .455))
+    granite = mix(mul(step(noise(.006, 6., (1., 1., .4)), .54, .7), .5), granite, (.54, .40, .27))
+    granite = times(granite, add(.62, mul(streak, .8)))
+    crack = math_node(nt, 'MAXIMUM', step(math_node(nt, 'ABSOLUTE', off(streak, 1.)), .022, 0.), mul(step(math_node(nt, 'ABSOLUTE', off(thin, 1.)), .02, 0.), .7))
+    granite = times(granite, math_node(nt, 'SUBTRACT', 1., mul(crack, .65)))
+    cliff = 'marble_cliff_05'
+    big = scanned(nt, pos, cliff + '_diff_2k.jpg', 130.); granite = mix(.8, granite, times(big, 1 / mean_grey(cliff + '_diff_2k.jpg')), 'MULTIPLY')
+    # under the towers and by the lake the rock is older and darker, and the satellite has its colour; a
+    # wall it saw as snow or as the shade behind a summit has only the granite's
+    hi = new(nt, 'ShaderNodeSeparateColor'); link(nt, sat, hi.inputs[0])
+    least = math_node(nt, 'MINIMUM', math_node(nt, 'MINIMUM', hi.outputs[0], hi.outputs[1]), hi.outputs[2]); most = math_node(nt, 'MAXIMUM', hi.outputs[0], hi.outputs[1])
+    # its colours are a map's, stretched to tell the ground apart: near them the rock is greyer
+    grey = new(nt, 'ShaderNodeHueSaturation'); grey.inputs['Saturation'].default_value = .85; link(nt, sat, grey.inputs['Color'])
+    # scree: grey stones, no two alike, over a darker bed; rusty here and there
+    def stones(scale):
+        vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = scale; link(nt, pos, vo.inputs['Vector'])
+        sc = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], sc.inputs[0]); return sc.outputs[0], vo.outputs['Distance']
+    (s1, d1), (s2, d2) = stones(.9), stones(.28)
+    speck = add(add(.35, mul(math_node(nt, 'POWER', s1, 2.), 1.1)), mul(math_node(nt, 'POWER', s2, 4.), .8))
+    scree = mix(.35, (.10, .095, .09), times(grey.outputs['Color'], .42))
+    scree = mix(step(add(noise(.012, 9., (1., 1., .5), .72), off(s1, .1)), .55, .66, 0., .6), scree, (.17, .085, .05))
+    scree = times(scree, speck)
+    # crags: gneiss and granite, pink and rust or near black, by what the satellite sees there
+    pink = mix(step(noise(.05, 9., rough=.72), .4, .62), (.30, .25, .205), (.26, .175, .12))
+    warm = step(add(math_node(nt, 'DIVIDE', hi.outputs[0], math_node(nt, 'MAXIMUM', hi.outputs[2], .01)), off(noise(.018, 8., rough=.7), 2.4)), 1.9, 3.3)
+    crags = mix(warm, (.095, .09, .086), pink)
+    gn = 'rock_face_03_diff_2k.jpg'; bw = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, gn, 17.), bw.inputs[0])
+    crags = times(crags, mul(bw.outputs[0], 1 / mean_grey(gn)))
+    crags = times(crags, step(noise(.09, 8., (1., 1., .3), .72), .34, .6, .5, 1.2))
+    patch = tex_at(nt, image(os.path.join(A.data, A.dem + '-detail-w.png'), color=False), ru, rv, ext='EXTEND')
+    ps = new(nt, 'ShaderNodeSeparateColor'); link(nt, patch.outputs['Color'], ps.inputs[0])
+    out_ = step(add(ps.outputs[2], off(fine, .5)), .4, .6)
+    stone = mix(out_, scree, crags)
+    seen = mul(step(most, .03, .09), step(least, .5, .36))
+    high = step(add(up, off(mid, 500.)), 560., 900.)
+    dark = times(mix(step(tall, .4, .6), (.085, .075, .068), (.2, .16, .125)), add(.5, streak))
+    face = mix(high, dark, granite)
+    bare = mix(seen, face, mix(mul(high, wall), stone, granite))
+    wa = new(nt, 'ShaderNodeAttribute'); wa.attribute_name = 'wet'; wet = wa.outputs['Fac']
+    if near:
+        bare = mix(.85, bare, times(scanned(nt, pos, 'rock_ground_02_diff_2k.jpg', 3.), 1 / mean_grey('rock_ground_02_diff_2k.jpg')), 'MULTIPLY')
+    bare = mix(mul(wet, .6), bare, (.35, .35, .36), 'MULTIPLY')
+    rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, bare, rock.inputs['Base Color'])
+    rr = scanned(nt, pos, 'rock_ground_02_rough_2k.jpg', 3., color=False) if near else .88
+    link(nt, math_node(nt, 'SUBTRACT', rr, mul(wet, .55)), rock.inputs['Roughness'])
+    relief = add(mul(mix(out_, mul(add(d1, mul(d2, 2.)), -.5), mul(scanned(nt, pos, 'rock_face_03_disp_2k.png', 17., color=False), 2.2)), 1.), mul(fine, .3))
+    if not near:
+        # the walls' pillars and cracks, metres deep
+        relief = add(relief, mul(wall, add(add(mul(streak, 24.), mul(crack, -6.)), mul(scanned(nt, pos, cliff + '_disp_2k.png', 130., color=False), 16.))))
+    b = new(nt, 'ShaderNodeBump'); b.inputs['Strength'].default_value = .25 if near else .8; b.inputs['Distance'].default_value = 1.
+    link(nt, relief, b.inputs['Height']); link(nt, landN, b.inputs['Normal']); link(nt, b.outputs['Normal'], rock.inputs['Normal'])
+    # snow where it is white from above and not too steep to lie; on the walls, in the cracks and on ledges
+    white = step(add(least, off(add(mul(mid, .6), mul(noise(.012, 8., rough=.7), .4)), .5)), .52, .6)
+    lies = step(add(flat, add(off(mid, .3), off(fine, .15))), .46, .58)
+    ledge = mul(mul(step(noise(.03, 8., (1., 1., 3.2), .65), .6, .66), high), step(flat, .12, .4))
+    hold = math_node(nt, 'MAXIMUM', mul(white, lies), mul(ledge, .8))
+    ba = new(nt, 'ShaderNodeAttribute'); ba.attribute_name = 'bare'; hold = mul(hold, math_node(nt, 'SUBTRACT', 1., ba.outputs['Fac']))
+    sn = snow_bsdf(nt)
+    # old snow, dusty in drifts, and low down the glacier's own ice, grey blue, crevassed across its flow
+    low = step(add(up, off(mid, 260.)), 620., 330.)
+    old = mix(noise(.012, 8., rough=.7), (.70, .73, .77), (.86, .875, .89))
+    icy = mix(noise(.03, 8., rough=.7), (.42, .5, .56), (.7, .74, .77))
+    link(nt, mix(low, old, icy), sn.inputs['Base Color'])
+    wave = new(nt, 'ShaderNodeTexWave', wave_type='BANDS', bands_direction='X'); wave.inputs['Scale'].default_value = .012
+    wave.inputs['Distortion'].default_value = 14.; wave.inputs['Detail'].default_value = 5.; wave.inputs['Detail Scale'].default_value = .8; link(nt, pos, wave.inputs['Vector'])
+    split = mul(step(wave.outputs['Fac'], .14, .02), step(noise(.004, 4.), .48, .58))
+    sb = new(nt, 'ShaderNodeBump'); sb.inputs['Strength'].default_value = .7; sb.inputs['Distance'].default_value = 1.
+    link(nt, add(add(mul(noise(.02, 8., rough=.6), 9.), mul(split, -5.)), mul(fine, .3)), sb.inputs['Height']); link(nt, landN, sb.inputs['Normal']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
+    ms = new(nt, 'ShaderNodeMixShader'); link(nt, hold, ms.inputs[0]); link(nt, rock.outputs[0], ms.inputs[1]); link(nt, sn.outputs[0], ms.inputs[2])
+    out = air(nt, ms.outputs[0])
+    if near:
+        # the shore's stones as geometry, faded out where the undiced ground goes on
+        h = mul(off(scanned(nt, pos, 'rock_ground_02_disp_2k.png', 3., color=False), .16), step(vmath(nt, 'LENGTH', pos), NEAR_R * .97, NEAR_R * .7))
+        d = new(nt, 'ShaderNodeDisplacement'); d.inputs['Midlevel'].default_value = 0.; d.inputs['Scale'].default_value = 1.
+        link(nt, h, d.inputs['Height']); link(nt, d.outputs[0], out.inputs['Displacement'])
         mat.displacement_method = 'BOTH'; mat.max_vertex_displacement = .2
     return mat
 
@@ -1015,7 +1144,8 @@ def widen(m, down, across):
     return m
 
 def ground():
-    mat = ground_material()
+    make = glacier_material if A.ice else ground_material
+    mat = make()
     k = A.thin
     r, a, y = P['fine_r'][::k].astype(np.float64), P['fine_a'][::k].astype(np.float64), P['fine_y'][::k, ::k]
     above = P['fine_above'][::k, ::k] if 'fine_above' in P else np.full(y.shape, 99., np.float32)
@@ -1045,7 +1175,7 @@ def ground():
         ob = ring_grid('bed', r[n0:n + 1], a, y[n0:n + 1], sub_attrs, faces=deep); ob.data.materials.append(mat)
     near = ring_grid('near', r[n0:n + 1], a, y[n0:n + 1], sub_attrs, faces=~deep)
     print('near ground', round(float((~deep).mean()), 3), 'diced; from', round(float(r[n0]), 1), 'm to', round(float(r[n]), 1), 'm')
-    near.data.materials.append(ground_material(near=True))
+    near.data.materials.append(make(near=True))
     sub = near.modifiers.new('dice', 'SUBSURF'); sub.subdivision_type = 'SIMPLE'; sub.use_adaptive_subdivision = True
     sub.adaptive_pixel_size = A.dice
     # farther off nine tenths of the ground are behind some ridge, and filled the card: there it only
@@ -1093,6 +1223,7 @@ def boulder_material(tex):
     cap = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, up, cap.inputs['Value'])
     cap.inputs['From Min'].default_value = .42; cap.inputs['From Max'].default_value = .6
     hold = math_node(nt, 'MULTIPLY', cap.outputs['Result'], math_node(nt, 'SUBTRACT', 1., wet))
+    if A.ice: air(nt, rock.outputs[0]); return mat   # a summer's: no snow on them
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, hold, mix.inputs[0])
     link(nt, rock.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
     air(nt, mix.outputs[0])
@@ -1122,7 +1253,7 @@ def boulders():
     print('boulders', len(B))
 
 # more of a mirror than water is: a photographer brings the reflection up to the scene over it with a
-# graduated filter, and by water's own 1.33 the lake's near half was a dark sheet
+# graduated filter, and by water's own 1.33 the lake's near half was a dark sheet (one with a colour of its own needs less)
 WATER_IOR = 2.1
 
 def water_material():
@@ -1131,14 +1262,15 @@ def water_material():
     sa = new(nt, 'ShaderNodeAttribute'); sa.attribute_name = 'shore'; shore = sa.outputs['Fac']
     # a perfect mirror: the ripples are the phone's, live, and would come twice
     b = new(nt, 'ShaderNodeBsdfPrincipled'); b.inputs['Roughness'].default_value = 0.
-    b.inputs['IOR'].default_value = WATER_IOR
+    b.inputs['IOR'].default_value = 1.6 if A.flour else WATER_IOR
     # what shows through: the deep's dark green-black, and the stones of the bed in the shallows
     st = new(nt, 'ShaderNodeTexVoronoi'); st.inputs['Scale'].default_value = 2.5; link(nt, pos, st.inputs['Vector'])
     bed = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, st.outputs['Distance'], bed.inputs['Factor'])
     bed.inputs['A'].default_value = (.05, .055, .05, 1); bed.inputs['B'].default_value = (.11, .115, .105, 1)
     deep = new(nt, 'ShaderNodeMix', data_type='RGBA')
-    link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -.45)), deep.inputs['Factor'])
-    deep.inputs['A'].default_value = (.008, .014, .016, 1); link(nt, bed.outputs['Result'], deep.inputs['B'])
+    link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -1.3 if A.flour else -.45)), deep.inputs['Factor'])
+    # a glacier's lake is full of ground rock that sends the light back blue green
+    deep.inputs['A'].default_value = (*map(float, A.flour.split(',')), 1) if A.flour else (.008, .014, .016, 1); link(nt, bed.outputs['Result'], deep.inputs['B'])
     link(nt, deep.outputs['Result'], b.inputs['Base Color'])
     air(nt, b.outputs[0])
     return mat

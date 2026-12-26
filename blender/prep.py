@@ -164,6 +164,22 @@ def find_boulders(g, eye, fr, fa, fy, above, reach=300.):
     y = fy[ii, jj]
     return np.stack([x, y, z, size, above[ii, jj]], 1).astype(np.float32)
 
+def scree(g, eye, fr, fa, fy, above, want, reach=160.):
+    """want stones strewn over a rocky shore and the slopes behind the water, where no survey counts them:
+    as many near as far for the eye, small ones the most, and none too small to be seen from the camera"""
+    rng = np.random.default_rng(17); n = want * 3
+    r = 2.5 * (reach / 2.5) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
+    ii = np.clip(np.searchsorted(fr, r), 0, len(fr) - 1); jj = np.clip(np.round((a - fa[0]) / (fa[1] - fa[0])).astype(int), 0, len(fa) - 1)
+    size = np.maximum(.05, .0022 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.1), 16.)
+    x = eye[0] + r * np.sin(a); z = eye[2] - r * np.cos(a)
+    # they gather in fans and drifts, not evenly
+    clump = np.sin(x / 7.3 + 2 * np.sin(z / 11.)) * np.sin(z / 5.9 + 2 * np.sin(x / 13.))
+    sl = np.hypot(g.bare(x + 2, z) - g.bare(x - 2, z), g.bare(x, z + 2) - g.bare(x, z - 2)) / 4
+    # one before the lens would hide the view, one in deep water nobody sees
+    keep = (above[ii, jj] > -.25 * size - .05) & (sl < .8) & (clump + rng.random(n) > -.1) & (size < .09 * r) & (size < 2.6)
+    k = np.nonzero(keep)[0][:want]
+    return np.stack([x[k], fy[ii[k], jj[k]], z[k], size[k], above[ii[k], jj[k]]], 1).astype(np.float32)
+
 def off_houses(data, dem, b, far=60.):
     """which of the boulders lie well away from any house: in a village the survey's lumps are cars,
     sheds and walls"""
@@ -318,6 +334,7 @@ def main():
     wy = grid(g, eye, wr, wa, False)
     boulders = find_boulders(g, eye, fr, fa, fy, above)
     boulders = boulders[off_houses(data, q['dem'], boulders)]
+    if 'scree' in conf['blender']: boulders = np.concatenate([boulders, scree(g, eye, fr, fa, fy, above, conf['blender']['scree'])])
     boulders = np.concatenate([np.pad(boulders, ((0, 0), (0, 2)), constant_values=-1),
                                stones(g, eye, head, w / 2 / math.tan(math.radians(fov / 2)), w, conf.get('stones', []))])
     trees = np.zeros((0, 4), np.float32)

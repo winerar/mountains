@@ -127,7 +127,7 @@ def blender_exe():
 # By all the scripts at once, a word changed in one had every frame of every place drawn again
 SCENE = ['args', 'ground', 'buildings', 'trees', 'reeds', 'sky', 'far_ridge', 'lamps', 'camera', 'clear', 'local']
 DECK = ['args', 'clear', 'sky', 'device', 'local']
-WHOLE = ['prep.py', 'ground.py', 'pond.py', 'lattice.py', 'lamps.py']   # they make what the scene is built from
+WHOLE = ['prep.py', 'ground.py', 'pond.py', 'tarn.py', 'lattice.py', 'lamps.py']   # they make what the scene is built from
 
 def reached(path, names):
     """the source of what NAMES of a script come to: its functions and values, those they use, and so on; and
@@ -170,8 +170,9 @@ def blender_args(cfg, n):
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('deckSamples', b.get('samples', 256)) if plan(n) else b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0'), '--dim', q.get('dim', '1')]
-    for k in ('snowline', 'hazetop') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
+    for k in ('snowline', 'hazetop', 'ice') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
+    if 'flour' in b: a += ['--flour', ','.join(map(str, b['flour']))]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
     return a

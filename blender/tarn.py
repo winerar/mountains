@@ -1,0 +1,87 @@
+"""A mountain lake and the slopes round it, finer than the height map has them, where no better survey
+is to be had (Fitz Roy's laguna; the map there is 30 m a sample). The lake's outline is OpenStreetMap's;
+its shore is a beach that rises into the map's ground; and the slopes get the runnels, ribs and crags
+that rock of their steepness has, drawn along the way the water runs. Written as the place's detailed
+survey (the weights' blue: where crags stand out of the scree), so prep.py and scene.py take it for any other.
+Usage: python3 -I blender/tarn.py DATA PLACE [bake.json]
+The place's "tarn" in bake.json: "outlines", rings of [latitude, longitude]."""
+import json, math, os, sys
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage
+from scipy.spatial import cKDTree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ground import Ground, bilinear, ramp
+
+STEP = 4          # texels to one of the height map's
+SIZE = 2048       # texels across
+AHEAD = 1300.     # metres from the camera to the survey's middle
+
+def main():
+    data, place = sys.argv[1:3]
+    cfg = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bake.json')
+    conf = json.load(open(cfg))[place]
+    q = dict(kv.split('=', 1) for kv in conf['view'].split('&'))
+    out = os.path.join(data, q['dem'] + '-detail')
+    for f in (out + '.json', out + '.png', out + '-w.png'):
+        if os.path.exists(f): os.remove(f)
+    g = Ground(data, q['dem']); mpp = g.m / STEP
+    v, l = [float(t) for t in q['view'].split(',')], [float(t) for t in q['look'].split(',')]
+    ex, ez = g.merc(v[0], v[1]); lx, lz = g.merc(l[0], l[1]); head = math.atan2(lx - ex, -(lz - ez))
+    x0, y0 = (round((c + s * AHEAD) / g.m - SIZE / STEP / 2) for c, s in ((ex, math.sin(head)), (ez, -math.cos(head))))
+    a = (np.arange(SIZE) + .5) / STEP - .5
+    base = ndimage.map_coordinates(g.dem.astype(np.float64), np.meshgrid(y0 + a, x0 + a, indexing='ij'), order=3, mode='nearest')
+    rng = np.random.default_rng(5)
+    # the way down, off ground smoothed to the size of what is drawn along it
+    gy, gx = np.gradient(ndimage.gaussian_filter(base, 12 / mpp), mpp); slope = np.hypot(gx, gy); n = np.maximum(slope, 1e-6)
+    u, w = (gx / n).astype(np.float32), (gy / n).astype(np.float32)
+    # how much rock stands out: nothing on the flats, all of it from some 40 degrees
+    rocky = ramp(.12, .85, ndimage.gaussian_filter(slope, 8 / mpp))
+    # ice and snow, as the satellite sees them, are smooth
+    sat = np.asarray(Image.open(os.path.join(data, q['dem'] + '-color.png')).convert('RGB')).astype(np.float64).min(2)
+    k = sat.shape[1] / g.meta['w']; r, c = np.meshgrid((y0 + a + .5) * k - .5, (x0 + a + .5) * k - .5, indexing='ij')
+    ice = ndimage.gaussian_filter(ramp(205., 240., ndimage.map_coordinates(sat, [r, c], order=1, mode='nearest')), 10 / mpp)
+    Y, X = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32); add = np.zeros((SIZE, SIZE))
+    # each its width across the slope, its length down it and its height, in metres
+    for wide, long, high in ((70., 320., 13.), (28., 130., 6.), (11., 45., 2.4), (6., 14., 1.2)):
+        seed = ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), wide / 2.5 / mpp).astype(np.float32); s = seed.copy()
+        step = max(2., wide / 5 / mpp)
+        for way in (1, -1):
+            y, x = Y.copy(), X.copy()
+            for _ in range(int(long / 2 / (step * mpp))):
+                at = np.clip(np.rint(y), 0, SIZE - 1).astype(np.int32) * SIZE + np.clip(np.rint(x), 0, SIZE - 1).astype(np.int32)
+                s += seed.ravel()[at]; y += way * step * w.ravel()[at]; x += way * step * u.ravel()[at]
+        s /= s.std(); add += high * (1. - np.abs(np.tanh(s * .9)) * 1.9)
+    # crags stand out of the scree in patches, the more the steeper
+    def soft(size): a = ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), size / mpp); return a / a.std()
+    crag = ramp(.05, .5, .55 * soft(32) + .4 * soft(9) + .25 * soft(3) + 3.4 * (ndimage.gaussian_filter(slope, 14 / mpp) - .62)) * (1 - ice)
+    h = base + add * rocky * (1 - .9 * ice); wx, wy = 5 * soft(9) + 1.5 * soft(3), 5 * soft(9) + 1.5 * soft(3)
+    # the rock breaks in blocks, each a flat face turned its own way, blocks within blocks
+    px, py = X * mpp + wx, Y * mpp + wy
+    for size, high in ((34., 7.), (13., 3.2), (5.5, 1.5)):
+        n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
+        k = cKDTree(c).query(np.stack([py, px], -1).reshape(-1, 2), workers=-1)[1].reshape(SIZE, SIZE)
+        rise = rng.uniform(-.5, .5, n * n)[k]; ty, tx = (rng.normal(0, .55, n * n)[k] for _ in range(2))
+        h += high * (rise + ((py - c[k, 0]) * ty + (px - c[k, 1]) * tx) / size) * crag
+    # and the scree is all stones
+    h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice)
+    h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10
+    water = np.zeros((SIZE, SIZE), bool); level = np.zeros((SIZE, SIZE))
+    for ring in conf['tarn']['outlines']:
+        p = [g.merc(la, lo) for la, lo in ring]; im = Image.new('L', (SIZE, SIZE))
+        ImageDraw.Draw(im).polygon([((x / g.m - x0) * STEP, (z / g.m - y0) * STEP) for x, z in p], fill=1)
+        m = np.asarray(im) > 0; water |= m; inner = ndimage.binary_erosion(m, iterations=int(25 / mpp))
+        level[m] = round(float(np.median(base[inner if inner.any() else m])), 2)
+    d, (j, i) = ndimage.distance_transform_edt(~water, return_indices=True); d *= mpp; lv = level[j, i]
+    # the beach: a gentle rise with the waves' and the ice's low ridges, then the ground
+    lump = ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 4 / mpp); lump /= lump.std()
+    beach = lv + .05 + .085 * d + (.10 * np.sin(d / 1.7 + lump) + .12 * lump) * ramp(1., 6., d)
+    near = ramp(34., 5., d); y = np.where(water, lv, beach * near + np.maximum(h, lv + .3) * (1 - near))
+    e = np.minimum(np.arange(SIZE), np.arange(SIZE)[::-1]) / SIZE; edge = ramp(0., .08, np.minimum(e[:, None], e[None, :]))
+    t = y + 32768; r = np.floor(t / 256); gg = np.floor(t - r * 256); b = np.floor((t - r * 256 - gg) * 256)
+    Image.fromarray(np.stack([r, gg, b], -1).astype(np.uint8)).save(out + '.png')
+    Image.fromarray(np.stack([edge * 255, water * 255., crag * 255], -1).round().astype(np.uint8)).save(out + '-w.png')
+    json.dump(dict(step=STEP, x0=x0, y0=y0, w=SIZE, h=SIZE), open(out + '.json', 'w'))
+    print(place, 'water', round(water.sum() * mpp * mpp / 1e4, 1), 'ha at', sorted(set(level[water].tolist())))
+
+if __name__ == '__main__': main()
