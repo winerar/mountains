@@ -168,7 +168,7 @@ def scree(g, eye, fr, fa, fy, above, want, reach=160.):
     """want stones strewn over a rocky shore and the slopes behind the water, where no survey counts them:
     as many near as far for the eye, small ones the most, and none too small to be seen from the camera"""
     rng = np.random.default_rng(17); n = want * 3
-    r = 2.5 * (reach / 2.5) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
+    r = 5. * (reach / 5.) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
     ii = np.clip(np.searchsorted(fr, r), 0, len(fr) - 1); jj = np.clip(np.round((a - fa[0]) / (fa[1] - fa[0])).astype(int), 0, len(fa) - 1)
     size = np.maximum(.05, .0022 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.1), 16.)
     x = eye[0] + r * np.sin(a); z = eye[2] - r * np.cos(a)

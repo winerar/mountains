@@ -170,7 +170,7 @@ def blender_args(cfg, n):
     a = ['--sunaz', q.get('sunaz', '165'), '--sunel', q.get('sunel', '20'), '--haze', q.get('haze', '0.6'),
          '--samples', str(b.get('deckSamples', b.get('samples', 256)) if plan(n) else b.get('samples', 256)), '--lights', q.get('lights', '0'), '--moon', q.get('moon', '0.0025'),
          '--ridge', q.get('ridge', '0,0'), '--overcast', q.get('overcast', '0'), '--dim', q.get('dim', '1')]
-    for k in ('snowline', 'hazetop', 'ice') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
+    for k in ('snowline', 'hazetop', 'ice', 'dice') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
     if 'flour' in b: a += ['--flour', ','.join(map(str, b['flour']))]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
