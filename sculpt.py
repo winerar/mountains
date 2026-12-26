@@ -12,7 +12,8 @@ mound over a few hundred metres, no walls.
   cap (optional, default 1): 1 the faces meet in a point; 1.2-1.5 a broader, blunter top
   taper (optional, default 0.82): the plan at the top of the walls as a share of the foot; lower leans the walls in
 Shape it from photos: the walls between foot and top - tip are almost vertical; above, the faces
-lean in to the summit. Each tower snaps to the highest point of the data within 250 m.
+lean in to the summit. A tower stands where the table says (OpenStreetMap's peaks are good to some
+tens of metres): the data's own top can be hundreds of metres off where it cut the tower away.
 Writes NAME.png and NAME-rock.png (red: bare granite of the towers, green: summit ice) for the renderer.
 The data is first softened with a 1-2-1 filter: radar models carry scan-line stripes and seams
 that the renderer's sharpening would otherwise turn into terraces.
@@ -57,11 +58,8 @@ for line in open(peaks):
     rime = len(f) > 9 and f[9].strip() == '1'
     cap = float(f[10]) if len(f) > 10 and f[10].strip() else 1.   # 1: the faces meet in a point; more: a rounder shoulder
     s_body = float(f[11]) if len(f) > 11 and f[11].strip() else 0.82   # how much the plan shrinks up the walls
-    cx, cy = px(la, lo); r = int(250 / mpp)
-    x0, y0 = int(cx) - r, int(cy) - r
-    win = h[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
-    iy, ix = np.unravel_index(np.argmax(win), win.shape); cx, cy = x0 + ix, y0 + iy
-    found = win[iy, ix]
+    cx, cy = (int(round(v)) for v in px(la, lo))
+    found = h[cy, cx]
     # reach out until the walls have come down below the valleys around
     low = float(np.percentile(h[max(cy - 400, 0):cy + 400, max(cx - 400, 0):cx + 400], 5))
     R = int(max(W, L) * (1 + max(foot - low, 0) / (3 * min(W, L))) / mpp) + 8
