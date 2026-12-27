@@ -580,13 +580,13 @@ def glacier_material(near=False):
     # ones within the great: how far, in metres, and a shade of its own to each
     wob = new(nt, 'ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = .02; wob.inputs['Detail'].default_value = 5.; link(nt, pos, wob.inputs['Vector'])
     bent = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wob.outputs['Color'], (.5, .5, .5)), (26., 26., 70.)))
-    def slabs(wide, tall):
-        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / wide, 1 / wide, 1 / tall); link(nt, bent, mp.inputs['Vector'])
+    def slabs(wide, tall, gap=2.2, at=None):
+        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / wide, 1 / wide, 1 / tall); link(nt, at or bent, mp.inputs['Vector'])
         vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], vo.inputs['Vector'])
         c = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], c.inputs[0])
         # the joint between one and the next, open and dark
         ed = new(nt, 'ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'); ed.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], ed.inputs['Vector'])
-        return c.outputs[0], c.outputs[1], step(mul(ed.outputs['Distance'], wide), 2.2, .5)
+        return c.outputs[0], c.outputs[1], step(mul(ed.outputs['Distance'], wide), gap, gap * .22)
     (o1, t1, j1), (o2, t2, j2), (o3, t3, j3) = slabs(85., 700.), slabs(30., 260.), slabs(11., 95.)
     joint = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', j1, mul(j2, .8)), mul(j3, .35))
     slab = add(add(add(mul(off(o1, 1.), 18.), mul(off(o2, 1.), 10.)), mul(off(o3, 1.), 4.)), mul(joint, -3.5))
@@ -626,12 +626,15 @@ def glacier_material(near=False):
     out_ = step(add(ps.outputs[2], off(fine, .5)), .4, .6)
     stone = mix(out_, scree, crags)
     # and where a photograph has told what the slope is made of (tarn.py), that, in the colours it has there
-    known = tan = loose = 0.
+    on = lambda f, a, b: add(mul(a, math_node(nt, 'SUBTRACT', 1., f)), mul(b, f))
+    known = tan = loose = 0.; broken = None
     gp = os.path.join(A.data, A.dem + '-ground.png')
     if os.path.exists(gp):
         im = image(gp, color=False); im.alpha_mode = 'CHANNEL_PACKED'; gt = tex_at(nt, im, ru, rv, ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.12, 8., rough=.7), .5)), .44, .56)
         gs = new(nt, 'ShaderNodeSeparateColor'); link(nt, gt.outputs['Color'], gs.inputs[0])
         tan, rust, loose = (step(add(gs.outputs[i], off(add(mul(noise(.16, 8., rough=.72), .5), mul(noise(.028, 9., rough=.72), .5)), 2.2)), .3, .72) for i in range(3))
+        # past the rings, as far as it can be told, the same: stones, and where crags stand out, gneiss
+        told_by = math_node(nt, 'MAXIMUM', known, step(vmath(nt, 'LENGTH', pos), 1900., 1500.)); loose = on(known, math_node(nt, 'SUBTRACT', 1., out_), loose); tan, rust = mul(tan, known), mul(rust, known)
         vein = noise(.05, 9., (1., 1., 4.), .7); blot = noise(.022, 8., rough=.68); grain = mul(bw.outputs[0], 1 / mean_grey(gn))
         gneiss = mix(step(vein, .38, .64), (.155, .135, .113), (.265, .225, .178))
         gneiss = mix(mul(step(blot, .52, .66), .55), gneiss, (.27, .16, .09))
@@ -639,8 +642,26 @@ def glacier_material(near=False):
         loose_ = times(mix(.12, mix(step(blot, .4, .62), (.125, .112, .097), (.205, .172, .135)), grey.outputs['Color']), speck)
         rust_ = times(mix(step(vein, .4, .62), (.185, .108, .064), (.22, .16, .115)), speck)
         spire = mix(step(vein, .45, .66), (.075, .066, .06), (.17, .135, .105))
-        told = mix(tan, mix(rust, mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
-        stone = mix(known, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
+        wv = new(nt, 'ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = .09; wv.inputs['Detail'].default_value = 3.; link(nt, pos, wv.inputs['Vector'])
+        straight = vmath(nt, 'ADD', pos, vmath(nt, 'SCALE', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)))); straight.node.inputs[1].links[0].from_node.inputs['Scale'].default_value = 5.
+        # all of it is broken: blocks within blocks, dark joints between, each block a shade of its own and
+        # the gneiss drawn through with pale veins; on the scree every stone apart, a few of them great
+        (b1, c1, g1), (b2, c2, g2), (b3, c3, g3) = slabs(21., 13., 1.1, straight), slabs(7.5, 4.6, .55, straight), slabs(2.6, 1.7, .26, straight)
+        rough_ = step(noise(.03, 6., rough=.6), .40, .62, .12, 1.)      # shattered here, whole and polished there
+        gap = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', mul(g1, step(c1, .35, .9)), mul(mul(g2, step(c2, .25, .7)), rough_)), mul(mul(g3, mul(c3, .7)), rough_))
+        shade = mul(add(add(.68, mul(c1, .3)), add(mul(c2, .2), mul(mul(c3, .16), rough_))), math_node(nt, 'SUBTRACT', 1., mul(gap, .5)))
+        lines = noise(.35, 6., (.25, .25, 1.6), .7); shade = mul(shade, step(lines, .3, .7, .84, 1.16))
+        quartz = mul(step(math_node(nt, 'ABSOLUTE', off(noise(.055, 4., (.5, .5, 2.6), .6), 1.)), .012, .004), step(blot, .5, .62))
+        gneiss = mix(mul(quartz, .8), gneiss, (.46, .43, .38))
+        gneiss, slab_, spire = times(gneiss, shade), times(slab_, shade), times(spire, shade)
+        slab_ = mix(mul(math_node(nt, 'MAXIMUM', gap, step(noise(.07, 8., (1., 1., .25), .7), .54, .7)), .5), slab_, (.19, .085, .035))
+        (s3, d3), (s4, d4) = stones(.17), stones(.8)
+        great = mul(step(s3, .62, .68), step(d3, .30, .22)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
+        loose_ = times(mix(great, mix(lesser, loose_, times((.24, .21, .17), add(.5, s2))), times((.27, .235, .195), add(.25, s3))), add(.72, mul(s4, .55)))
+        broken = on(loose, mul(add(add(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.9), rough_)), mul(mul(off(b3, 1.), .5), rough_)), mul(gap, -.6)), step(out_, 0., 1., 1., .5)),
+                    add(add(mul(great, 1.9), mul(lesser, .75)), mul(d4, -.45)))
+        told = mix(tan, mix(mul(rust, .8), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
+        stone = mix(told_by, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
     seen = math_node(nt, 'MAXIMUM', mul(step(most, .03, .09), step(least, .5, .36)), known)
     high = step(add(up, off(mid, 300.)), 420., 640.)
     dark = times(mix(step(tall, .4, .6), (.12, .112, .105), (.21, .185, .16)), add(.55, mul(t2, .8)))
@@ -658,10 +679,10 @@ def glacier_material(near=False):
     blocks = add(rough(31., 5.5), rough(9., 1.6))
     pebbles = add(mul(d1, -.4), mul(d2, -.8))
     towers = add(slab, mul(off(scanned(nt, pos, cliff + '_disp_2k.png', 90., color=False), 1.), 2.6))
-    on = lambda f, a, b: add(mul(a, math_node(nt, 'SUBTRACT', 1., f)), mul(b, f))
     # polished slabs are nearly smooth, beds and spires blocky, scree stones
-    near_rock = on(known, math_node(nt, 'MAXIMUM', out_, wall), mul(on(tan, on(loose, on(out_, .55, .9), 0.), .4), 1.))
+    near_rock = on(known, math_node(nt, 'MAXIMUM', out_, wall), mul(on(tan, on(loose, on(out_, .3, .7), 0.), .15), 1.))
     relief = on(step(vmath(nt, 'LENGTH', pos), 1500., 2100.), on(near_rock, pebbles, blocks), on(wall, mul(blocks, .25), towers))
+    if broken: relief = add(relief, mul(broken, told_by))
     if near:
         b = new(nt, 'ShaderNodeBump'); b.inputs['Strength'].default_value = .25; b.inputs['Distance'].default_value = 1.
         link(nt, add(relief, mul(fine, .3)), b.inputs['Height']); link(nt, landN, b.inputs['Normal']); link(nt, b.outputs['Normal'], rock.inputs['Normal'])
@@ -681,14 +702,29 @@ def glacier_material(near=False):
     wave.inputs['Distortion'].default_value = 14.; wave.inputs['Detail'].default_value = 5.; wave.inputs['Detail Scale'].default_value = .8; link(nt, pos, wave.inputs['Vector'])
     split = mul(step(add(wave.outputs['Fac'], off(noise(.03, 5.), .3)), .08, .01), mul(step(noise(.004, 4.), .52, .66), add(.25, mul(low, .75))))
     # an icefall, where it goes over a step, is all broken; and the tongue's end is grey with grit
-    burst = new(nt, 'ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'); burst.inputs['Scale'].default_value = 1.
-    bm = new(nt, 'ShaderNodeMapping'); bm.inputs['Scale'].default_value = (1 / 16., 1 / 34., 1 / 16.); link(nt, bent, bm.inputs['Vector']); link(nt, bm.outputs[0], burst.inputs['Vector'])
-    split = math_node(nt, 'MAXIMUM', split, mul(mul(step(burst.outputs['Distance'], .07, .01), mul(step(add(lie, off(mid, .16)), .88, .78), step(noise(.006, 5.), .56, .68))), low))
-    icy = mix(mul(step(add(up, off(mid, 160.)), 210., 90.), .75), icy, (.33, .32, .30))
+    # the ice runs south-east to the lake: how far along that way a point is, and how far across it
+    sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, bent, sp.inputs[0]); fl = new(nt, 'ShaderNodeCombineXYZ')
+    link(nt, mul(add(sp.outputs[0], mul(sp.outputs[1], -1.)), .7071), fl.inputs[0]); link(nt, mul(add(sp.outputs[0], sp.outputs[1]), .7071), fl.inputs[1]); flow = fl.outputs[0]
+    def run(node, along, across):
+        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / along, 1 / across, 0.); link(nt, flow, mp.inputs['Vector']); link(nt, mp.outputs[0], node.inputs['Vector']); return node
+    def grain(along, across, detail=5.):
+        n = run(new(nt, 'ShaderNodeTexNoise'), along, across); n.inputs['Scale'].default_value = 1.; n.inputs['Detail'].default_value = detail; n.inputs['Roughness'].default_value = .62; return n.outputs['Factor']
+    def cracks(along, across, gap):
+        n = run(new(nt, 'ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'), along, across); n.inputs['Scale'].default_value = 1.; return step(mul(n.outputs['Distance'], along), gap, gap * .25)
+    # crevasses across the way it runs, in fields where it goes over a step, and fine ones all over the bare ice
+    steep = step(add(lie, off(mid, .16)), .92, .82)
+    field = mul(steep, step(noise(.007, 5.), .5, .62))
+    split = math_node(nt, 'MAXIMUM', mul(split, .5), math_node(nt, 'MAXIMUM', mul(cracks(13., 60., 1.5), field), mul(mul(cracks(4.5, 22., .5), low), step(noise(.013, 6.), .46, .62, 0., .6))))
+    # bare ice: its yearly bands across, dust drawn out in lines along, grey with grit by the rock and at its end
+    bands = grain(7., 160.); lines_ = grain(140., 5.); swell = grain(55., 80., 3.)
+    icy = mix(step(bands, .36, .66), (.44, .53, .59), (.74, .78, .81))
+    icy = mix(mul(step(lines_, .48, .7), .55), icy, (.40, .40, .39))
+    edge_ = math_node(nt, 'MAXIMUM', step(add(least, off(lines_, .3)), .86, .60), mul(step(add(up, off(mid, 160.)), 210., 70.), .7))
+    icy = mix(mul(edge_, .8), icy, times(mix(fine, (.20, .185, .165), (.36, .34, .31)), 1.)); old = mix(mul(step(lines_, .55, .75), .3), old, (.62, .62, .60))
     # blue in the depth of a crevasse
-    link(nt, mix(mul(split, .5), mix(low, old, icy), (.42, .60, .70)), sn.inputs['Base Color'])
+    link(nt, mix(mul(split, .65), mix(low, old, icy), (.30, .52, .64)), sn.inputs['Base Color'])
     sb = new(nt, 'ShaderNodeBump'); sb.inputs['Strength'].default_value = .7; sb.inputs['Distance'].default_value = 1.
-    link(nt, add(add(mul(noise(.02, 8., rough=.6), 9.), mul(split, -5.)), mul(fine, .3)), sb.inputs['Height']); link(nt, landN, sb.inputs['Normal']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
+    link(nt, add(add(mul(noise(.02, 8., rough=.6), 9.), mul(split, -5.)), add(mul(fine, .3), mul(low, add(mul(bands, 1.6), mul(lines_, .8))))), sb.inputs['Height']); link(nt, landN, sb.inputs['Normal']); link(nt, sb.outputs['Normal'], sn.inputs['Normal'])
     ms = new(nt, 'ShaderNodeMixShader'); link(nt, hold, ms.inputs[0]); link(nt, rock.outputs[0], ms.inputs[1]); link(nt, sn.outputs[0], ms.inputs[2])
     out = air(nt, ms.outputs[0])
     if near:
@@ -700,7 +736,7 @@ def glacier_material(near=False):
     else:
         # and all the rest as geometry too, so that every slab and block throws its own shadow and stands in
         # the skyline; under the snow only what is as deep as it
-        h = mul(add(mul(relief, math_node(nt, 'SUBTRACT', 1., mul(hold, .8))), mul(mul(split, hold), -2.5)), step(vmath(nt, 'LENGTH', pos), NEAR_R, NEAR_R * 1.5))
+        h = mul(add(mul(relief, math_node(nt, 'SUBTRACT', 1., mul(hold, .8))), mul(hold, add(mul(split, -4.), mul(low, add(mul(off(swell, 1.), 9.), mul(off(bands, 1.), 1.6)))))), step(vmath(nt, 'LENGTH', pos), NEAR_R, NEAR_R * 1.5))
         d = new(nt, 'ShaderNodeDisplacement'); d.inputs['Midlevel'].default_value = 0.; d.inputs['Scale'].default_value = 1.
         link(nt, h, d.inputs['Height']); link(nt, d.outputs[0], out.inputs['Displacement'])
         mat.displacement_method = 'BOTH'; mat.max_vertex_displacement = 32.

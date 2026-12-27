@@ -88,6 +88,11 @@ def main():
         q = bed / thick + .35 * soft(18); q -= np.floor(q)
         h += high * (np.minimum(q / .8, (1 - q) / .2) - .5) * gneiss * ramp(-1.2, .6, soft(22))
     h += tan * (3.4 * soft(26) + 1.7 * soft(9) + .45 * soft(2.5))
+    # rounded lobes, big and small, a crease between each and the next, longer down the slope
+    for size, high in ((44., 9.), (19., 5.), (8., 2.2), (4., .9)):
+        n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
+        far, k = cKDTree(c).query(np.stack([py + .4 * wy, px - .4 * wx], -1).reshape(-1, 2), workers=-1); up = rng.uniform(.45, 1., n * n)
+        h += (high * (up[k] * (1 - (far / (.8 * size)) ** 2).clip(0) - .35)).reshape(SIZE, SIZE) * tan
     for size, deep in ((26., 3.), (9., 1.3), (4., .5)):
         n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
         two = cKDTree(c).query(np.stack([py + .6 * px, px - .2 * py], -1).reshape(-1, 2) * (.8, 1.), k=2, workers=-1)[0]
