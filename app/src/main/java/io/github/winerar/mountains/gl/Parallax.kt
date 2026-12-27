@@ -249,6 +249,8 @@ class Parallax {
 		fun mixed(get: (Gloom) -> Float) = get(a) + (get(b) - get(a)) * k
 		GLES30.glUniform4f(u.getValue("low"), mixed { it.low.r }, mixed { it.low.g }, mixed { it.low.b }, mixed { it.strength })
 		GLES30.glUniform3f(u.getValue("tint"), mixed { it.tint.r }, mixed { it.tint.g }, mixed { it.tint.b })
+		GLES30.glUniform1f(u.getValue("skyAt"), place.skyAt)
+		GLES30.glUniform1f(u.getValue("murk"), place.murk)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		GLES30.glUniform2f(u.getValue("reedy"), place.reeds?.first ?: 0f, place.reeds?.second ?: 0f)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
@@ -356,7 +358,7 @@ class Parallax {
 	}
 
 	private companion object {
-		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "drift", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
+		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "drift", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "skyAt", "murk", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
 
 		const val VERTEX = """#version 300 es
 in vec2 p; out vec2 sp;
@@ -428,6 +430,8 @@ uniform float gradeK;    // how much of the look is laid over
 uniform vec4 tune;       // the user's own brightness, contrast, saturation and warmth, -1 to 1, 0 as baked
 uniform sampler2D clk;   // the clock's face: white digits on clear
 uniform vec4 low;        // under an overcast, the low sun's colour in the gap over the horizon, and how strong
+uniform float skyAt;     // where in the frame the sky is looked at for the light of the clouds and the fog, a share of its height over the middle
+uniform float murk;      // how much light a lake full of rock flour gives back itself, against a whole mirror's: 0 clear water
 uniform vec3 tint;       // and what its light takes on at this hour
 uniform vec4 clkBox;     // its middle and half size in the frame, frame pixels, y up
 uniform float clkOn, clkFront;   // how solid, and 1 where it stands before the mountains
@@ -749,11 +753,13 @@ void main() {
   }
   // a farther mountain's last pixels before a nearer ridge have some of its colour in them, from the
   // render's soft edge and the jpeg: bared by the move, they were a pale line where the ridge had stood
-  if (v > 0. && !hole && !wet(p)) {
-    vec2 dn = D / max(length(D), 1e-6);
-    if (max(disp(p - dn * .6 * px), disp(p - dn * 1.3 * px)) > 1.5 * v) {
+  // And so were the lake's last pixels behind a stone, a dotted arc beside it
+  bool lake = wet(p);
+  if ((v > 0. || lake) && !hole) {
+    vec2 dn = D / max(length(D), 1e-6), a = p - dn * .6 * px, b = p - dn * 1.3 * px;
+    if (max(disp(a), disp(b)) > 1.5 * v && !(lake && wet(a) && wet(b))) {
       vec2 t = p + dn * 1.3 * px;
-      if (disp(t) > 0. && disp(t) < 1.5 * v) p = t;
+      if (lake ? wet(t) : disp(t) > 0. && disp(t) < 1.5 * v) p = t;
     }
   }
   // the sky stays where it is
@@ -832,9 +838,12 @@ void main() {
         if (own) {
           vec2 po = pn - in2 * 4.;
           float vo = disp(po);
-          if (vo <= thr) { back = colAt(po); v = a > .5 ? v : vo; }
+          // the lake behind a stone's edge is the lake: taken for the sky it mirrors, as far off, the fog hid it
+          // whole and drew a white line round every stone
+          bool water = wet(po);
+          if (vo <= thr) { back = colAt(po); if (a <= .5) { v = vo; if (water) p = po; } }
           else a = 1.;
-          cov = vo == 0. ? a : 1.;
+          cov = vo == 0. && !water ? a : 1.;
         } else {
           cov = v == 0. ? a : 1.;
           if (a > .5) { v = vn; p = pn; }
@@ -846,11 +855,18 @@ void main() {
   // the sky behind an edge pixel has not moved with the mountain
   vec2 ps = q;
   // the sky high above the mountains: what mist and snowflakes are lit by
-  vec3 sky = colAt(vec2(0., .35 * src.y));
+  vec3 sky = colAt(vec2(0., skyAt * src.y));
   bool water = wet(p);
   if (water) v = disp(p);
   // how much of the sky the water shows here, and that sky: ripples mix it with a reed's image or a ridge's
   float wsk = water ? 1. - imaged(p) : 0.;
+  // milky water hides most of its mirror where it is looked down on: the fog and the clouds in it with the
+  // rest, or they lay on a turquoise lake with the mountains' outline cut out of them
+  float mirror = 1.;
+  if (water && murk > 0.) {
+    float r = .02 + .98 * pow(1. - clamp(sin(atan(-p.y, f) - deck.x), 0., 1.), 5.);
+    mirror = r / (r + murk); wsk *= mirror;
+  }
   vec3 wback = c;
   // a pixel of the water that is part reed's image holds the reed's own colour (matte.py): the sky's image
   // beside it goes behind
@@ -1008,11 +1024,15 @@ void main() {
       if (few > 0.) a2 *= smoothstep(few - .05, few + .05, pl.g);
       // the overcast: the plan's heavy base, its bellies dark and the thin places between them light, and
       // lightest toward the horizon. It closes in patches, the thick ones first
+      // the clouds of the deck are drawn out as much as the plan is drawn in here, the overcast is not: high
+      // up, drawn in to a half, its bellies hung down as drips
+      float ax = uv.x;
+      if (over > 0. && squash > 1.) { ax = w.x * t / deckQ.z + .5 - drift; pl.b = deckAt(vec2(ax, vy + 4. / 9.), max(lod - log2(squash), 0.)).b; }
       float torn = pl.b;
       if (over > 0. && over < 1.) {
         // the plan has its great lumps only, and cut by them alone the patches had the smooth edge of marble
         float cells = floor(deckQ.z / (deck.y * .35));
-        float shred = (shreds(vec2(uv.x * cells, 4. * sqrt(deck.y * z) / deckQ.z * cells), cells) - .47) * smoothstep(1., .75, over);
+        float shred = (shreds(vec2(ax * cells, 4. * sqrt(deck.y * z) / deckQ.z * cells), cells) - .47) * smoothstep(1., .75, over);
         torn += shred * 1.1; pl.b = clamp(pl.b + shred * .45, 0., 1.);
       }
       // all but closed, it has no holes left: the sky a little through its light places made them darker than their rims
@@ -1051,13 +1071,25 @@ void main() {
     // where there is only sky, so a mountain fades into the same air as the sky beside it. With snow
     // or rain falling it fills the air higher up
     float top = mix(450., 1600., min((snow + rain) * 1.4, 1.)), wy = abs(w.y) < 1e-3 ? 1e-3 : w.y;
+    // the ripples of a milky lake leave no outline of the mountains in the fog it mirrors
+    bool milky = water && murk > 0.;
+    // (but for what stands near, a stone or its image: no fog is before it)
+    if (milky && v < .05) {
+      float s = v, n = 1.;
+      for (int k = 0; k < 12; k++) {
+        vec2 t = p + vec2(0., (float(k) - 5.5) * 9. * px);
+        float d = disp(t);
+        if (d < .05 && wet(t)) { s += d; n += 1.; }
+      }
+      v = s / n;
+    }
     float way0 = v > 0. ? 10. / v : 60000.;
     float way = (1. - exp(-clamp(way0 * wy / top, -2., 40.))) * top / wy;
     float bank = .75 + .5 * noise(vec2(pr.x / (220. * px) + time * .01, pr.y / (70. * px)));
     // a haze first, thinner than the banks that lie in it; rain is a thinner veil yet
     float range = 600. * pow(30., 1. - fg);
     float tau = way * bank * (min(fg * 4., 1.) / range + rain / 26000.);
-    if (v > 0.) {
+    if (v > 0. && !milky) {
       // the higher a slope, the less of it is hidden, however thick the weather: a mountain is a pale shape
       // over a foot lost in the fog, not gone. Slow gaps drift by, and it stands out more, then less
       float high = way0 * wy;
@@ -1067,7 +1099,7 @@ void main() {
       // so high, its snow is as pale as the fog before it: with the weather shading it, it shows
       c *= 1. - .34 * smoothstep(1900., 3800., high) * min(tau, 1.) * (water ? 1. : cov);
     }
-    float k = 1. - exp(-tau);
+    float k = (1. - exp(-tau)) * mirror;
     // with the sun on it, it is all but white; and the thicker, the whiter: the light goes round in it, and
     // what blue of the sky it had is lost. Darker than the snow under it, it was smoke
     vec3 fog = mix(grey, vec3(dot(grey, LUM)), .7 * fg) * (1.06 + .16 * sunny + .3 * fg * (1. - sunny));
@@ -1096,7 +1128,7 @@ void main() {
       if (there == 0.) continue;
       vec2 at = vec2(w.x * far / size * .25 - fract(time * float(6 - 2 * i) / 3600.), clamp(w.y * far / size + .12, .01, .99));
       vec2 b = textureLod(bnk, vec2(at.x, (float(i) + 1. - at.y) / 3.), 0.).rg;
-      b.r *= there * smoothstep(.05, .5, fg);
+      b.r *= there * smoothstep(.05, .5, fg) * mirror;
       c = mix(c, fog * (.55 + .9 * b.g), b.r);
       veil = max(veil, b.r * (1. - cov));
     }
@@ -1113,7 +1145,7 @@ void main() {
         float scrap = (.45 + .13 * n) * smoothstep(.1, .8, fg) * smoothstep(.25, .6, noise(vec2(x * .5 + n * 7. - time * .006, n)));
         // whole turns of the pattern an hour
         vec2 b = textureLod(bnk, vec2(x * .22 + n * .37 - fract(time * (9. - 2. * n) / 3600.), (float(i % 3) + 1. - clamp(y / size + .1, .01, .99)) / 3.), 1.).rg;
-        b.r *= there * scrap * (k == 0 ? .7 : 1.);
+        b.r *= there * scrap * (k == 0 ? .7 * mirror : 1.);
         c = mix(c, fog * (.6 + .8 * b.g), b.r);
         veil = max(veil, b.r * (1. - cov));
       }

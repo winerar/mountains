@@ -21,9 +21,10 @@ PLACES = {
     'zermatt': dict(peak=10 / 11500, step=15, side=15.5, horizon=-.089, eye=45, mist=[10 / 1500, .06, .09, .85], peakAt=[-.0009, .2925], lockZoom=1.8, lockY=.12, lockSide=-15, pitch=4.05, deckAbove=5200 - 1650),
     'riffelsee': dict(peak=10 / 7300, step=1.5, side=1.2, horizon=-.075, eye=1.8, mist=[10 / 3000, -.066, .045, .55], peakAt=[.0008, .1956], lockZoom=1.5, lockY=.14, lockSide=0, pitch=3.18, deckAbove=5200 - 2758),
     'ararat': dict(peak=10 / 42900, step=.5, side=.4, horizon=-0.0175, eye=1.8, mist=[10 / 25000, -0.0179, 0.0268, .4], peakAt=[0.136, 0.1387], lockX=.05, lockZoom=1.56, lockY=.12, lockSide=0, pitch=.69, deckAbove=2500 - 800, deckRows=[.03, .39], behindDeck=25000, vfov=38.08, summer=True, reeds=[.294, .36], pages=[.25, -.2]),
+    'fitzroy': dict(peak=10 / 4260, step=.5, side=.4, horizon=-.1903, eye=2.4, mist=[10 / 2200, .05, .05, .45], peakAt=[.0854, .2154], lockX=.03, lockZoom=1.5, lockY=.14, lockSide=0, pitch=13, deckAbove=4600 - 1163, deckRows=[.2, 1.1], vfov=62.48, skyAt=.24, murk=.3, summer=True),
 }
 # what Place has by default
-for p in PLACES.values(): p.update({k: p.get(k, v) for k, v in dict(deckRows=[.015, .5], behindDeck=0, vfov=43.3, summer=False, reeds=[0, 0], pages=[-1, 1]).items()})
+for p in PLACES.values(): p.update({k: p.get(k, v) for k, v in dict(deckRows=[.015, .5], behindDeck=0, vfov=43.3, summer=False, reeds=[0, 0], pages=[-1, 1], skyAt=.35, murk=0).items()})
 # the mist is thickest at dawn and dusk, as in Parallax.kt; and the scene's own clouds, as Time.clouds
 THICK = {'day': .55, 'sunrise': 1, 'evening': 1, 'twilight': .85, 'night': .7, 'overcast': .55, 'overcastsunrise': 1, 'overcastevening': 1, 'storm': .55}
 CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'overcast': 0, 'overcastsunrise': .35, 'overcastevening': .5, 'storm': 0}
@@ -31,10 +32,10 @@ CLOUDS = {'day': 0, 'sunrise': .35, 'evening': .5, 'twilight': 0, 'night': 0, 'o
 GLOOM = {'sunrise': ([1, .74, .66, .7], [1, 1.03, 1.1]), 'evening': ([.95, .5, .28, .85], [.7, .67, .74]), 'day': ([1, 1, 1, 0], [1.06] * 3)}
 # the frames with no sun on the land, and the clear ones whose deck they have
 CLEAR = {'overcast': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening', 'storm': 'day'}
-NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'ararat': 'Арарат', 'day': 'день', 'overcast': 'пасмурный день', 'overcastsunrise': 'пасмурный рассвет', 'overcastevening': 'пасмурный вечер', 'storm': 'метель', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
+NAMES = {'zermatt': 'Церматт', 'riffelsee': 'Рифельзее', 'ararat': 'Арарат', 'fitzroy': 'Фицрой', 'day': 'день', 'overcast': 'пасмурный день', 'overcastsunrise': 'пасмурный рассвет', 'overcastevening': 'пасмурный вечер', 'storm': 'метель', 'sunrise': 'рассвет', 'evening': 'вечер', 'twilight': 'сумерки', 'night': 'ночь'}
 
 # the scene buttons' order
-SCENES = [(place, t) for place in ['riffelsee', 'zermatt', 'ararat'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [(place, t) for t in CLEAR for place in ['riffelsee', 'zermatt', 'ararat']]
+SCENES = [(place, t) for place in ['riffelsee', 'zermatt', 'ararat', 'fitzroy'] for t in ['sunrise', 'day', 'evening', 'twilight', 'night']] + [(place, t) for t in CLEAR for place in ['riffelsee', 'zermatt', 'ararat', 'fitzroy']]
 SCENES = [(p, t) for p, t in SCENES if os.path.exists(os.path.join(FRAMES, f'{p}-{t}.jpg'))]
 
 def url(im, fmt, **kw):

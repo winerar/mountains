@@ -77,6 +77,13 @@ data class Place(
 	val behindDeck: Float = 0f,
 	/** The vertical field of view its frames are baked with, in degrees. */
 	val vfov: Float = 43.3f,
+	/**
+	 * Where the frame's sky tells how light the clouds and the fog are, as a share of its height above the
+	 * centre. A camera tilted far up has the dark top of the sky there, and wants it lower.
+	 */
+	val skyAt: Float = 0.35f,
+	/** How much light a lake milky with rock flour gives back itself, against a whole mirror's; 0 clear water. */
+	val murk: Float = 0f,
 ) {
 	/**
 	 * How far the camera turns across the home screens, in degrees each way: about as far as the frame's
@@ -179,6 +186,16 @@ val PLACES = listOf(
 		// the higher summit stands right of the middle; the lock screen comes to it
 		peakAt = 0.136f to 0.1387f, lockX = 0.05f, lockZoom = 1.56f, lockY = 0.12f, lockSide = 0f,
 		pitch = 0.69f, deckAbove = 2_500f - 800f, deckRows = 0.03f to 0.39f, behindDeck = 25_000f, vfov = 38.08f,
+	),
+	// Fitz Roy in summer from the shore of the Laguna de los Tres: a wide lens, tilted up at the towers
+	// 4 km off. The beach begins two metres away, so the camera moves little; mist lies on the glacier
+	// behind the hill across the lake
+	Place(
+		"fitzroy", Time.entries - Time.Storm, peak = 10f / 4_260f, step = 0.5f, side = 0.4f,
+		mist = Mist(distance = 2_200f, y = 0.05f, height = 0.05f, amount = 0.45f), horizon = -0.1903f, eye = 2.4f, summer = true,
+		// the lock screen keeps the lake's edge at its foot, as Riffelsee's does
+		peakAt = 0.0854f to 0.2154f, lockX = 0.03f, lockZoom = 1.5f, lockY = 0.14f, lockSide = 0f,
+		pitch = 13f, deckAbove = 4_600f - 1_163f, deckRows = 0.2f to 1.1f, vfov = 62.48f, skyAt = 0.24f, murk = 0.3f,
 	),
 )
 

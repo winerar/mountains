@@ -481,7 +481,8 @@ class SettingsActivity : Activity() {
 			getString(when (it.id) {
 				"zermatt" -> R.string.place_zermatt
 				"riffelsee" -> R.string.place_riffelsee
-				else -> R.string.place_ararat
+				"ararat" -> R.string.place_ararat
+				else -> R.string.place_fitzroy
 			})
 		}
 		choice(R.string.place_title, places, PLACES.indexOf(prefs.place)) { prefs.place = PLACES[it] }
