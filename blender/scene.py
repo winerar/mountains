@@ -42,6 +42,7 @@ def args():
     a.add_argument('--dim', type=float, default=1, help='how much of the sky\'s light is left: a storm\'s noon is dark enough for lamps to show')
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
     a.add_argument('--ice', type=int, default=0, help='1: a summer among glaciers: snow and ice where the satellite sees them white, walls of granite')
+    a.add_argument('--water', default='.004,.022,.018,6', help="r,g,b,clear: a still lake's own colour, and how many metres out from the shore its bed shows")
     a.add_argument('--flour', help='r,g,b: the colour of a lake full of the rock a glacier grinds')
     a.add_argument('--stars', default="46,.6", help='latitude and sidereal time, hours, of the night sky')
     a.add_argument('--waves', type=float, default=0, help='how steep the lake\'s waves are, 0..1, for a still picture: in the frames the phone draws them, live')
@@ -1468,25 +1469,31 @@ def boulders():
         ob['water_z'] = float(y - above - EYE[1]) if above < 90 else -1e4
     print('boulders', len(B))
 
-# more of a mirror than water is: a photographer brings the reflection up to the scene over it with a
-# graduated filter, and by water's own 1.33 the lake's near half was a dark sheet (one with a colour of its own needs less)
-WATER_IOR = 2.1
+# a little more of a mirror than water is (1.33): a photographer brings the reflection up to the scene over
+# it with a graduated filter. Much more, and it drowned the water's own colour
+WATER_IOR = 1.5
 
 def water_material():
+    """a still lake: the mirror, and under it the water's own colour (--water), cloudier in some places than
+    in others, and the bed's stones as far out from the shore as the water is clear"""
+    *own, clear = (float(c) for c in A.water.split(','))
     mat = bpy.data.materials.new('water'); nt = nodes(mat)
     geo = new(nt, 'ShaderNodeNewGeometry'); pos = geo.outputs['Position']
     sa = new(nt, 'ShaderNodeAttribute'); sa.attribute_name = 'shore'; shore = sa.outputs['Fac']
     # a perfect mirror: the ripples are the phone's, live, and would come twice
     b = new(nt, 'ShaderNodeBsdfPrincipled'); b.inputs['Roughness'].default_value = 0.
     b.inputs['IOR'].default_value = WATER_IOR
-    # what shows through: the deep's dark green-black, and the stones of the bed in the shallows
-    st = new(nt, 'ShaderNodeTexVoronoi'); st.inputs['Scale'].default_value = 2.5; link(nt, pos, st.inputs['Vector'])
-    bed = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, st.outputs['Distance'], bed.inputs['Factor'])
-    bed.inputs['A'].default_value = (.05, .055, .05, 1); bed.inputs['B'].default_value = (.11, .115, .105, 1)
-    deep = new(nt, 'ShaderNodeMix', data_type='RGBA')
-    link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -.45)), deep.inputs['Factor'])
-    deep.inputs['A'].default_value = (.008, .014, .016, 1); link(nt, bed.outputs['Result'], deep.inputs['B'])
-    link(nt, deep.outputs['Result'], b.inputs['Base Color'])
+    n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = .02; n.inputs['Detail'].default_value = 5.; link(nt, pos, n.inputs['Vector'])
+    cloud = new(nt, 'ShaderNodeMapRange'); link(nt, n.outputs['Factor'], cloud.inputs['Value'])
+    for f, c in (('From Min', .35), ('From Max', .65), ('To Min', .75), ('To Max', 1.25)): cloud.inputs[f].default_value = c
+    # wet stones; the water takes the red out of their light first
+    bed = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); bed.inputs['Factor'].default_value = 1.
+    link(nt, scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 2.9), bed.inputs['A'])
+    left = new(nt, 'ShaderNodeCombineColor')
+    for k, by in enumerate((2.2, 1., 1.1)): link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -by / clear)), left.inputs[k])
+    link(nt, left.outputs[0], bed.inputs['B'])
+    body = vmath(nt, 'MULTIPLY', tuple(own), cloud.outputs['Result'])
+    link(nt, vmath(nt, 'ADD', body, bed.outputs['Result']), b.inputs['Base Color'])
     air(nt, b.outputs[0])
     return mat
 

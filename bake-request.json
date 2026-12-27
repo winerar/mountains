@@ -1,0 +1,5 @@
+{"id": "water-riffelsee-1", "blender": {"place": "riffelsee", "frames": [
+ {"name": "wr-day", "time": "day", "samples": 96, "scale": 50},
+ {"name": "wr-evening", "time": "evening", "samples": 96, "scale": 50},
+ {"name": "wr-sunrise", "time": "sunrise", "samples": 96, "scale": 50},
+ {"name": "wr-twilight", "time": "twilight", "samples": 96, "scale": 50}]}}

@@ -173,6 +173,7 @@ def blender_args(cfg, n):
     for k in ('snowline', 'hazetop', 'ice', 'dice') + (('deck', 'band') if plan(n) else ('deck',) if n == 'sheet' else ()):
         if k in b: a += ['--' + k, str(b[k])]
     if 'stars' in b: a += ['--stars=' + ','.join(map(str, b['stars']))]   # in one word: a southern latitude looks like an option
+    if 'water' in b: a += ['--water', ','.join(map(str, b['water']))]
     if 'flour' in b: a += ['--flour', ','.join(map(str, b['flour']))]
     if n != 'depth': a += ['--key', str(b.get('key', {}).get(t, .18))]
     if n.endswith('-snowy'): a += ['--tsnow', '1']
