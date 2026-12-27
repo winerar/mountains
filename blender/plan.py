@@ -37,6 +37,8 @@ def unpin(b):
 def overcast(path, w, h):
     """how bright the closed deck is from below (clouds.py, overcast), .45 as a rule"""
     d = np.load(path); light = d['light'][::-1] @ LUM; a = d['alpha'][::-1]
+    # the renderer takes the grain out of a colour but not out of its opacity: a gap's edge was strewn with specks
+    a = ndimage.gaussian_filter(ndimage.median_filter(a, 9, mode=('nearest', 'wrap')), 2., mode=('nearest', 'wrap'))
     # a gap shows the bright sky over the deck; and past the deck's far end its last rows go on
     top = np.percentile(light, 99); light = np.minimum(light, top) + np.clip(1 - a, 0, 1) * top
     past = int(np.argmax(a[::-1].mean(1) > .9)); light[len(a) - past:] = light[len(a) - past - 1]
