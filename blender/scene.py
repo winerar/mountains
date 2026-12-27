@@ -42,7 +42,7 @@ def args():
     a.add_argument('--dim', type=float, default=1, help='how much of the sky\'s light is left: a storm\'s noon is dark enough for lamps to show')
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
     a.add_argument('--ice', type=int, default=0, help='1: a summer among glaciers: snow and ice where the satellite sees them white, walls of granite')
-    a.add_argument('--water', default='.004,.022,.018,6', help="r,g,b,clear: a still lake's own colour, and how many metres out from the shore its bed shows")
+    a.add_argument('--water', default='.002,.01,.014,6', help="r,g,b,clear: a still lake's own colour, and how many metres out from the shore its bed shows")
     a.add_argument('--flour', help='r,g,b: the colour of a lake full of the rock a glacier grinds')
     a.add_argument('--stars', default="46,.6", help='latitude and sidereal time, hours, of the night sky')
     a.add_argument('--waves', type=float, default=0, help='how steep the lake\'s waves are, 0..1, for a still picture: in the frames the phone draws them, live')
