@@ -71,11 +71,18 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	private var was: Time? = null
 
 	/**
-	 * The hour the water, snow and clouds count their seconds from: set while hidden, where its turn
-	 * is not seen. The clouds go round once an hour and turn over seamlessly; waves and snowflakes
-	 * do not, so the count runs on past the hour while the wallpaper stays in sight.
+	 * The hour the water and snow count their seconds from: set while hidden, where its turn is not
+	 * seen. They do not turn over seamlessly, so the count runs on past the hour while the wallpaper
+	 * stays in sight.
 	 */
 	private var hourStart = 0L
+
+	/**
+	 * How far the clouds have drifted, in lengths of their pattern, and when that was so: added up as
+	 * they go. By the clock times the wind, any change of wind threw another sky on the screen.
+	 */
+	private var drift = 0.0
+	private var driftedAt = 0L
 
 	/** The place whose frame and depth are in the textures. */
 	private var loaded: String? = null
@@ -306,8 +313,11 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 		if (!started || !egl.ready || width == 0 || place == null) return
 		val now = SystemClock.uptimeMillis()
 		val p = place ?: return
+		val shot = motion.at(now)
+		if (driftedAt > 0L) drift = (drift + (now - driftedAt) / 3_600_000.0 * shot.sky.drift) % 1.0
+		driftedAt = now
 		// a whole day in sight would lose the float's fine steps: then the count turns over in view, once
-		parallax.draw(width, height, pace.size, motion.at(now), fade(now), (now % 9973) / 100f, p, was ?: time ?: Time.Day, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, clock?.takeIf { it.on && says != null })
+		parallax.draw(width, height, pace.size, shot, fade(now), (now % 9973) / 100f, p, was ?: time ?: Time.Day, time ?: Time.Day, ((now - hourStart) % 86_400_000L) / 1000f, drift.toFloat(), clock?.takeIf { it.on && says != null })
 		egl.swap()
 	}
 

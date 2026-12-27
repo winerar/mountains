@@ -187,10 +187,10 @@ class Parallax {
 		if (clouds == null) b.recycle()
 	}
 
-	/** [seconds] runs the water, mist and snow; it may turn over now and then. [was]: the light before [time], while one
+	/** [seconds] runs the water, mist and snow; it may turn over now and then. [drift]: how far the clouds have gone, in lengths of their pattern. [was]: the light before [time], while one
 	 * fades into the other. [clock]: how the clock's face shows, null not at all. [size]: how large the scene is drawn before
 	 * it is enlarged to the screen, as a share of the baked frame's own fineness: drawn finer it cost half as much again and showed no more. */
-	fun draw(width: Int, height: Int, size: Float, shot: Shot, fade: Float, seed: Float, place: Place, was: Time, time: Time, seconds: Float, clock: Face?) {
+	fun draw(width: Int, height: Int, size: Float, shot: Shot, fade: Float, seed: Float, place: Place, was: Time, time: Time, seconds: Float, drift: Float, clock: Face?) {
 		val share = minOf(srcH / OVER / height, 1f) * size
 		val timed = clocks.firstOrNull { it !in running }
 		if (timed != null) GLES30.glBeginQuery(TIME_ELAPSED, timed)
@@ -228,6 +228,7 @@ class Parallax {
 		GLES30.glUniform1f(u.getValue("fade"), if (hasNext) fade else 0f)
 		GLES30.glUniform1f(u.getValue("sunny"), if (hasNext) sunny + (sunnyNext - sunny) * fade else sunny)
 		GLES30.glUniform1f(u.getValue("time"), seconds)
+		GLES30.glUniform1f(u.getValue("drift"), drift)
 		GLES30.glUniform1f(u.getValue("life"), shot.life)
 		GLES30.glUniform1f(u.getValue("snow"), if (place.summer) 0f else shot.snow)
 		GLES30.glUniform1f(u.getValue("rain"), if (place.summer) shot.snow else 0f)
@@ -355,7 +356,7 @@ class Parallax {
 	}
 
 	private companion object {
-		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
+		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "drift", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
 
 		const val VERTEX = """#version 300 es
 in vec2 p; out vec2 sp;
@@ -393,6 +394,7 @@ uniform vec2 src, view;
 uniform vec4 pin;    // the frame point (the summit) that shows at a screen point, both in frame pixels
 uniform float f, yaw, zoom, vign, grain, seed, awake, bloom, px;
 uniform float time, life, horizon, eye;
+uniform float drift;   // how far the wind has taken the clouds, in lengths of their plan
 // what is not to be drawn is left out of the code whole, see scene()
 #ifdef SETTLED
 const float fade = 0.;
@@ -935,8 +937,7 @@ void main() {
   }
   // the weather. The deck of clouds: where this pixel's ray meets its base, its plan, baked from the
   // same camera, holds the deck as the frame would show it there, and how much
-  // it hides behind it. The wind drifts it across, whole turns of its pattern an hour, so the hour's
-  // turn of the clock is seamless. The lake mirrors it
+  // it hides behind it. The wind drifts it across (drift). The lake mirrors it
   float cl = weather.x, fg = weather.y, lsk = dot(sky, LUM), veil = 0.;
   // the light under a cloud or in a fog: grey, and brighter than the deep blue overhead it hides
   vec3 grey = mix(sky, vec3(lsk), lsk > .12 ? .93 : .8) * vec3(.985, 1., 1.02);
@@ -983,11 +984,10 @@ void main() {
       // how far it goes to the base, the earth curving away below: a t^2 + w.y t = deck height
       float a = (w.x * w.x + w.z * w.z) / 1.272e7;
       float t = 2. * deck.y / (w.y + sqrt(w.y * w.y + 4. * a * deck.y));
-      float turns = 1. + floor(weather.z * 3. + .5);
       // across, less drawn in with distance than it is ahead: the plan's columns are seen straight on, and
       // a true perspective would lean every cloud off the middle outward
       float z = max(w.z * t, 1.), squash = sqrt(4. * deck.y / z);
-      vec2 uv = vec2(w.x * t * squash / deckQ.z + .5 - fract(time * turns / 3600.), 1. - (deck.y / z - deckQ.x) / (deckQ.y - deckQ.x));
+      vec2 uv = vec2(w.x * t * squash / deckQ.z + .5 - drift, 1. - (deck.y / z - deckQ.x) / (deckQ.y - deckQ.x));
       // far off, a pixel spans many texels across. The plan is the deck's colour times its opacity (so the
       // two blur alike far off), under it the opacity, each cloud's turn to come as the sky fills, and the
       // light of a heavy overcast's base; and last, a quarter as high, twice the light the high wisps add

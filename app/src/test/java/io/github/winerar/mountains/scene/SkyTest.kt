@@ -20,6 +20,13 @@ class SkyTest {
 	}
 
 	@Test
+	fun theHarderItBlowsTheFasterTheCloudsGo() {
+		assertEquals(1f, Sky(wind = 0f).drift, 1e-6f)
+		assertTrue(Sky(wind = 0.3f).drift < 2f)
+		assertTrue(Sky(wind = 0.77f).drift > 3 * Sky(wind = 0.3f).drift)
+	}
+
+	@Test
 	fun theWeatherCodesReadAsSkies() {
 		val clear = Sky.of(0, 5f, 40_000f, 8f)
 		assertEquals(0f, clear.fog, 1e-6f)

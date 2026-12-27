@@ -281,6 +281,7 @@ load("__BANKS__").then(im => { texs[11] = gl.createTexture(); tex(11, im, gl.LIN
     gl.uniform4f(U("pin"), pk[0] * srcH, pk[1] * srcH, (lx + (pk[0] - lx) * e) * srcH, (ly + (pk[1] - ly) * e) * srcH);
     gl.uniform1f(U("vign"), knob("kVig")); gl.uniform1f(U("grain"), knob("kGr")); gl.uniform1f(U("seed"), fixedTime ?? (now * .01) % 97);
     gl.uniform1f(U("fade"), 0); gl.uniform1f(U("sunny"), scene.sunny);
+    gl.uniform1f(U("drift"), ((fixedTime ?? (reduce ? 0 : now / 1000)) * (1 + 9 * wind * wind) / 3600) % 1);
     gl.uniform1f(U("time"), fixedTime ?? (reduce ? 0 : (now / 1000) % 3600));
     // as the app's Sky: snow (a summer's rain) brings its clouds and some fog with it
     const sn = snow && !reduce ? .7 : 0;

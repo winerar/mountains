@@ -42,6 +42,24 @@ def overcast(path, w, h):
     past = int(np.argmax(a[::-1].mean(1) > .9)); light[len(a) - past:] = light[len(a) - past - 1]
     return np.asarray(Image.fromarray(np.clip(.45 * light / np.median(light), 0, 1).astype(np.float32)).resize((w, h), Image.BICUBIC))
 
+JOIN = 1 / 64   # how much of the overcast's width its two edges fade into each other (clouds.py, joined)
+
+def level(b):
+    """the overcast lit alike from side to side. The sun behind it lights one side of the view more, and where
+    the plan comes round, its bright edge met its dark one: an upright border that drifted across the sky.
+    By a power, not a factor: the gaps stay as white as they were"""
+    h, w = b.shape; m = round(w * JOIN); b = np.clip(b, .004, .996); deep = np.log(-np.log(b)); light = lambda v: np.exp(-np.exp(v))
+    clean = np.ones(w); clean[:m] = clean[w - m:] = 0
+    usual = np.where(b > .8, 0, clean)   # hereabouts, a gap's own light aside
+    def wide(v):   # so wide a blur shows no more on every eighth texel
+        v = ndimage.gaussian_filter(v.reshape(h // 8, 8, w // 8, 8).mean((1, 3)), (h * .1 / 8, w * .06 / 8), mode='nearest')
+        return ndimage.zoom(v, 8, order=1, mode='nearest', grid_mode=True)
+    trend = wide(deep * usual) / np.maximum(wide(usual), 1e-6)
+    # in the strip where the edges fade into each other their lights are mixed, as joined mixed them
+    k = (np.arange(m) + .5) / m / 2; left, right = light(trend[:, m:m + 1]), light(trend[:, w - m - 1:w - m])
+    trend[:, :m] = np.log(-np.log(left * (.5 + k) + right * (.5 - k))); trend[:, w - m:] = np.log(-np.log(right * (1 - k) + left * k))
+    return light(deep - trend + trend.mean(1, keepdims=True))
+
 def cirrus(w, q, up):
     """high wisps of ice, how much they hide: streaks drawn out across the view by the wind"""
     x, z = np.meshgrid((np.arange(w) + .5) / w, up / q / SPAN)
@@ -138,7 +156,7 @@ def main():
     # the wisps apart, as light added to the sky: behind the clouds, they are there when a cloud is not
     thin = np.asarray(Image.fromarray(thin.astype(np.float32)).resize((w, h // 4), Image.BOX))
     more = np.clip(wisp - curve(held(sky * k / a.gain)), 0, None).reshape(h // 4, 4, 3).mean(1)
-    grey = unpin(overcast(a.sheet, w, h))
+    grey = unpin(level(overcast(a.sheet, w, h)))
     out = np.concatenate([unspot(curve(held(lit * k)) * al[..., None], al), np.dstack([al, turn, grey]), 2 * thin[..., None] * more[:, None]])
     Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)).save(a.out)
 
