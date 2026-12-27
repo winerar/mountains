@@ -43,6 +43,7 @@ def args():
     a.add_argument('--snowline', type=float, default=0, help='metres: a summer, with snow only from about there up')
     a.add_argument('--ice', type=int, default=0, help='1: a summer among glaciers: snow and ice where the satellite sees them white, walls of granite')
     a.add_argument('--flour', help='r,g,b: the colour of a lake full of the rock a glacier grinds')
+    a.add_argument('--stars', default="46,.6", help='latitude and sidereal time, hours, of the night sky')
     a.add_argument('--waves', type=float, default=0, help='how steep the lake\'s waves are, 0..1, for a still picture: in the frames the phone draws them, live')
     a.add_argument('--hazetop', type=float, default=0, help="metres over the eye in which the haze thins to a third; 0: the same all the way up")
     a.add_argument('--clouds'); a.add_argument('--plan', default='4096x1024'); a.add_argument('--bounces', type=int, default=32); a.add_argument('--cover', type=float, default=.08)
@@ -589,7 +590,7 @@ def glacier_material(near=False):
         return c.outputs[0], c.outputs[1], step(mul(ed.outputs['Distance'], wide), gap, gap * .22)
     (o1, t1, j1), (o2, t2, j2), (o3, t3, j3) = slabs(85., 700.), slabs(30., 260.), slabs(11., 95.)
     joint = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', j1, mul(j2, .8)), mul(j3, .35))
-    slab = add(add(add(mul(off(o1, 1.), 18.), mul(off(o2, 1.), 10.)), mul(off(o3, 1.), 4.)), mul(joint, -3.5))
+    slab = add(add(add(mul(off(o1, 1.), 18.), mul(off(o2, 1.), 10.)), mul(off(o3, 1.), 2.4)), mul(joint, -1.4))
     # grey, cream where it is dry, rust in places, darker where water runs
     tall = noise(.007, 7., (1., 1., .3), .6); streak = noise(.03, 5., (1., 1., .06), .55)
     granite = mix(step(add(tall, off(t1, .16)), .4, .62), (.36, .365, .375), (.50, .475, .44))
@@ -638,7 +639,7 @@ def glacier_material(near=False):
         vein = noise(.05, 9., (1., 1., 4.), .7); blot = noise(.022, 8., rough=.68); grain = mul(bw.outputs[0], 1 / mean_grey(gn))
         gneiss = mix(step(vein, .38, .64), (.155, .135, .113), (.265, .225, .178))
         gneiss = mix(mul(step(blot, .52, .66), .55), gneiss, (.27, .16, .09))
-        slab_ = mix(step(blot, .36, .62), (.46, .24, .11), (.45, .325, .21)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.22, .188, .152)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
+        slab_ = mix(step(blot, .36, .62), (.46, .24, .11), (.45, .325, .21)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.22, .188, .152)); slab_ = mix(mul(step(noise(.019, 9., rough=.7), .47, .6), .7), slab_, (.255, .225, .185)); slab_ = mix(mul(step(noise(.03, 9., (1., 1., .5), .74), .56, .68), .6), slab_, (.52, .43, .33)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
         loose_ = times(mix(.12, mix(step(blot, .4, .62), (.125, .112, .097), (.205, .172, .135)), grey.outputs['Color']), speck)
         rust_ = times(mix(step(vein, .4, .62), (.185, .108, .064), (.22, .16, .115)), speck)
         spire = mix(step(vein, .45, .66), (.075, .066, .06), (.17, .135, .105))
@@ -660,6 +661,8 @@ def glacier_material(near=False):
         loose_ = times(mix(great, mix(lesser, loose_, times((.24, .21, .17), add(.5, s2))), times((.27, .235, .195), add(.25, s3))), add(.72, mul(s4, .55)))
         broken = on(loose, mul(add(add(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.9), rough_)), mul(mul(off(b3, 1.), .5), rough_)), mul(gap, -.6)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.9), mul(lesser, .75)), mul(d4, -.45)))
+        # not on the lake's own shore, whose stones are the boulders
+        broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
         told = mix(tan, mix(mul(rust, .8), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
         stone = mix(told_by, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
     seen = math_node(nt, 'MAXIMUM', mul(step(most, .03, .09), step(least, .5, .36)), known)
@@ -1425,7 +1428,11 @@ def flour_material():
             h = add(h, mul(noise(1 / size, 2., (1., .33, 1.), turn, .5), high))
         bump = new(nt, 'ShaderNodeBump'); bump.inputs['Strength'].default_value = 1.; bump.inputs['Distance'].default_value = 1.
         link(nt, mul(mul(h, add(.3, mul(gust, .7))), 2.6 * A.waves), bump.inputs['Height']); link(nt, bump.outputs['Normal'], b.inputs['Normal'])
-    air(nt, b.outputs[0])
+    # far off the lake is seen edge on, all mirror were it flat; but what shows of waves are the sides
+    # turned to the eye, and through those its own colour
+    own = new(nt, 'ShaderNodeBsdfDiffuse'); link(nt, colour, own.inputs['Color'])
+    ms = new(nt, 'ShaderNodeMixShader'); link(nt, step(vmath(nt, 'LENGTH', pos), 25., 160., .1, .42), ms.inputs[0]); link(nt, b.outputs[0], ms.inputs[1]); link(nt, own.outputs[0], ms.inputs[2])
+    air(nt, ms.outputs[0])
     return mat
 
 def water():
@@ -1808,12 +1815,12 @@ def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
     mod = ob.modifiers.new(name, 'NODES'); mod.node_group = gn
 
 def night_map():
-    """the stars and the Milky Way that stand behind the view on a December evening, about nine by the
-    clock: the catalogue's stars (stars.py) in their places, brightness and colours, each a spot of a
+    """the stars and the Milky Way that stand behind the view (--stars; by default over the Alps on a
+    December evening, about nine by the clock): the catalogue's stars (stars.py) in their places, brightness and colours, each a spot of a
     pixel or two. Returns the picture, of azimuth across and height up, and its window: the middle's
     azimuth, its width, its lowest height and how high it goes, in radians"""
     D = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stars', 'sky.npz'))
-    lat, sidereal = math.radians(46.), .6 * 15.
+    lat, sidereal = map(float, A.stars.split(',')); lat = math.radians(lat); sidereal *= 15.
     to = local(*[np.array([c]) for c in P['target']])[0]
     mid = math.atan2(to[0], to[1]); wide = math.radians(float(P['fov']) + 16.); low, high = math.radians(-1.), math.radians(50.)
     px = math.radians(float(P['fov'])) / float(P['w']) * 100. / A.scale; W, H = int(wide / px), int((high - low) / px)

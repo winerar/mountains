@@ -84,9 +84,9 @@ def main():
     # gneiss lies in beds, each a ledge over the next, dipping into the hill; the polished slabs swell and
     # part along a few long joints
     bed = base + .30 * X * mpp - .22 * Y * mpp + 5 * soft(30) + 1.2 * soft(6)
-    for thick, high in ((23., 8.), (8.3, 3.8), (3.1, 1.4)):
+    for thick, high in ((23., 7.), (8.3, 2.8)):
         q = bed / thick + .35 * soft(18); q -= np.floor(q)
-        h += high * (np.minimum(q / .8, (1 - q) / .2) - .5) * gneiss * ramp(-1.2, .6, soft(22))
+        h += high * (np.minimum(q / .7, (1 - q) / .3) - .5) * gneiss * ramp(-1.2, .6, soft(22))
     h += tan * (3.4 * soft(26) + 1.7 * soft(9) + .45 * soft(2.5))
     # rounded lobes, big and small, a crease between each and the next, longer down the slope
     for size, high in ((44., 9.), (19., 5.), (8., 2.2), (4., .9)):
@@ -111,6 +111,8 @@ def main():
     # and the scree is all stones
     h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice) * (1 - .8 * tan)
     h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10
+    # no step sharper than the renderer's mesh can follow: it cut them into combs. The finer breaks are its own
+    h = h * (1 - hill) + ndimage.gaussian_filter(h, 2.2 / mpp) * hill
     water = np.zeros((SIZE, SIZE), bool); level = np.zeros((SIZE, SIZE))
     for ring in conf['tarn']['outlines']:
         p = [g.merc(la, lo) for la, lo in ring]; im = Image.new('L', (SIZE, SIZE))
