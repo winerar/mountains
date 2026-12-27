@@ -658,13 +658,16 @@ def glacier_material(near=False):
     known = tan = loose = 0.; broken = carved = None
     gp = os.path.join(A.data, A.dem + '-ground.png')
     if os.path.exists(gp):
-        im = image(gp, color=False); im.alpha_mode = 'CHANNEL_PACKED'; gt = tex_at(nt, im, ru, rv, ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.12, 8., rough=.7), .5)), .44, .56)
+        im = image(gp, color=False); im.alpha_mode = 'CHANNEL_PACKED'; 
+        # the rings' edges drawn in and out by as much as the rock itself is patchy: they were a tailor's cut
+        frayed = lambda c, k, seed: add(c, math_node(nt, 'DIVIDE', add(off(noise(.021, 9., (1., 1., seed), .72), 70.), off(noise(.13, 6., (1., 1., seed), .7), 14.)), float(bx[k])))
+        gt = tex_at(nt, im, frayed(ru, 2, 1.), frayed(rv, 3, 1.7), ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.12, 8., rough=.7), .5)), .44, .56)
         gs = new(nt, 'ShaderNodeSeparateColor'); link(nt, gt.outputs['Color'], gs.inputs[0])
         tan, rust, loose = (step(add(gs.outputs[i], off(add(mul(noise(.16, 8., rough=.72), .5), mul(noise(.028, 9., rough=.72), .5)), 3.4)), .25, .75) for i in range(3))
         # past the rings, as far as it can be told, the same: stones, and where crags stand out, gneiss
         told_by = math_node(nt, 'MAXIMUM', known, step(vmath(nt, 'LENGTH', pos), 1900., 1500.)); loose = on(known, math_node(nt, 'SUBTRACT', 1., out_), loose); tan, rust = mul(tan, known), mul(rust, known)
         vein = noise(.05, 9., (1., 1., 4.), .7); blot = noise(.022, 8., rough=.68); grain = mul(bw.outputs[0], 1 / mean_grey(gn))
-        gneiss = mix(step(vein, .38, .64), (.20, .178, .138), (.335, .29, .215))
+        gneiss = mix(step(vein, .38, .64), (.185, .174, .15), (.305, .283, .24))
         gneiss = mix(mul(step(blot, .52, .66), .55), gneiss, (.29, .175, .095))
         slab_ = mix(step(blot, .36, .62), (.38, .295, .2), (.50, .42, .31)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.33, .275, .2)); slab_ = mix(mul(step(noise(.019, 9., rough=.7), .47, .6), .7), slab_, (.36, .31, .24)); slab_ = mix(mul(step(noise(.03, 9., (1., 1., .5), .74), .56, .68), .6), slab_, (.62, .52, .39)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
         loose_ = times(mix(.12, mix(step(blot, .4, .62), (.095, .079, .058), (.14, .115, .083)), grey.outputs['Color']), speck)
@@ -707,13 +710,19 @@ def glacier_material(near=False):
         q1, q2, q3 = scan(38.), scan(13.), scan(4.6); wide1, wide2 = broad(nt, straight, 'rock_face_03_disp_2k.png', 38.), broad(nt, straight, 'rock_face_03_disp_2k.png', 90.)
         front = add(mul(off(wide2, 1.), 16.), mul(off(wide1, 1.), 7.)); front = add(front, mul(mul(off(broad(nt, straight, 'rock_face_03_disp_2k.png', 17.), 1.), 6.), add(.3, mul(out_, .7))))
         carved = add(add(mul(q1, 1.5), add(mul(q2, 1.1), mul(q3, .5))), add(mul(k1, 1.1), mul(k2, .5)))
-        hollow = mul(mul(step(q1, .3, .56, .8, 1.08), step(q2, .28, .56, .72, 1.1)), mul(step(q3, .28, .55, .78, 1.08), step(k2, .0, .12, .78, 1.)))
+        # grit, down to what a pixel shows: flecks light and dark, small ledges with their shade. Without it the
+        # rock was cloth
+        g1, g2, g3 = noise(1.5, 3., (1., 1., 1.8), .7), noise(.55, 4., (1., 1., 2.2), .72), noise(.2, 5., (1., 1., 2.), .72)
+        grit = mul(mul(step(g1, .3, .7, .52, 1.48), step(g2, .3, .7, .68, 1.32)), step(g3, .3, .7, .84, 1.16))
+        carved = add(carved, add(add(mul(g1, .5), mul(g2, 1.3)), mul(g3, 2.2)))
+        slab_ = mix(mul(step(noise(.05, 9., (1., 1., .6), .76), .5, .6), .7), slab_, (.33, .185, .08))
+        hollow = mul(mul(step(q1, .3, .56, .92, 1.03), step(q2, .28, .56, .72, 1.1)), mul(step(q3, .28, .55, .78, 1.08), step(k2, .0, .12, .78, 1.)))
         # fine light and dark layers all along the grain, and here and there a white vein of quartz
         leaf = mul(step(grained(1.1, 26., 70.), .02, .5, 1.22, .78), step(grained(3.4, 60., 20.), .02, .5, 1.16, .86))
         vein_ = mul(step(grained(16., 95., 130.), .012, .004), step(noise(.011, 5., rough=.6), .54, .6))
-        gneiss = mix(mul(vein_, .85), times(gneiss, mul(mul(hollow, leaf), 1.15)), (.62, .57, .48))
-        slab_, spire = times(slab_, mul(add(.3, mul(hollow, .8)), add(.4, mul(leaf, .6)))), times(spire, mul(mul(hollow, leaf), 1.3))
-        gneiss, slab_ = times(gneiss, add(1., mul(crease, -.2))), times(slab_, add(1., mul(crease, -.4)))
+        gneiss = mix(mul(vein_, .85), times(gneiss, mul(mul(hollow, leaf), mul(grit, 1.12))), (.62, .57, .48))
+        slab_, spire = times(slab_, mul(mul(add(.3, mul(hollow, .8)), add(.55, mul(leaf, .45))), grit)), times(spire, mul(mul(hollow, leaf), mul(grit, 1.3)))
+        gneiss, slab_ = times(gneiss, add(1., mul(crease, -.1))), times(slab_, add(1., mul(crease, -.25)))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .86, .9), step(d3, .24, .16)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
         loose_ = times(mix(great, mix(lesser, loose_, times((.17, .142, .107), add(.55, s2))), times((.22, .18, .136), add(.3, mul(s4, .8)))), add(.72, mul(s4, .55)))
@@ -726,7 +735,7 @@ def glacier_material(near=False):
         carved = add(mul(carved, on(loose, 1., .12)), mul(f3, 1.2))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
-        rust_ = times(rust_, leaf)
+        rust_ = times(rust_, mul(leaf, mul(grit, .88)))
         told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .34, .58, .25, .97)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
         # the sky lights it bluer than the photograph's air did
         told = vmath(nt, 'MULTIPLY', told, (1.02, .97, .86))
