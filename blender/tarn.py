@@ -47,11 +47,12 @@ def main():
     Y, X = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32); add = np.zeros((SIZE, SIZE))
     def soft(size): a = ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), size / mpp); return a / a.std()
     # what it is made of: the rings' edges frayed, as scree runs into rock
-    made = {}
+    made = {}; cuts = []
     if 'ground' in conf['tarn']:
         fray = [15 * soft(38) + 9 * soft(12) + 4 * soft(4) + 1.5 * soft(1.2) for _ in range(2)]
         for kind, rings in json.load(open(os.path.join(os.path.dirname(os.path.abspath(cfg)), conf['tarn']['ground']))).items():
-            if kind == 'about': continue
+            if kind == 'cuts': cuts = rings
+            if kind in ('about', 'cuts'): continue
             im = Image.new('L', (SIZE, SIZE))
             for ring in rings: ImageDraw.Draw(im).polygon([((x / g.m - x0) * STEP, (z / g.m - y0) * STEP) for x, z in (g.merc(la, lo) for la, lo in ring)], fill=1)
             m = ndimage.gaussian_filter(np.asarray(im).astype(np.float64), (5 if kind not in ('dark', 'hill') else 1.5) / mpp)
@@ -112,7 +113,12 @@ def main():
     h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice) * (1 - .8 * tan)
     h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10
     # no step sharper than the renderer's mesh can follow: it cut them into combs. The finer breaks are its own
-    h = h * (1 - hill) + ndimage.gaussian_filter(h, 5. / mpp) * hill
+    h = h * (1 - hill) + ndimage.gaussian_filter(h, 2.6 / mpp) * hill
+    # the clefts that everyone knows the hill by, one side of each a lip over the other
+    for line, deep, wide in cuts:
+        im = Image.new('L', (SIZE, SIZE), 1); ImageDraw.Draw(im).line([((x / g.m - x0) * STEP, (z / g.m - y0) * STEP) for x, z in (g.merc(la, lo) for la, lo in line)], fill=0, width=1)
+        away = ndimage.map_coordinates(ndimage.distance_transform_edt(np.asarray(im)) * mpp, [Y + 3 * wy / mpp * .3, X + 3 * wx / mpp * .3], order=1, mode='nearest')
+        h += deep * (.45 * np.exp(-((away - 2 * wide) / (1.2 * wide)) ** 2) - np.exp(-(away / wide) ** 2))
     water = np.zeros((SIZE, SIZE), bool); level = np.zeros((SIZE, SIZE))
     for ring in conf['tarn']['outlines']:
         p = [g.merc(la, lo) for la, lo in ring]; im = Image.new('L', (SIZE, SIZE))

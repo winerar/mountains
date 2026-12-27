@@ -656,7 +656,9 @@ def glacier_material(near=False):
         gneiss = mix(mul(step(blot, .52, .66), .55), gneiss, (.29, .175, .095))
         slab_ = mix(step(blot, .36, .62), (.50, .27, .12), (.56, .42, .27)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.33, .275, .2)); slab_ = mix(mul(step(noise(.019, 9., rough=.7), .47, .6), .7), slab_, (.36, .31, .24)); slab_ = mix(mul(step(noise(.03, 9., (1., 1., .5), .74), .56, .68), .6), slab_, (.62, .52, .39)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
         loose_ = times(mix(.12, mix(step(blot, .4, .62), (.095, .079, .058), (.14, .115, .083)), grey.outputs['Color']), speck)
-        rust_ = times(mix(step(vein, .4, .62), (.135, .06, .022), (.18, .105, .052)), speck)
+        # iron: brown on the grey rock, and orange where it has run down the pale slabs
+        rust_ = times(mix(step(vein, .4, .62), (.135, .062, .026), (.205, .122, .064)), add(.35, mul(speck, .65)))
+        rust_ = mix(tan, rust_, mix(step(vein, .38, .62), (.33, .14, .042), (.47, .305, .16)))
         spire = mix(step(vein, .45, .66), (.135, .116, .09), (.235, .195, .143))
         wv = new(nt, 'ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = .09; wv.inputs['Detail'].default_value = 3.; link(nt, pos, wv.inputs['Vector'])
         straight = vmath(nt, 'ADD', pos, vmath(nt, 'SCALE', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)))); straight.node.inputs[1].links[0].from_node.inputs['Scale'].default_value = 5.
@@ -692,7 +694,7 @@ def glacier_material(near=False):
         broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .6)))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
-        told = mix(tan, mix(mul(rust, .8), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
+        told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .36, .56, .3, .92)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
         # the sky lights it bluer than the photograph's air did
         told = vmath(nt, 'MULTIPLY', told, (1.02, .97, .86))
         stone = mix(told_by, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
