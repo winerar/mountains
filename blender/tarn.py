@@ -54,8 +54,8 @@ def main():
             if kind == 'about': continue
             im = Image.new('L', (SIZE, SIZE))
             for ring in rings: ImageDraw.Draw(im).polygon([((x / g.m - x0) * STEP, (z / g.m - y0) * STEP) for x, z in (g.merc(la, lo) for la, lo in ring)], fill=1)
-            m = ndimage.gaussian_filter(np.asarray(im).astype(np.float64), (5 if kind != 'dark' else 2) / mpp)
-            made[kind] = m if kind == 'hill' else ndimage.map_coordinates(m, [Y + fray[0] / mpp, X + fray[1] / mpp], order=1)
+            m = ndimage.gaussian_filter(np.asarray(im).astype(np.float64), (5 if kind not in ('dark', 'hill') else 1.5) / mpp)
+            made[kind] = ndimage.map_coordinates(m, [Y + fray[0] * (.25 if kind == 'hill' else 1) / mpp, X + fray[1] * (.25 if kind == 'hill' else 1) / mpp], order=1)
     none = np.zeros((SIZE, SIZE)); hill, tan, rust, scree, dark = (made.get(k, none) for k in ('hill', 'tan', 'rust', 'scree', 'dark'))
     gneiss = np.clip(hill - tan - scree - dark - .8 * rust, 0, 1)
     # each its width across the slope, its length down it and its height, in metres
@@ -70,7 +70,7 @@ def main():
         s /= s.std(); add += high * (1. - np.abs(np.tanh(s * .9)) * 1.9)
     # crags stand out of the scree in patches, the more the steeper
     crag = ramp(.05, .5, .55 * soft(32) + .4 * soft(9) + .25 * soft(3) + 3.4 * (ndimage.gaussian_filter(slope, 14 / mpp) - .62)) * (1 - ice)
-    crag = crag * (1 - hill) + np.clip(dark + gneiss * .3 * ramp(-.4, 1., soft(24)), 0, 1) * hill
+    crag = crag * (1 - hill) + np.clip(dark + gneiss * .75 * ramp(-.5, .9, soft(24)) + tan * .22 * ramp(.2, 1.2, soft(20)), 0, 1) * hill
     h = base + add * rocky * (1 - .9 * ice) * (1 - hill * (1 - .45 * gneiss - .2 * scree - .7 * dark - .15 * tan - .2 * rust)); wx, wy = 5 * soft(9) + 1.5 * soft(3), 5 * soft(9) + 1.5 * soft(3)
     # along a crest they stand in spires
     crest = ramp(4., 26., base - ndimage.gaussian_filter(base, 55 / mpp)) * ramp(-.1, .8, soft(28)) * (1 - ice) * (1 - hill * (1 - dark)); crag = np.maximum(crag, crest)
@@ -84,7 +84,7 @@ def main():
     # gneiss lies in beds, each a ledge over the next, dipping into the hill; the polished slabs swell and
     # part along a few long joints
     bed = base + .30 * X * mpp - .22 * Y * mpp + 5 * soft(30) + 1.2 * soft(6)
-    for thick, high in ((23., 5.), (8.3, 2.4), (3.1, .9)):
+    for thick, high in ((23., 8.), (8.3, 3.8), (3.1, 1.4)):
         q = bed / thick + .35 * soft(18); q -= np.floor(q)
         h += high * (np.minimum(q / .8, (1 - q) / .2) - .5) * gneiss * ramp(-1.2, .6, soft(22))
     h += tan * (3.4 * soft(26) + 1.7 * soft(9) + .45 * soft(2.5))
@@ -92,6 +92,17 @@ def main():
         n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
         two = cKDTree(c).query(np.stack([py + .6 * px, px - .2 * py], -1).reshape(-1, 2) * (.8, 1.), k=2, workers=-1)[0]
         h -= deep * ramp(1.6, .2, (two[:, 1] - two[:, 0]).reshape(SIZE, SIZE)) * tan
+    # the dark rock stands in spires, sharp and leaning together
+    for size, high in ((24., 20.), (11., 11.), (5.5, 5.)):
+        n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
+        far, k = cKDTree(c).query(np.stack([py, px], -1).reshape(-1, 2), workers=-1)
+        h += (high * rng.random(n * n)[k] ** 1.6 * np.maximum(1 - far / (.75 * size), 0)).reshape(SIZE, SIZE) * dark * ramp(-3., 12., base - ndimage.gaussian_filter(base, 45 / mpp))
+    # fallen blocks lie about below, most of them small
+    for size, high, one in ((21., 4.2, .3), (10., 2.2, .3), (5., 1.1, .35)):
+        n = int(SIZE * mpp / size) + 3; c = (np.mgrid[0:n, 0:n].reshape(2, -1).T - 1 + rng.random((n * n, 2))) * size
+        far, k = cKDTree(c).query(np.stack([Y * mpp, X * mpp], -1).reshape(-1, 2), workers=-1); wide = rng.uniform(.14, .3, n * n) * size
+        there = rng.random(n * n) < one
+        h += (high * (wide / size / .3) * there)[k].reshape(SIZE, SIZE) * ramp(1.05, .65, (far / wide[k]).reshape(SIZE, SIZE)) * np.clip(scree + .5 * gneiss + .5 * tan, 0, 1) * ramp(-.6, .8, soft(35))
     # and the scree is all stones
     h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice) * (1 - .8 * tan)
     h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10

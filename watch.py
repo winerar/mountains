@@ -15,7 +15,7 @@ A request is either a bake of a place, as bake.py does it:
   {"id": "1", "bake": {"place": "zermatt", "only": "day,night", "draft": true}}
 or single frames of a place at a time of day of bake.json, with a few of scene.py's options:
   {"id": "2", "blender": {"place": "zermatt", "frames": [{"name": "bl-day", "time": "day",
-   "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0, "key": 0.18, "tsnow": 1}]}}
+   "samples": 256, "scale": 100, "crop": "0,0,1440,2400", "exposure": 0, "key": 0.18, "tsnow": 1, "waves": 0.5}]}}
 Blender is the newest under Program Files, or the one BLENDER names; the scripts it runs are the
 branch's blender/: run here, with this computer's rights.
 
@@ -182,7 +182,7 @@ def run_blender(b, log):
                '--data', data, '--tex', os.path.join(SRC, 'blender', 'tex'), '--dem', q['dem'], *bake.blender_args(conf[place], when)]
         sb3 = os.path.join(data, q['dem'] + '-sb3.npz')
         if os.path.exists(sb3): cmd += ['--buildings', sb3]
-        for k, kind in (('samples', int), ('scale', int), ('exposure', float), ('key', float), ('tsnow', int)):
+        for k, kind in (('samples', int), ('scale', int), ('exposure', float), ('key', float), ('tsnow', int), ('waves', float)):
             if k in f: cmd += ['--' + k, str(kind(f[k]))]
         if 'crop' in f:
             if not re.match(r'^\d+,\d+,\d+,\d+$', str(f['crop'])): raise ValueError('bad crop')
