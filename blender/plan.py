@@ -34,13 +34,17 @@ def unpin(b):
     most = ndimage.zoom(np.pad(keep, ((0, 0), (1, 1)), 'wrap'), 4, order=1, mode='nearest', grid_mode=True)[:, 4:-4]
     return np.minimum(b, most + .03 + smooth(.32, .45, np.arange(h) / h)[:, None])
 
+SMEAR = .003   # of the overcast's width: how far the edges of its gaps are smoothed
+
 def overcast(path, w, h):
     """how bright the closed deck is from below (clouds.py, overcast), .45 as a rule"""
     d = np.load(path); light = d['light'][::-1] @ LUM; a = d['alpha'][::-1]
-    # the renderer takes the grain out of a colour but not out of its opacity: a gap's edge was strewn with specks
-    a = ndimage.gaussian_filter(ndimage.median_filter(np.pad(np.pad(a, ((4, 4), (0, 0)), 'edge'), ((0, 0), (4, 4)), 'wrap'), 9)[4:-4, 4:-4], 2., mode=('nearest', 'wrap'))
     # a gap shows the bright sky over the deck; and past the deck's far end its last rows go on
     top = np.percentile(light, 99); light = np.minimum(light, top) + np.clip(1 - a, 0, 1) * top
+    # the renderer takes the grain out of a colour but not out of its opacity: a gap's edge was strewn with specks.
+    # The two together, and only there: smoothed by itself, the opacity left dark holes in the gaps
+    soft = lambda v, k: ndimage.gaussian_filter(v, k * SMEAR * a.shape[1], mode=('nearest', 'wrap'))
+    light += (soft(light, 1.) - light) * np.clip(soft(1 - a, 2.) * 1000, 0, 1)
     past = int(np.argmax(a[::-1].mean(1) > .9)); light[len(a) - past:] = light[len(a) - past - 1]
     return np.asarray(Image.fromarray(np.clip(.45 * light / np.median(light), 0, 1).astype(np.float32)).resize((w, h), Image.BICUBIC))
 
