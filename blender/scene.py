@@ -287,6 +287,18 @@ def scanned(nt, pos, name, size, proj='BOX', color=True):
     t.projection = proj; t.projection_blend = .3; link(nt, mp.outputs[0], t.inputs['Vector'])
     return t.outputs['Color']
 
+def broad(nt, pos, name, size, cells=16):
+    """a scan's height without its small forms, so many cells to a tile. Laid tens of metres wide, its
+    pebbles came out metres high and finer than the mesh, which stood up along them like fur"""
+    key = f'{name}-broad{cells}'; im = bpy.data.images.get(key)
+    if not im:
+        src = image(os.path.join(A.tex, 'ph', name), False); n = src.size[0]; px = np.empty(n * n * 4, np.float32); src.pixels.foreach_get(px)
+        low = px.reshape(cells, n // cells, cells, n // cells, 4).mean((1, 3))
+        im = bpy.data.images.new(key, cells, cells, float_buffer=True, is_data=True); im.pixels.foreach_set(low.astype(np.float32).ravel()); im.pack()
+    mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / size,) * 3; link(nt, pos, mp.inputs['Vector'])
+    t = new(nt, 'ShaderNodeTexImage', interpolation='Cubic'); t.image = im; t.projection = 'BOX'; t.projection_blend = .3; link(nt, mp.outputs[0], t.inputs['Vector'])
+    return t.outputs['Color']
+
 def mean_grey(name):
     im = image(os.path.join(A.tex, 'ph', name)); px = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(px)
     return float(px.reshape(-1, 4)[:, :3].mean())
@@ -643,7 +655,7 @@ def glacier_material(near=False):
     stone = mix(out_, scree, crags)
     # and where a photograph has told what the slope is made of (tarn.py), that, in the colours it has there
     on = lambda f, a, b: add(mul(a, math_node(nt, 'SUBTRACT', 1., f)), mul(b, f))
-    known = tan = loose = 0.; broken = None
+    known = tan = loose = 0.; broken = carved = None
     gp = os.path.join(A.data, A.dem + '-ground.png')
     if os.path.exists(gp):
         im = image(gp, color=False); im.alpha_mode = 'CHANNEL_PACKED'; gt = tex_at(nt, im, ru, rv, ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.12, 8., rough=.7), .5)), .44, .56)
@@ -654,12 +666,12 @@ def glacier_material(near=False):
         vein = noise(.05, 9., (1., 1., 4.), .7); blot = noise(.022, 8., rough=.68); grain = mul(bw.outputs[0], 1 / mean_grey(gn))
         gneiss = mix(step(vein, .38, .64), (.20, .178, .138), (.335, .29, .215))
         gneiss = mix(mul(step(blot, .52, .66), .55), gneiss, (.29, .175, .095))
-        slab_ = mix(step(blot, .36, .62), (.50, .27, .12), (.56, .42, .27)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.33, .275, .2)); slab_ = mix(mul(step(noise(.019, 9., rough=.7), .47, .6), .7), slab_, (.36, .31, .24)); slab_ = mix(mul(step(noise(.03, 9., (1., 1., .5), .74), .56, .68), .6), slab_, (.62, .52, .39)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
+        slab_ = mix(step(blot, .36, .62), (.38, .295, .2), (.50, .42, .31)); slab_ = mix(mul(step(vein, .48, .64), .65), slab_, (.33, .275, .2)); slab_ = mix(mul(step(noise(.019, 9., rough=.7), .47, .6), .7), slab_, (.36, .31, .24)); slab_ = mix(mul(step(noise(.03, 9., (1., 1., .5), .74), .56, .68), .6), slab_, (.62, .52, .39)); slab_ = times(slab_, step(noise(.05, 6., (1., 1., .15), .6), .3, .55, .68, 1.08))
         loose_ = times(mix(.12, mix(step(blot, .4, .62), (.095, .079, .058), (.14, .115, .083)), grey.outputs['Color']), speck)
         # iron: brown on the grey rock, and orange where it has run down the pale slabs
-        rust_ = times(mix(step(vein, .4, .62), (.135, .062, .026), (.205, .122, .064)), add(.35, mul(speck, .65)))
-        rust_ = mix(tan, rust_, mix(step(vein, .38, .62), (.33, .14, .042), (.47, .305, .16)))
-        spire = mix(step(vein, .45, .66), (.135, .116, .09), (.235, .195, .143))
+        rust_ = times(mix(step(vein, .4, .62), (.088, .037, .009), (.155, .08, .026)), add(.45, mul(speck, .55)))
+        rust_ = mix(tan, rust_, mix(step(vein, .38, .62), (.30, .165, .075), (.43, .32, .2)))
+        spire = mix(step(vein, .45, .66), (.19, .158, .12), (.31, .25, .185))
         wv = new(nt, 'ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = .09; wv.inputs['Detail'].default_value = 3.; link(nt, pos, wv.inputs['Vector'])
         straight = vmath(nt, 'ADD', pos, vmath(nt, 'SCALE', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)))); straight.node.inputs[1].links[0].from_node.inputs['Scale'].default_value = 5.
         # all of it is broken: blocks within blocks, dark joints between, each block a shade of its own and
@@ -673,7 +685,7 @@ def glacier_material(near=False):
             link(nt, straight, mp.inputs['Vector']); n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1.; n.inputs['Detail'].default_value = 1.5; link(nt, mp.outputs[0], n.inputs['Vector'])
             return math_node(nt, 'ABSOLUTE', off(n.outputs['Factor'], 2.))
         f1, f2, f3 = down(34., 150.), down(13., 70., 40.), down(5., 34., 90.)
-        fold = add(add(mul(f1, 14.), mul(f2, 6.)), mul(f3, 1.8))
+        fold = add(mul(f1, 14.), mul(f2, 5.))
         crease = math_node(nt, 'MAXIMUM', step(f1, .06, .01), math_node(nt, 'MAXIMUM', mul(step(f2, .08, .015), .7), mul(step(f3, .1, .02), .4)))
         rough_ = step(noise(.03, 6., rough=.6), .40, .62, .12, 1.)      # shattered here, whole and polished there
         gap = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', mul(g1, step(c1, .35, .9)), mul(mul(g2, step(c2, .25, .7)), rough_)), mul(mul(g3, mul(c3, .7)), rough_))
@@ -689,26 +701,33 @@ def glacier_material(near=False):
             link(nt, straight, mp.inputs['Vector']); n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1.; n.inputs['Detail'].default_value = 3.; n.inputs['Roughness'].default_value = .6; link(nt, mp.outputs[0], n.inputs['Vector'])
             return math_node(nt, 'ABSOLUTE', off(n.outputs['Factor'], 2.))
         k1, k2 = grained(5.5, 30.), grained(1.8, 11., 40.)
-        # and a scan of a real face at three sizes, the hill's broken front; its hollows hold shade and dust
+        # its broken front is a scan of a real face: the great forms as geometry, all the finer as relief for the
+        # light only (carved), as deep as it is; the hollows hold shade and dust
         scan = lambda size: scanned(nt, straight, 'rock_face_03_disp_2k.png', size, color=False)
-        q1, q2, q3 = scan(38.), scan(13.), scan(4.6)
-        front = add(add(mul(off(q1, 1.), 10.), mul(off(q2, 1.), 4.)), mul(off(q3, 1.), 1.))
-        beds = add(mul(k1, 3.4), mul(k2, 1.2))
-        hollow = mul(mul(step(q1, .3, .56, .72, 1.1), step(q2, .28, .56, .62, 1.12)), mul(step(q3, .28, .55, .7, 1.1), step(k2, .0, .12, .72, 1.)))
-        gneiss, slab_, spire = times(gneiss, mul(hollow, 1.6)), times(slab_, add(.3, mul(hollow, .8))), times(spire, mul(hollow, 1.25))
+        q1, q2, q3 = scan(38.), scan(13.), scan(4.6); wide1, wide2 = broad(nt, straight, 'rock_face_03_disp_2k.png', 38.), broad(nt, straight, 'rock_face_03_disp_2k.png', 90.)
+        front = add(mul(off(wide2, 1.), 16.), mul(off(wide1, 1.), 7.)); front = add(front, mul(mul(off(broad(nt, straight, 'rock_face_03_disp_2k.png', 17.), 1.), 6.), add(.3, mul(out_, .7))))
+        carved = add(add(mul(q1, 1.5), add(mul(q2, 1.1), mul(q3, .5))), add(mul(k1, 1.1), mul(k2, .5)))
+        hollow = mul(mul(step(q1, .3, .56, .8, 1.08), step(q2, .28, .56, .72, 1.1)), mul(step(q3, .28, .55, .78, 1.08), step(k2, .0, .12, .78, 1.)))
+        # fine light and dark layers all along the grain, and here and there a white vein of quartz
+        leaf = mul(step(grained(1.1, 26., 70.), .02, .5, 1.22, .78), step(grained(3.4, 60., 20.), .02, .5, 1.16, .86))
+        vein_ = mul(step(grained(16., 95., 130.), .012, .004), step(noise(.011, 5., rough=.6), .54, .6))
+        gneiss = mix(mul(vein_, .85), times(gneiss, mul(mul(hollow, leaf), 1.15)), (.62, .57, .48))
+        slab_, spire = times(slab_, mul(add(.3, mul(hollow, .8)), add(.4, mul(leaf, .6)))), times(spire, mul(mul(hollow, leaf), 1.3))
         gneiss, slab_ = times(gneiss, add(1., mul(crease, -.2))), times(slab_, add(1., mul(crease, -.4)))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .86, .9), step(d3, .24, .16)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
         loose_ = times(mix(great, mix(lesser, loose_, times((.17, .142, .107), add(.55, s2))), times((.22, .18, .136), add(.3, mul(s4, .8)))), add(.72, mul(s4, .55)))
-        broken = on(loose, mul(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.6), rough_)), step(out_, 0., 1., 1., .5)),
+        broken = on(loose, mul(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), .7), rough_)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.3), mul(lesser, .45)), mul(d4, -.35)))
         broken = add(broken, mul(fold, on(loose, add(.35, mul(tan, .65)), .06)))
-        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose, .9)), add(mul(front, on(tan, 1., .95)), mul(beds, on(tan, 1., .35)))))
+        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose, .9)), mul(front, on(tan, 1., .95))))
         # the pale slabs the ice has polished are whole
         broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .4)))
+        carved = add(mul(carved, on(loose, 1., .12)), mul(f3, 1.2))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
-        told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .36, .56, .3, .92)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
+        rust_ = times(rust_, leaf)
+        told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .34, .58, .25, .97)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
         # the sky lights it bluer than the photograph's air did
         told = vmath(nt, 'MULTIPLY', told, (1.02, .97, .86))
         stone = mix(told_by, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
@@ -733,12 +752,15 @@ def glacier_material(near=False):
     # polished slabs are nearly smooth, beds and spires blocky, scree stones
     near_rock = on(known, math_node(nt, 'MAXIMUM', out_, wall), mul(on(tan, on(loose, on(out_, .3, .7), 0.), .15), 1.))
     relief = on(step(vmath(nt, 'LENGTH', pos), 1500., 2100.), on(near_rock, pebbles, blocks), on(wall, mul(blocks, .25), towers))
-    if broken: relief = add(relief, mul(broken, told_by))
+    if broken: relief = add(mul(relief, on(mul(told_by, math_node(nt, 'SUBTRACT', 1., loose)), 1., .12)), mul(broken, told_by))
     # by the water the mesh falls steeply off to the lake's bed: pushed out there, it tore into a fringe of grass
     relief = mul(relief, step(up, 0., 9., .08, 1.))
     if near:
         b = new(nt, 'ShaderNodeBump'); b.inputs['Strength'].default_value = .25; b.inputs['Distance'].default_value = 1.
         link(nt, add(relief, mul(fine, .3)), b.inputs['Height']); link(nt, landN, b.inputs['Normal']); link(nt, b.outputs['Normal'], rock.inputs['Normal'])
+    elif carved:
+        b = new(nt, 'ShaderNodeBump'); b.inputs['Distance'].default_value = 1.
+        link(nt, mul(carved, told_by), b.inputs['Height']); link(nt, landN, b.inputs['Normal']); link(nt, b.outputs['Normal'], rock.inputs['Normal'])
     else: link(nt, landN, rock.inputs['Normal'])
     # snow where it is white from above and not too steep to lie; on the walls, in the cracks and on ledges
     white = step(add(least, off(add(mul(mid, .6), mul(noise(.012, 8., rough=.7), .4)), .5)), .52, .6)
@@ -1914,17 +1936,24 @@ def night_map():
         i, j = np.floor(u).astype(int), np.floor(v).astype(int); fu, fv = u - i, v - j; i0, i1 = i % m.shape[1], (i + 1) % m.shape[1]
         a = ((m[j, i0] * (1 - fu) + m[j, i1] * fu) * (1 - fv) + (m[j + 1, i0] * (1 - fu) + m[j + 1, i1] * fu) * fv) / 255.
         way[j0:j0 + 256] = a * np.clip(E / .25, .2, 1.)
-    mot = np.zeros((H, W), np.float32)
-    for size, w in ((90, .5), (40, .3), (18, .2)):
-        c = size * A.scale / 100 * 2; g = rng.normal(size=(int(H / c) + 3, int(W / c) + 3)).astype(np.float32)
-        yy, xx = np.arange(H) / c, np.arange(W) / c; j, i = yy.astype(int), xx.astype(int); fy, fx = yy - j, xx - i
-        fy = (fy * fy * (3 - 2 * fy))[:, None]; fx = fx * fx * (3 - 2 * fx)
-        mot += w * ((g[j][:, i] * (1 - fx) + g[j][:, i + 1] * fx) * (1 - fy) + (g[j + 1][:, i] * (1 - fx) + g[j + 1][:, i + 1] * fx) * fy)
-    glow = way * np.clip(1 + .45 * mot, .25, 2.)
-    sky += glow[..., None] * np.array([.085, .092, .115], np.float32)
+    # clouds of stars within clouds of them, down to a few pixels, and dark lanes of dust between: with a
+    # few large soft cells alone it was a smear of cloud
+    def mottle(cells):
+        mot = np.zeros((H, W), np.float32)
+        for size, w in cells:
+            c = size * A.scale / 100 * 2; g = rng.normal(size=(int(H / c) + 3, int(W / c) + 3)).astype(np.float32)
+            yy, xx = np.arange(H) / c, np.arange(W) / c; j, i = yy.astype(int), xx.astype(int); fy, fx = yy - j, xx - i
+            fy = (fy * fy * (3 - 2 * fy))[:, None]; fx = fx * fx * (3 - 2 * fx)
+            mot += w * ((g[j][:, i] * (1 - fx) + g[j][:, i + 1] * fx) * (1 - fy) + (g[j + 1][:, i] * (1 - fx) + g[j + 1][:, i + 1] * fx) * fy)
+        return mot
+    lanes = mottle(((100, .6), (48, .42), (23, .3), (11, .2), (5, .13))); lanes = np.clip((lanes - .05) / .75, 0, 1) * np.clip(way * 2.2 - .5, 0, 1)
+    glow = 1.5 * way ** 1.7 * np.exp(.5 * mottle(((70, .5), (32, .42), (15, .35), (7, .28), (3, .2)))) * (1 - .72 * lanes)
+    # its heart is a warm yellow, its thin parts blue
+    warm = np.clip(way * 1.6 - .6, 0, 1)[..., None]
+    sky += glow[..., None] * (np.array([.08, .092, .125], np.float32) * (1 - warm) + np.array([.115, .098, .088], np.float32) * warm)
     # and the stars too faint for the catalogue that make it up, a dust of them where it is bright
     k = (100. / A.scale) ** 2
-    dust = np.where(rng.random((H, W)) < .035 * k * (glow + .04), .5 * rng.random((H, W)) ** 4 + .05, 0.).astype(np.float32)
+    dust = np.where(rng.random((H, W)) < .06 * k * (glow + .04), .5 * rng.random((H, W)) ** 4 + .05, 0.).astype(np.float32)
     dust = dust * .6 + .1 * (np.roll(dust, 1, 0) + np.roll(dust, -1, 0) + np.roll(dust, 1, 1) + np.roll(dust, -1, 1))
     sky += dust[..., None] * np.array([.95, .97, 1.08], np.float32)
     im = bpy.data.images.new('night', W, H, float_buffer=True); im.colorspace_settings.name = 'Non-Color'
@@ -2191,7 +2220,7 @@ def blur(a, r):
 
 def by_moon(c):
     """by the moon the eye sees next to no colour, and that blue: a summer's green stood out of the night"""
-    if not A.snowline or A.sunel >= -6: return c
+    if not (A.snowline or A.ice) or A.sunel >= -6: return c
     l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
     k = .7 * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array([.72, .95, 1.45], np.float32) * k
 
