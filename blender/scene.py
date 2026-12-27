@@ -183,6 +183,10 @@ def sky_colour(nt, d):
         # the horizon, peach and mauve over it, and the blue of the coming night above the summits
         c = tinted(c, [(0., (3.1, .85, .1)), (.055, (2.9, .98, .26)), (.1, (1.9, .92, .72)), (.165, (.95, .82, 1.1)), (.3, (.3, .55, 1.25))],
                    math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .55)
+    elif A.ice:
+        # among high mountains the horizon is out of sight: the fire stands up behind the peaks
+        c = tinted(c, [(0., (2.9, .8, .1)), (.2, (2.7, .86, .25)), (.32, (2., .84, .62)), (.46, (1.05, .8, 1.1)), (.72, (.4, .6, 1.25))],
+                   math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .6)
     else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
     belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
     return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
@@ -581,13 +585,16 @@ def glacier_material(near=False):
     # ones within the great: how far, in metres, and a shade of its own to each
     wob = new(nt, 'ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = .02; wob.inputs['Detail'].default_value = 5.; link(nt, pos, wob.inputs['Vector'])
     bent = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wob.outputs['Color'], (.5, .5, .5)), (26., 26., 70.)))
-    def slabs(wide, tall, gap=2.2, at=None):
+    def slabs(wide, tall, gap=2.2, at=None, bevel=0.):
         mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / wide, 1 / wide, 1 / tall); link(nt, at or bent, mp.inputs['Vector'])
         vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], vo.inputs['Vector'])
         c = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], c.inputs[0])
         # the joint between one and the next, open and dark
         ed = new(nt, 'ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'); ed.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], ed.inputs['Vector'])
-        return c.outputs[0], c.outputs[1], step(mul(ed.outputs['Distance'], wide), gap, gap * .22)
+        # a block stands out only within a bevel so wide: with a sheer step from one to the next the mesh
+        # tore along it into the teeth of a comb
+        out = add(.5, mul(math_node(nt, 'SUBTRACT', c.outputs[0], .5), step(mul(ed.outputs['Distance'], wide), 0., bevel))) if bevel else c.outputs[0]
+        return out, c.outputs[1], step(mul(ed.outputs['Distance'], wide), gap, gap * .22)
     (o1, t1, j1), (o2, t2, j2), (o3, t3, j3) = slabs(85., 700.), slabs(30., 260.), slabs(11., 95.)
     joint = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', j1, mul(j2, .8)), mul(j3, .35))
     slab = add(add(add(mul(off(o1, 1.), 18.), mul(off(o2, 1.), 10.)), mul(off(o3, 1.), 2.4)), mul(joint, -1.4))
@@ -647,7 +654,7 @@ def glacier_material(near=False):
         straight = vmath(nt, 'ADD', pos, vmath(nt, 'SCALE', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)))); straight.node.inputs[1].links[0].from_node.inputs['Scale'].default_value = 5.
         # all of it is broken: blocks within blocks, dark joints between, each block a shade of its own and
         # the gneiss drawn through with pale veins; on the scree every stone apart, a few of them great
-        (b1, c1, g1), (b2, c2, g2), (b3, c3, g3) = slabs(21., 13., 1.1, straight), slabs(7.5, 4.6, .55, straight), slabs(2.6, 1.7, .26, straight)
+        (b1, c1, g1), (b2, c2, g2), (b3, c3, g3) = slabs(21., 13., 1.1, straight, 5.), slabs(7.5, 4.6, .55, straight, 2.6), slabs(2.6, 1.7, .26, straight, 1.)
         rough_ = step(noise(.03, 6., rough=.6), .40, .62, .12, 1.)      # shattered here, whole and polished there
         gap = math_node(nt, 'MAXIMUM', math_node(nt, 'MAXIMUM', mul(g1, step(c1, .35, .9)), mul(mul(g2, step(c2, .25, .7)), rough_)), mul(mul(g3, mul(c3, .7)), rough_))
         shade = mul(add(add(.68, mul(c1, .3)), add(mul(c2, .2), mul(mul(c3, .16), rough_))), math_node(nt, 'SUBTRACT', 1., mul(gap, .5)))
@@ -659,7 +666,7 @@ def glacier_material(near=False):
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .62, .68), step(d3, .30, .22)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
         loose_ = times(mix(great, mix(lesser, loose_, times((.24, .21, .17), add(.5, s2))), times((.27, .235, .195), add(.25, s3))), add(.72, mul(s4, .55)))
-        broken = on(loose, mul(add(add(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.9), rough_)), mul(mul(off(b3, 1.), .5), rough_)), mul(gap, -.6)), step(out_, 0., 1., 1., .5)),
+        broken = on(loose, mul(add(add(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.9), rough_)), mul(mul(off(b3, 1.), .3), rough_)), mul(gap, -.35)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.9), mul(lesser, .75)), mul(d4, -.45)))
         # the pale slabs the ice has polished are whole
         broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .6)))
@@ -1932,7 +1939,7 @@ def sky():
         az = math.radians(A.sunaz)
         d = Vector((-math.sin(az), -math.cos(az), math.tan(math.radians(6.)))).normalized()
         w = max(0., 1. - abs(A.sunel + 1.) / 3.5)
-        lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = 22. * w
+        lamp = bpy.data.lights.new('belt', 'SUN'); lamp.energy = (7. if A.ice else 22.) * w   # the southern air is clean: a fainter belt
         lamp.angle = math.radians(25.); lamp.color = (1., .42, .36)
         ob = bpy.data.objects.new('belt', lamp); bpy.context.scene.collection.objects.link(ob)
         ob.visible_glossy = False
