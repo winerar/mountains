@@ -95,8 +95,11 @@ def ring_grid(name, r, a, y, attrs={}, faces=None):
 
 # ---- materials
 
-def nodes(mat):
+def nodes(mat, lamp=False):
     mat.use_nodes = True
+    # the haze over a slope is an emission too (air), and Cycles made a lamp to sample of each of the
+    # ground's millions of triangles: gigabytes of them, more than a card has. It is still seen
+    if isinstance(mat, bpy.types.Material): mat.cycles.emission_sampling = 'AUTO' if lamp else 'NONE'
     nt = mat.node_tree
     for n in list(nt.nodes): nt.nodes.remove(n)
     return nt
@@ -862,7 +865,7 @@ def wall_material():
     new houses' honey boards, on a storey or two of whitewash or dry laid stone; the hotels rendered
     in white, cream, ochre or salmon up to a wooden top floor. Each house with its own shade, its
     windows' spacing and size, shutters on some"""
-    mat = bpy.data.materials.new('walls'); nt = nodes(mat)
+    mat = bpy.data.materials.new('walls'); nt = nodes(mat, A.lights > 0)
     uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'wall'
     def at(name):
         n = new(nt, 'ShaderNodeAttribute'); n.attribute_name = name; return n.outputs['Fac']
@@ -1004,7 +1007,7 @@ def wall_material():
 def balcony_material():
     """balusters of sawn larch a hand wide with gaps, the dark old larch's or the honey's; a hotel's
     parapet of dark stained boards; snow on what faces up"""
-    mat = bpy.data.materials.new('balconies'); nt = nodes(mat)
+    mat = bpy.data.materials.new('balconies'); nt = nodes(mat, A.lights > 0)
     geo = new(nt, 'ShaderNodeNewGeometry')
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], sep.inputs[0])
     uvn = new(nt, 'ShaderNodeUVMap'); uvn.uv_map = 'rail'
@@ -2142,7 +2145,7 @@ def lamps():
         bmesh.ops.create_icosphere(bm, subdivisions=1, radius=.22, matrix=Matrix.Translation(Vector(q)))
     me = bpy.data.meshes.new('lamp-heads'); bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new('lamp-heads', me); sc.objects.link(ob)
-    mat = bpy.data.materials.new('lamp-heads'); nt = nodes(mat)
+    mat = bpy.data.materials.new('lamp-heads'); nt = nodes(mat, True)
     em = new(nt, 'ShaderNodeEmission'); em.inputs['Color'].default_value = (1., .7, .4, 1); em.inputs['Strength'].default_value = 400. * A.lights
     air(nt, em.outputs[0])
     me.materials.append(mat)
@@ -2215,7 +2218,7 @@ def stand(shown, gain):
     mix = new(nt, 'ShaderNodeMixShader'); out = new(nt, 'ShaderNodeOutputMaterial')
     link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), mix.inputs[0])
     link(nt, em.outputs[0], mix.inputs[1]); link(nt, mirror.outputs[0], mix.inputs[2]); link(nt, told(nt, mix.outputs[0], 0.), out.inputs['Surface'])
-    m.cycles.emission_sampling = 'NONE'; sc.view_layers[0].material_override = m; wants.append(nt.nodes['now'])
+    sc.view_layers[0].material_override = m; wants.append(nt.nodes['now'])
     sc.world.node_tree.nodes.clear()
     for ob in sc.objects:
         if ob.type == 'LIGHT': ob.hide_render = True
