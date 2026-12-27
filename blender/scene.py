@@ -683,6 +683,19 @@ def glacier_material(near=False):
         gneiss = mix(mul(quartz, .8), gneiss, (.46, .43, .38))
         gneiss, slab_, spire = times(gneiss, shade), times(slab_, add(.45, mul(shade, .5))), times(spire, shade)
         slab_ = mix(mul(math_node(nt, 'MAXIMUM', mul(gap, .5), step(noise(.07, 8., (1., 1., .25), .7), .54, .7)), .4), slab_, (.27, .125, .05))
+        # gneiss splits along its grain: thin beds standing out one over another, dipping into the hill
+        def grained(across, along, aside=0.):
+            mp = new(nt, 'ShaderNodeMapping', vector_type='TEXTURE'); mp.inputs['Scale'].default_value = (along, along, across); mp.inputs['Rotation'].default_value = (math.radians(-24.), math.radians(16.), 0.); mp.inputs['Location'].default_value[2] = aside
+            link(nt, straight, mp.inputs['Vector']); n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1.; n.inputs['Detail'].default_value = 3.; n.inputs['Roughness'].default_value = .6; link(nt, mp.outputs[0], n.inputs['Vector'])
+            return math_node(nt, 'ABSOLUTE', off(n.outputs['Factor'], 2.))
+        k1, k2 = grained(5.5, 30.), grained(1.8, 11., 40.)
+        # and a scan of a real face at three sizes, the hill's broken front; its hollows hold shade and dust
+        scan = lambda size: scanned(nt, straight, 'rock_face_03_disp_2k.png', size, color=False)
+        q1, q2, q3 = scan(38.), scan(13.), scan(4.6)
+        front = add(add(mul(off(q1, 1.), 10.), mul(off(q2, 1.), 4.)), mul(off(q3, 1.), 1.))
+        beds = add(mul(k1, 3.4), mul(k2, 1.2))
+        hollow = mul(mul(step(q1, .3, .56, .72, 1.1), step(q2, .28, .56, .62, 1.12)), mul(step(q3, .28, .55, .7, 1.1), step(k2, .0, .12, .72, 1.)))
+        gneiss, slab_, spire = times(gneiss, mul(hollow, 1.35)), times(slab_, add(.45, mul(hollow, .7))), times(spire, mul(hollow, 1.25))
         gneiss, slab_ = times(gneiss, add(1., mul(crease, -.2))), times(slab_, add(1., mul(crease, -.4)))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .86, .9), step(d3, .24, .16)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
@@ -690,6 +703,7 @@ def glacier_material(near=False):
         broken = on(loose, mul(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.6), rough_)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.3), mul(lesser, .45)), mul(d4, -.35)))
         broken = add(broken, mul(fold, on(loose, add(.35, mul(tan, .65)), .06)))
+        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose, .9)), add(mul(front, on(tan, 1., .6)), mul(beds, on(tan, 1., .25)))))
         # the pale slabs the ice has polished are whole
         broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .6)))
         # not on the lake's own shore, whose stones are the boulders
