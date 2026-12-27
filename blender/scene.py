@@ -2303,21 +2303,12 @@ def probe():
         print('probe', xy, ob.name if hit else 'sky', None if not hit else
               (round(loc.x + EYE[0], 1), round(loc.z + EYE[1], 1), round(EYE[2] - loc.y, 1), round(loc.length, 1)))
 
-def depth():
-    """the app's depth map: disparity, 1 at 10 m and 0 for the sky, 16 bits over red and green. Drawn
-    as the length of the camera's ray to the first thing it meets, one ray through each pixel's
-    middle, as the renderer's depth pass: an edge pixel is the one or the other, never a blend. Still
-    water is a mirror, as in the renderer: its pixel is as far as the reflected ray goes, and marked
-    blue for the phone's live ripples: 128 where all of it shows the sky, up to 255 all land"""
-    sc = bpy.context.scene; device()
-    m = bpy.data.materials.new('distance'); nt = nodes(m)
-    cam = new(nt, 'ShaderNodeCameraData'); em = new(nt, 'ShaderNodeEmission'); out = new(nt, 'ShaderNodeOutputMaterial')
+def distance_shader(nt, out, L):
+    """how far the camera's ray has come, as the material's light; L is the water's level"""
+    cam = new(nt, 'ShaderNodeCameraData'); em = new(nt, 'ShaderNodeEmission')
     lp = new(nt, 'ShaderNodeLightPath'); glossy = lp.outputs['Is Glossy Ray']
     # seen in the mirror: the path's length is the camera's distance to the point mirrored in the
     # water's plane (the nearest lake's level; the camera is at the origin)
-    lv = P['fine_sheet'] if 'fine_sheet' in P else np.full((1, 1), np.nan)
-    rows = np.nonzero(~np.isnan(lv).all(1))[0]
-    L = float(np.nanmedian(lv[rows[0]]) - EYE[1]) if len(rows) else 0.
     geo = new(nt, 'ShaderNodeNewGeometry'); sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Position'], sp.inputs[0])
     mz = new(nt, 'ShaderNodeCombineXYZ'); link(nt, sp.outputs[0], mz.inputs[0]); link(nt, sp.outputs[1], mz.inputs[1])
     link(nt, math_node(nt, 'SUBTRACT', 2 * L, sp.outputs[2]), mz.inputs[2])
@@ -2330,8 +2321,31 @@ def depth():
     sh = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), sh.inputs[0])
     link(nt, em.outputs[0], sh.inputs[1]); link(nt, mirror.outputs[0], sh.inputs[2])
     link(nt, sh.outputs[0], out.inputs['Surface'])
-    m.cycles.emission_sampling = 'NONE'
-    sc.view_layers[0].material_override = m
+
+def depth():
+    """the app's depth map: disparity, 1 at 10 m and 0 for the sky, 16 bits over red and green. Drawn
+    as the length of the camera's ray to the first thing it meets, one ray through each pixel's
+    middle, as the renderer's depth pass: an edge pixel is the one or the other, never a blend. Still
+    water is a mirror, as in the renderer: its pixel is as far as the reflected ray goes, and marked
+    blue for the phone's live ripples: 128 where all of it shows the sky, up to 255 all land"""
+    sc = bpy.context.scene; device()
+    lv = P['fine_sheet'] if 'fine_sheet' in P else np.full((1, 1), np.nan)
+    rows = np.nonzero(~np.isnan(lv).all(1))[0]
+    L = float(np.nanmedian(lv[rows[0]]) - EYE[1]) if len(rows) else 0.
+    # in each material's own tree and not as the view layer's override, which drops the displacement with the
+    # rest: the crags' ribs and teeth stood in the picture and were sky on the map
+    plain = bpy.data.materials.new('distance'); plain.use_nodes = True
+    for ob in sc.objects:
+        if ob.type != 'MESH': continue
+        if not ob.data.materials: ob.data.materials.append(plain)
+        for k in range(len(ob.data.materials)):
+            if ob.data.materials[k] is None: ob.data.materials[k] = plain
+    for m in bpy.data.materials:
+        if not m.node_tree: continue
+        out = m.node_tree.get_output_node('CYCLES')
+        if not out: continue
+        for l in [*out.inputs['Surface'].links, *out.inputs['Volume'].links]: m.node_tree.links.remove(l)
+        distance_shader(m.node_tree, out, L); m.cycles.emission_sampling = 'NONE'
     w = sc.world; w.node_tree.nodes.clear(); o = w.node_tree.nodes.new('ShaderNodeOutputWorld')
     # the sky in the mirror: no distance, but still the water
     wl = w.node_tree.nodes.new('ShaderNodeLightPath'); we = w.node_tree.nodes.new('ShaderNodeEmission')
