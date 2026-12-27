@@ -723,7 +723,15 @@ def glacier_material(near=False):
         scan = lambda size: scanned(nt, straight, 'rock_face_03_disp_2k.png', size, color=False)
         q1, q2, q3 = scan(38.), scan(13.), scan(4.6); wide1, wide2 = broad(nt, straight, 'rock_face_03_disp_2k.png', 38.), broad(nt, straight, 'rock_face_03_disp_2k.png', 90.)
         front = add(mul(off(wide2, 1.), 16.), mul(off(wide1, 1.), 7.)); front = add(front, mul(mul(off(broad(nt, straight, 'rock_face_03_disp_2k.png', 17.), 1.), 6.), add(.3, mul(crag_h, .7))))
+        # the crags stand in upright ribs, sharp at the edge and dark between
+        def ribbed(across, along, aside):
+            mp = new(nt, 'ShaderNodeMapping', vector_type='TEXTURE'); mp.inputs['Scale'].default_value = (across, across, along); mp.inputs['Rotation'].default_value = (math.radians(9.), math.radians(-13.), 0.); mp.inputs['Location'].default_value[0] = aside
+            link(nt, straight, mp.inputs['Vector']); n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1.; n.inputs['Detail'].default_value = 1.; link(nt, mp.outputs[0], n.inputs['Vector'])
+            return math_node(nt, 'ABSOLUTE', off(n.outputs['Factor'], 2.))
+        r1, r2, r3 = ribbed(19., 62., 0.), ribbed(8., 27., 33.), ribbed(3., 11., 71.); steep = mul(crag_h, math_node(nt, 'SUBTRACT', 1., tan_h))
+        ribs = mul(add(mul(r1, -17.), mul(r2, -8.)), steep); between = mul(step(add(mul(r1, .5), add(mul(r2, .35), mul(r3, .3))), .16, .5), steep)
         carved = add(add(mul(q1, 1.5), add(mul(q2, 1.1), mul(q3, .5))), add(mul(k1, 1.1), mul(k2, .5)))
+        carved = add(carved, mul(mul(r3, -2.6), steep))
         # grit, down to what a pixel shows: flecks light and dark, small ledges with their shade. Without it the
         # rock was cloth
         g1, g2, g3 = noise(1.5, 3., (1., 1., 1.8), .7), noise(.55, 4., (1., 1., 2.2), .72), noise(.2, 5., (1., 1., 2.), .72)
@@ -733,9 +741,10 @@ def glacier_material(near=False):
         hollow = mul(mul(step(q1, .3, .56, .92, 1.03), step(q2, .28, .56, .72, 1.1)), mul(step(q3, .28, .55, .78, 1.08), step(k2, .0, .12, .78, 1.)))
         # fine light and dark layers all along the grain, and here and there a white vein of quartz
         leaf = mul(step(grained(1.1, 26., 70.), .02, .5, 1.22, .78), step(grained(3.4, 60., 20.), .02, .5, 1.16, .86))
-        vein_ = mul(step(grained(16., 95., 130.), .012, .004), step(noise(.011, 5., rough=.6), .54, .6))
+        vein_ = mul(step(grained(16., 95., 130.), .024, .008), step(noise(.011, 5., rough=.6), .52, .58))
         gneiss = mix(mul(vein_, .85), times(gneiss, mul(mul(hollow, leaf), mul(grit, 1.12))), (.62, .57, .48))
         slab_, spire = times(slab_, mul(mul(add(.3, mul(hollow, .8)), add(.55, mul(leaf, .45))), grit)), times(spire, mul(mul(hollow, leaf), mul(grit, 1.3)))
+        gneiss, spire = times(gneiss, add(1., mul(between, -.4))), times(spire, add(1.12, mul(between, -.6)))
         gneiss, slab_ = times(gneiss, add(1., mul(crease, -.1))), times(slab_, add(1., mul(crease, -.25)))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .86, .9), step(d3, .24, .16)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
@@ -743,14 +752,14 @@ def glacier_material(near=False):
         broken = on(loose_h, mul(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), .7), rough_)), step(crag_h, 0., 1., 1., .5)),
                     add(add(mul(great, 1.3), mul(lesser, .45)), mul(d4, -.35)))
         broken = add(broken, mul(fold, on(loose_h, add(.35, mul(tan_h, .65)), .06)))
-        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose_h, .9)), front))
+        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose_h, .9)), add(front, ribs)))
         # the pale slabs the ice has polished are whole
         broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan_h, .4)))
         carved = add(mul(carved, on(loose, 1., .12)), mul(f3, 1.2))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
         rust_ = times(rust_, mul(leaf, mul(grit, .88)))
-        told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .34, .58, .25, .97)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
+        told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .3, .5, .35, .98)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
         # the sky lights it bluer than the photograph's air did
         told = vmath(nt, 'MULTIPLY', told, (1.02, .97, .86))
         stone = mix(told_by, stone, times(told, step(noise(.035, 8., (1., 1., .4), .7), .3, .7, .8, 1.4)))
