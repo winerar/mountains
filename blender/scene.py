@@ -734,6 +734,8 @@ def glacier_material(near=False):
     near_rock = on(known, math_node(nt, 'MAXIMUM', out_, wall), mul(on(tan, on(loose, on(out_, .3, .7), 0.), .15), 1.))
     relief = on(step(vmath(nt, 'LENGTH', pos), 1500., 2100.), on(near_rock, pebbles, blocks), on(wall, mul(blocks, .25), towers))
     if broken: relief = add(relief, mul(broken, told_by))
+    # by the water the mesh falls steeply off to the lake's bed: pushed out there, it tore into a fringe of grass
+    relief = mul(relief, step(up, 0., 9., .08, 1.))
     if near:
         b = new(nt, 'ShaderNodeBump'); b.inputs['Strength'].default_value = .25; b.inputs['Distance'].default_value = 1.
         link(nt, add(relief, mul(fine, .3)), b.inputs['Height']); link(nt, landN, b.inputs['Normal']); link(nt, b.outputs['Normal'], rock.inputs['Normal'])
