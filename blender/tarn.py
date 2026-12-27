@@ -112,7 +112,7 @@ def main():
     h += (soft(1.) * .22 + soft(2.5) * .25) * ramp(.1, .4, slope) * (1 - crag) * (1 - ice) * (1 - .8 * tan)
     h += ice * .5 * ndimage.gaussian_filter(rng.normal(size=(SIZE, SIZE)), 5 / mpp) * 10
     # no step sharper than the renderer's mesh can follow: it cut them into combs. The finer breaks are its own
-    h = h * (1 - hill) + ndimage.gaussian_filter(h, 2.2 / mpp) * hill
+    h = h * (1 - hill) + ndimage.gaussian_filter(h, 5. / mpp) * hill
     water = np.zeros((SIZE, SIZE), bool); level = np.zeros((SIZE, SIZE))
     for ring in conf['tarn']['outlines']:
         p = [g.merc(la, lo) for la, lo in ring]; im = Image.new('L', (SIZE, SIZE))

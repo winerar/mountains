@@ -654,13 +654,15 @@ def glacier_material(near=False):
         lines = noise(.35, 6., (.25, .25, 1.6), .7); shade = mul(shade, step(lines, .3, .7, .84, 1.16))
         quartz = mul(step(math_node(nt, 'ABSOLUTE', off(noise(.055, 4., (.5, .5, 2.6), .6), 1.)), .012, .004), step(blot, .5, .62))
         gneiss = mix(mul(quartz, .8), gneiss, (.46, .43, .38))
-        gneiss, slab_, spire = times(gneiss, shade), times(slab_, shade), times(spire, shade)
+        gneiss, slab_, spire = times(gneiss, shade), times(slab_, add(.45, mul(shade, .5))), times(spire, shade)
         slab_ = mix(mul(math_node(nt, 'MAXIMUM', gap, step(noise(.07, 8., (1., 1., .25), .7), .54, .7)), .5), slab_, (.19, .085, .035))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .62, .68), step(d3, .30, .22)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
         loose_ = times(mix(great, mix(lesser, loose_, times((.24, .21, .17), add(.5, s2))), times((.27, .235, .195), add(.25, s3))), add(.72, mul(s4, .55)))
         broken = on(loose, mul(add(add(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.9), rough_)), mul(mul(off(b3, 1.), .5), rough_)), mul(gap, -.6)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.9), mul(lesser, .75)), mul(d4, -.45)))
+        # the pale slabs the ice has polished are whole
+        broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .6)))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
         told = mix(tan, mix(mul(rust, .8), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
@@ -672,10 +674,11 @@ def glacier_material(near=False):
     bare = mix(seen, face, mix(mul(high, wall), stone, granite))
     wa = new(nt, 'ShaderNodeAttribute'); wa.attribute_name = 'wet'; wet = wa.outputs['Fac']
     if near:
-        bare = mix(.85, bare, times(scanned(nt, pos, 'rock_ground_02_diff_2k.jpg', 3.), 1 / mean_grey('rock_ground_02_diff_2k.jpg')), 'MULTIPLY')
+        # the lake's beach: fine broken stone, paler where it has dried
+        bare = times(scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 2.9), step(noise(.22, 6., rough=.65), .35, .65, 1.2, 1.75))
     bare = mix(mul(wet, .6), bare, (.35, .35, .36), 'MULTIPLY')
     rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, bare, rock.inputs['Base Color'])
-    rr = scanned(nt, pos, 'rock_ground_02_rough_2k.jpg', 3., color=False) if near else .88
+    rr = scanned(nt, pos, 'river_small_rocks_rough_2k.jpg', 2.9, color=False) if near else .88
     link(nt, math_node(nt, 'SUBTRACT', rr, mul(wet, .55)), rock.inputs['Roughness'])
     # what stands out of the ground, in metres: the scree's stones; the crags' blocks, a scan's at two sizes
     rough = lambda size, high: mul(off(scanned(nt, pos, 'rock_face_03_disp_2k.png', size, color=False), 1.), high)
@@ -732,7 +735,7 @@ def glacier_material(near=False):
     out = air(nt, ms.outputs[0])
     if near:
         # the shore's stones as geometry, faded out where the undiced ground goes on
-        h = mul(off(scanned(nt, pos, 'rock_ground_02_disp_2k.png', 3., color=False), .16), step(vmath(nt, 'LENGTH', pos), NEAR_R * .97, NEAR_R * .7))
+        h = mul(off(scanned(nt, pos, 'river_small_rocks_disp_2k.png', 2.9, color=False), .12), step(vmath(nt, 'LENGTH', pos), NEAR_R * .97, NEAR_R * .7))
         d = new(nt, 'ShaderNodeDisplacement'); d.inputs['Midlevel'].default_value = 0.; d.inputs['Scale'].default_value = 1.
         link(nt, h, d.inputs['Height']); link(nt, d.outputs[0], out.inputs['Displacement'])
         mat.displacement_method = 'BOTH'; mat.max_vertex_displacement = .2
@@ -1308,6 +1311,13 @@ def boulder_material(tex):
     hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = .3; link(nt, t.outputs['Color'], hs.inputs['Color'])
     link(nt, math_node(nt, 'ADD', .55, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .5)), hs.inputs['Value'])
     rc = hs.outputs['Color']
+    if A.ice:
+        # a moraine's stones come from every wall the ice has passed: grey granite, sandy, a few rusty or near black
+        own = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', oi.outputs['Random'], 37.3))
+        kinds = new(nt, 'ShaderNodeValToRGB'); kinds.color_ramp.interpolation = 'CONSTANT'; link(nt, own, kinds.inputs[0]); e = kinds.color_ramp.elements
+        e[0].position, e[0].color = 0., (1., .95, .86, 1); e[1].position, e[1].color = .42, (1.12, .96, .74, 1)
+        for at, c in ((.72, (.72, .67, .6, 1)), (.86, (1.1, .72, .46, 1)), (.94, (.5, .46, .42, 1))): e.new(at).color = c
+        tint = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.; link(nt, rc, tint.inputs['A']); link(nt, kinds.outputs[0], tint.inputs['B']); rc = tint.outputs['Result']
     rock = new(nt, 'ShaderNodeBsdfPrincipled')
     # wet up a hand or so over the water
     oa = new(nt, 'ShaderNodeAttribute'); oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water_z'
@@ -1404,15 +1414,14 @@ def flour_material():
     fade = lambda by: math_node(nt, 'EXPONENT', mul(shore, -by))
     # with the sun low the lake lies in shade under a bright sky, and its own colour, which the eye still
     # finds there, drowned in the mirror: brought up, and the mirror down
-    dusk = max(0., 1. - max(A.sunel, 0.) / 8.); r, g, b_ = (float(c) * (1 + 1.2 * dusk) for c in A.flour.split(','))
+    # but by the moon there is next to no colour to find
+    dusk = max(0., 1. - max(A.sunel, 0.) / 8.); moon = min(1., max(0., (-3. - A.sunel) / 9.)); dusk *= 1. - moon; r, g, b_ = (float(c) * (1 + 1.2 * dusk) for c in A.flour.split(','))
     # deep and blue in the middle, greener and paler to the shore, milky in long plumes off the glacier's end
     body = mix(step(noise(.009, 5., rough=.6), .36, .64), (r * .4, g * .6, b_ * .78), (r * .9, g * 1.1, b_ * 1.08))
     body = mix(mul(step(noise(.022, 7., (1., .3, 1.), .5, .62), .5, .7), .5), body, (r * 3., g * 1.6, b_ * 1.4))
     body = mix(fade(.11), body, (r * 3.2, g * 1.25, b_ * .85))
     # the bed, wet stones, sunk in it: red goes first, then the green
-    st = new(nt, 'ShaderNodeTexVoronoi'); st.inputs['Scale'].default_value = 2.2; link(nt, pos, st.inputs['Vector'])
-    sc = new(nt, 'ShaderNodeSeparateColor'); link(nt, st.outputs['Color'], sc.inputs[0])
-    bed = mix(sc.outputs[0], (.075, .068, .055), (.20, .17, .13)); bed = mix(step(st.outputs['Distance'], .3, .75), bed, (.03, .03, .026))
+    bed = mix(1., scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 2.9), scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 7.3), 'MULTIPLY'); bed = mix(1., bed, (4.5,) * 3, 'MULTIPLY')
     left = new(nt, 'ShaderNodeCombineColor')
     for k, by in enumerate((.75, .34, .38)): link(nt, fade(by), left.inputs[k])
     gone = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); gone.inputs['Factor'].default_value = 1.; link(nt, bed, gone.inputs['A']); link(nt, left.outputs[0], gone.inputs['B'])
@@ -1431,7 +1440,7 @@ def flour_material():
     # far off the lake is seen edge on, all mirror were it flat; but what shows of waves are the sides
     # turned to the eye, and through those its own colour
     own = new(nt, 'ShaderNodeBsdfDiffuse'); link(nt, colour, own.inputs['Color'])
-    ms = new(nt, 'ShaderNodeMixShader'); link(nt, step(vmath(nt, 'LENGTH', pos), 25., 160., .1, .42), ms.inputs[0]); link(nt, b.outputs[0], ms.inputs[1]); link(nt, own.outputs[0], ms.inputs[2])
+    ms = new(nt, 'ShaderNodeMixShader'); link(nt, step(vmath(nt, 'LENGTH', pos), 25., 160., .1 - .1 * moon, .42 - .36 * moon), ms.inputs[0]); link(nt, b.outputs[0], ms.inputs[1]); link(nt, own.outputs[0], ms.inputs[2])
     air(nt, ms.outputs[0])
     return mat
 

@@ -164,21 +164,25 @@ def find_boulders(g, eye, fr, fa, fy, above, reach=300.):
     y = fy[ii, jj]
     return np.stack([x, y, z, size, above[ii, jj]], 1).astype(np.float32)
 
-def scree(g, eye, fr, fa, fy, above, want, reach=160.):
-    """want stones strewn over a rocky shore and the slopes behind the water, where no survey counts them:
-    as many near as far for the eye, small ones the most, and none too small to be seen from the camera"""
-    rng = np.random.default_rng(17); n = want * 3
-    r = 5. * (reach / 5.) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
+def scree(g, eye, fr, fa, fy, above, want, reach=420.):
+    """want stones strewn over a glacier lake's beach, where no survey counts them: as many near as far
+    for the eye. The beach is fine rubble, most of its stones no more than a fist or a head; the great
+    ones lie along the waterline, where the waves have washed the rubble from round them"""
+    rng = np.random.default_rng(17); n = want * 4
+    r = 4. * (reach / 4.) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
     ii = np.clip(np.searchsorted(fr, r), 0, len(fr) - 1); jj = np.clip(np.round((a - fa[0]) / (fa[1] - fa[0])).astype(int), 0, len(fa) - 1)
-    size = np.maximum(.05, .0022 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.1), 16.)
-    x = eye[0] + r * np.sin(a); z = eye[2] - r * np.cos(a)
-    # they gather in fans and drifts, not evenly
+    up = above[ii, jj]; x = eye[0] + r * np.sin(a); z = eye[2] - r * np.cos(a)
+    size = np.maximum(.035, .0018 * r) * (1 - rng.random(n)) ** (-1 / 2.6)
+    size = np.minimum(size, np.maximum(.42, .006 * r))
+    # they gather in fans and drifts, not evenly, and the great ones in a broken row
     clump = np.sin(x / 7.3 + 2 * np.sin(z / 11.)) * np.sin(z / 5.9 + 2 * np.sin(x / 13.))
+    row = (np.abs(up - .04) < .16) & (rng.random(n) < np.where(clump > .2, .045, .01))
+    size = np.where(row, np.maximum(.3, .0025 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.4), 3.6), size)
     sl = np.hypot(g.bare(x + 2, z) - g.bare(x - 2, z), g.bare(x, z + 2) - g.bare(x, z - 2)) / 4
     # one before the lens would hide the view, one in deep water nobody sees
-    keep = (above[ii, jj] > -.25 * size - .05) & (sl < .8) & (clump + rng.random(n) > -.1) & (size < .09 * r) & (size < 2.6)
+    keep = (up > -.3 * size - .05) & (sl < .8) & (row | (clump + rng.random(n) > -.1)) & (size < .07 * r) & (size < 1.6)
     k = np.nonzero(keep)[0][:want]
-    return np.stack([x[k], fy[ii[k], jj[k]], z[k], size[k], above[ii[k], jj[k]]], 1).astype(np.float32)
+    return np.stack([x[k], fy[ii[k], jj[k]], z[k], size[k], up[k]], 1).astype(np.float32)
 
 def off_houses(data, dem, b, far=60.):
     """which of the boulders lie well away from any house: in a village the survey's lumps are cars,
