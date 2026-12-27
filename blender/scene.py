@@ -608,8 +608,8 @@ def glacier_material(near=False):
     slab = add(add(add(mul(r1, 60.), mul(r2, 24.)), mul(mul(r3, 7.), whole)), mul(joint, -1.6))
     # grey, cream where it is dry, rust in places, darker where water runs
     tall = noise(.007, 7., (1., 1., .3), .6); streak = noise(.03, 5., (1., 1., .06), .55)
-    granite = mix(step(add(tall, off(t1, .16)), .4, .62), (.50, .505, .51), (.66, .625, .565))
-    granite = mix(mul(step(add(noise(.005, 6., (1., 1., .5)), add(off(t2, .3), mul(ns.outputs[1], .22))), .46, .6), step(up, 1000., 1500., .15, .9)), granite, (.70, .515, .325))
+    granite = mix(step(add(tall, off(t1, .16)), .4, .62), (.60, .63, .665), (.73, .715, .68))
+    granite = mix(mul(step(add(noise(.005, 6., (1., 1., .5)), add(off(t2, .3), mul(ns.outputs[1], .22))), .46, .6), step(up, 1000., 1500., .1, .8)), granite, (.72, .57, .395))
     granite = times(granite, add(add(.62, mul(t2, .24)), add(mul(t3, .2), mul(streak, .3))))
     granite = times(granite, add(1.1, mul(joint, -.38)))
     granite = times(granite, step(streak, .3, .42, .8, 1.))
@@ -648,7 +648,7 @@ def glacier_material(near=False):
     if os.path.exists(gp):
         im = image(gp, color=False); im.alpha_mode = 'CHANNEL_PACKED'; gt = tex_at(nt, im, ru, rv, ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.12, 8., rough=.7), .5)), .44, .56)
         gs = new(nt, 'ShaderNodeSeparateColor'); link(nt, gt.outputs['Color'], gs.inputs[0])
-        tan, rust, loose = (step(add(gs.outputs[i], off(add(mul(noise(.16, 8., rough=.72), .5), mul(noise(.028, 9., rough=.72), .5)), 2.2)), .3, .72) for i in range(3))
+        tan, rust, loose = (step(add(gs.outputs[i], off(add(mul(noise(.16, 8., rough=.72), .5), mul(noise(.028, 9., rough=.72), .5)), 3.4)), .25, .75) for i in range(3))
         # past the rings, as far as it can be told, the same: stones, and where crags stand out, gneiss
         told_by = math_node(nt, 'MAXIMUM', known, step(vmath(nt, 'LENGTH', pos), 1900., 1500.)); loose = on(known, math_node(nt, 'SUBTRACT', 1., out_), loose); tan, rust = mul(tan, known), mul(rust, known)
         vein = noise(.05, 9., (1., 1., 4.), .7); blot = noise(.022, 8., rough=.68); grain = mul(bw.outputs[0], 1 / mean_grey(gn))
@@ -695,7 +695,7 @@ def glacier_material(near=False):
         front = add(add(mul(off(q1, 1.), 10.), mul(off(q2, 1.), 4.)), mul(off(q3, 1.), 1.))
         beds = add(mul(k1, 3.4), mul(k2, 1.2))
         hollow = mul(mul(step(q1, .3, .56, .72, 1.1), step(q2, .28, .56, .62, 1.12)), mul(step(q3, .28, .55, .7, 1.1), step(k2, .0, .12, .72, 1.)))
-        gneiss, slab_, spire = times(gneiss, mul(hollow, 1.35)), times(slab_, add(.45, mul(hollow, .7))), times(spire, mul(hollow, 1.25))
+        gneiss, slab_, spire = times(gneiss, mul(hollow, 1.6)), times(slab_, add(.3, mul(hollow, .8))), times(spire, mul(hollow, 1.25))
         gneiss, slab_ = times(gneiss, add(1., mul(crease, -.2))), times(slab_, add(1., mul(crease, -.4)))
         (s3, d3), (s4, d4) = stones(.17), stones(.8)
         great = mul(step(s3, .86, .9), step(d3, .24, .16)); lesser = mul(step(s2, .4, .5), step(d2, .42, .3))
@@ -703,9 +703,9 @@ def glacier_material(near=False):
         broken = on(loose, mul(add(mul(off(b1, 1.), 3.), mul(mul(off(b2, 1.), 1.6), rough_)), step(out_, 0., 1., 1., .5)),
                     add(add(mul(great, 1.3), mul(lesser, .45)), mul(d4, -.35)))
         broken = add(broken, mul(fold, on(loose, add(.35, mul(tan, .65)), .06)))
-        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose, .9)), add(mul(front, on(tan, 1., .6)), mul(beds, on(tan, 1., .25)))))
+        broken = add(broken, mul(math_node(nt, 'SUBTRACT', 1., mul(loose, .9)), add(mul(front, on(tan, 1., .95)), mul(beds, on(tan, 1., .35)))))
         # the pale slabs the ice has polished are whole
-        broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .6)))
+        broken = mul(broken, math_node(nt, 'SUBTRACT', 1., mul(tan, .4)))
         # not on the lake's own shore, whose stones are the boulders
         broken = mul(broken, step(vmath(nt, 'LENGTH', pos), 260., 380.))
         told = mix(mul(tan, math_node(nt, 'SUBTRACT', 1., mul(rust, step(blot, .3, .6, .35, .9)))), mix(mul(rust, step(noise(.055, 9., (1., 1., .6), .74), .36, .56, .3, .92)), mix(loose, mix(out_, times(gneiss, grain), times(spire, grain)), loose_), rust_), times(slab_, add(.2, mul(grain, .8))))
