@@ -1275,8 +1275,9 @@ def ground():
     # farther off nine tenths of the ground are behind some ridge, and filled the card: there it only
     # casts its shadow, and has every fourth ray and ring
     if A.ice:
-        # diced to the pixel too: every other ray and ring are enough to dice, and a quarter of the memory
-        r, a, y, s = r[n::2], a[::2], y[n::2, ::2], s[n::2, ::2]; attrs = {key: v[n::2, ::2] for key, v in attrs.items()}; n = 0
+        # diced to the pixel too: every third ray and ring are as close as the survey's own texels, and a
+        # ninth of the memory
+        r, a, y, s = r[n::3], a[::3], y[n::3, ::3], s[n::3, ::3]; attrs = {key: v[n::3, ::3] for key, v in attrs.items()}; n = 0
     b = 4; R, C = ((m - 1) // b for m in y[n:].shape)
     s = s[n:]; keep = np.zeros((R, C), bool)
     for i in range(b + 1):
