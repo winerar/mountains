@@ -1,0 +1,18 @@
+{
+ "id": "fitzroy-trial-5",
+ "state": "working",
+ "at": "2026-12-27T00:19:31Z",
+ "card": {
+  "busy": 100,
+  "memory_mb": 3571,
+  "of_mb": 8188,
+  "celsius": null
+ },
+ "frame": "day-still",
+ "number": 3,
+ "of": 3,
+ "percent": 86,
+ "doing": "sample 160/256",
+ "minutes": 2.5,
+ "device": "OPTIX ['NVIDIA GeForce RTX 4070 Laptop GPU']"
+}
