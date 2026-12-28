@@ -652,7 +652,11 @@ vec4 ripple(vec2 p) {
   // reeds stood in the open water, and holes of sky in the reeds
   g += rings * .02;
   vec2 shift = vec2(2. * f * g.x * (s0 + .25), -2. * f * g.y);
-  return vec4(shift, clamp(r1 / r0, .55, 1.7) + .5 * drop, min(.6 * f * lost, 24. * px));
+  // by the shore of a glacier's lake it is the bed that shows, not a mirror: waves only make it quiver, and
+  // moved as far as an image its stones came apart in blocks
+  vec4 moved = vec4(shift, clamp(r1 / r0, .55, 1.7) + .5 * drop, min(.6 * f * lost, 24. * px));
+  if (smeared > 0.) moved.xyw *= mix(.1, 1., smoothstep(12., 30., z));
+  return moved;
 }
 
 // what of the frame shows at q, a point of the screen in frame pixels: its place p and depth v there; the
