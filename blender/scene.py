@@ -604,7 +604,8 @@ def glacier_material(near=False):
     granite = mix(mul(step(add(noise(.005, 6., (1., 1., .5)), add(off(t2, .3), mul(ns.outputs[1], .22))), .46, .6), step(up, 1000., 1500., .1, .8)), granite, (.72, .57, .395))
     granite = times(granite, add(add(.62, mul(t2, .24)), add(mul(t3, .2), mul(streak, .3))))
     granite = times(granite, add(1.1, mul(joint, -.38)))
-    granite = times(granite, step(streak, .3, .42, .8, 1.))
+    # as photographs have it beside the snow: at its own full paleness the two ran together in the sun
+    granite = vmath(nt, 'MULTIPLY', times(granite, step(streak, .3, .42, .8, 1.)), (.62, .59, .55))
     cliff = 'marble_cliff_05'; bw = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, cliff + '_diff_2k.jpg', 90.), bw.inputs[0])
     granite = times(granite, add(.35, mul(bw.outputs[0], .65 / mean_grey(cliff + '_diff_2k.jpg'))))
     # under the towers and by the lake the rock is older and darker, and the satellite has its colour; a
