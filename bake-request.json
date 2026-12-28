@@ -1,1 +1,1 @@
-{"id": "fitzroy-hill-2", "blender": {"place": "fitzroy", "frames": [{"name": "hill-day", "time": "day", "samples": 64, "scale": 60}, {"name": "hill-evening", "time": "evening", "samples": 64, "scale": 40}, {"name": "hill-overcast", "time": "overcast", "samples": 64, "scale": 40}, {"name": "hill-night", "time": "night", "samples": 64, "scale": 40}]}}
+{"id": "fitzroy-full-3", "data": ["fitzroy.png", "fitzroy-detail.png", "fitzroy-detail.json", "fitzroy-detail-w.png", "fitzroy-ground.png"], "bake": {"place": "fitzroy"}}

@@ -673,7 +673,7 @@ def glacier_material(near=False):
         grit = mul(step(noise(1.3, 4., (1., 1., 1.6), .72), .3, .7, .66, 1.34), step(noise(.33, 5., (1., 1., 1.6), .72), .3, .7, .76, 1.24))
         told = times(gt.outputs['Color'], mul(on(firm, rubble, mul(rock_, 1.22)), mul(grit, 1.45)))
         # the air between took some of the colour, and so did the mean of many photographs
-        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.55; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
+        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.42; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
         broken = mul(big_h, on(firm, 1.6, .4))
         carved = on(firm, add(mul(big_h, 2.2), mul(small_h, .9)), add(mul(ledge_h, 5.), add(mul(slab_h, 2.6), mul(split_h, .9))))
         stone = mix(known, stone, told)
