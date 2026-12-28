@@ -288,7 +288,7 @@ load("__BANKS__").then(im => { texs[11] = gl.createTexture(); tex(11, im, gl.LIN
     gl.uniform1f(U("life"), life && !reduce ? eL : 0); gl.uniform1f(U("snow"), scene.summer ? 0 : sn * eL); gl.uniform1f(U("rain"), scene.summer ? sn * eL : 0);
     // and the scene's own few clouds at dawn and dusk
     gl.uniform3f(U("weather"), Math.max(clouds ? cloudAmount : 0, sn ? .9 : 0, scene.clouds), fall(Math.max(fog ? fogAmount : 0, .3 * sn), scene.summer ? .3 * sn : 0), wind);
-    gl.uniform1f(U("skyAt"), scene.skyAt); gl.uniform1f(U("murk"), scene.murk);
+    gl.uniform1f(U("skyAt"), scene.skyAt); gl.uniform1f(U("murk"), scene.murk); gl.uniform1f(U("smeared"), scene.smeared ? 1 : 0);
     gl.uniform3f(U("deck"), scene.pitch * Math.PI / 180, scene.deckAbove, scene.behindDeck ? 10 / scene.behindDeck : 0); gl.uniform3f(U("deckQ"), ...scene.deckRows, DECK_SPAN);
     gl.uniform1i(U("grade"), grade);
     gl.uniform1f(U("gradeK"), 1); gl.uniform4f(U("tune"), ...tune); gl.uniform4f(U("low"), ...scene.low); gl.uniform3f(U("tint"), ...scene.tint);

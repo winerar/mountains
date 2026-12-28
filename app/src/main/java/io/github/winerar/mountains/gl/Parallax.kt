@@ -251,6 +251,7 @@ class Parallax {
 		GLES30.glUniform3f(u.getValue("tint"), mixed { it.tint.r }, mixed { it.tint.g }, mixed { it.tint.b })
 		GLES30.glUniform1f(u.getValue("skyAt"), place.skyAt)
 		GLES30.glUniform1f(u.getValue("murk"), place.murk)
+		GLES30.glUniform1f(u.getValue("smeared"), if (place.smeared) 1f else 0f)
 		GLES30.glUniform1f(u.getValue("horizon"), place.horizon)
 		GLES30.glUniform2f(u.getValue("reedy"), place.reeds?.first ?: 0f, place.reeds?.second ?: 0f)
 		GLES30.glUniform1f(u.getValue("eye"), place.eye)
@@ -358,7 +359,7 @@ class Parallax {
 	}
 
 	private companion object {
-		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "drift", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "skyAt", "murk", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
+		val UNIFORMS = listOf("col", "nxt", "dep", "hod", "src", "view", "f", "yaw", "zoom", "pin", "vign", "grain", "seed", "awake", "bloom", "T", "fade", "px", "time", "drift", "life", "snow", "reedy", "horizon", "eye", "mist", "weather", "low", "tint", "skyAt", "murk", "smeared", "tune", "gradeK", "grade", "cld", "cldn", "deck", "deckQ", "clk", "clkBox", "clkOn", "clkFront", "glow", "glown", "flk", "bnk", "rds", "rdsn", "sunny", "rain")
 
 		const val VERTEX = """#version 300 es
 in vec2 p; out vec2 sp;
@@ -431,7 +432,8 @@ uniform vec4 tune;       // the user's own brightness, contrast, saturation and 
 uniform sampler2D clk;   // the clock's face: white digits on clear
 uniform vec4 low;        // under an overcast, the low sun's colour in the gap over the horizon, and how strong
 uniform float skyAt;     // where in the frame the sky is looked at for the light of the clouds and the fog, a share of its height over the middle
-uniform float murk;      // how much light a lake full of rock flour gives back itself, against a whole mirror's: 0 clear water
+uniform float murk;      // how much light cloudy water gives back itself, against a whole mirror's: 0 clear water
+uniform float smeared;   // 1: the wind smears the lake's mirror in the frame
 uniform vec3 tint;       // and what its light takes on at this hour
 uniform vec4 clkBox;     // its middle and half size in the frame, frame pixels, y up
 uniform float clkOn, clkFront;   // how solid, and 1 where it stands before the mountains
@@ -1071,10 +1073,10 @@ void main() {
     // where there is only sky, so a mountain fades into the same air as the sky beside it. With snow
     // or rain falling it fills the air higher up
     float top = mix(450., 1600., min((snow + rain) * 1.4, 1.)), wy = abs(w.y) < 1e-3 ? 1e-3 : w.y;
-    // the ripples of a milky lake leave no outline of the mountains in the fog it mirrors
-    bool milky = water && murk > 0.;
+    // a mirror smeared by the wind keeps no outline of the mountains in the fog
+    bool soft = water && smeared > 0.;
     // (but for what stands near, a stone or its image: no fog is before it)
-    if (milky && v < .05) {
+    if (soft && v < .05) {
       float s = v, n = 1.;
       for (int k = 0; k < 12; k++) {
         vec2 t = p + vec2(0., (float(k) - 5.5) * 9. * px);
@@ -1089,7 +1091,7 @@ void main() {
     // a haze first, thinner than the banks that lie in it; rain is a thinner veil yet
     float range = 600. * pow(30., 1. - fg);
     float tau = way * bank * (min(fg * 4., 1.) / range + rain / 26000.);
-    if (v > 0. && !milky) {
+    if (v > 0. && !soft) {
       // the higher a slope, the less of it is hidden, however thick the weather: a mountain is a pale shape
       // over a foot lost in the fog, not gone. Slow gaps drift by, and it stands out more, then less
       float high = way0 * wy;
