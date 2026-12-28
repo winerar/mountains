@@ -1475,6 +1475,8 @@ def boulders():
 # a little more of a mirror than water is (1.33): a photographer brings the reflection up to the scene over
 # it with a graduated filter. Much more, and it drowned the water's own colour
 WATER_IOR = 1.5
+# how much of its colour a thing loses to the eye by the moon, and the grey it sees instead
+MOON_GREY, MOON_TINT = .7, (.72, .95, 1.45)
 
 def water_material():
     """a still lake: the mirror, and under it the water's own colour (--water), cloudier in some places than
@@ -1496,7 +1498,13 @@ def water_material():
     for k, by in enumerate((2.2, 1., 1.1)): link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -by / clear)), left.inputs[k])
     link(nt, left.outputs[0], bed.inputs['B'])
     body = vmath(nt, 'MULTIPLY', tuple(own), cloud.outputs['Result'])
-    link(nt, vmath(nt, 'ADD', body, bed.outputs['Result']), b.inputs['Base Color'])
+    colour = vmath(nt, 'ADD', body, bed.outputs['Result'])
+    if A.sunel < -6 and not (A.snowline or A.ice):
+        # a summer's whole frame is by_moon's (tone); of a winter's only the water has a colour to lose
+        grey = new(nt, 'ShaderNodeRGBToBW'); link(nt, colour, grey.inputs[0])
+        eye = new(nt, 'ShaderNodeMix', data_type='RGBA'); eye.inputs['Factor'].default_value = MOON_GREY
+        link(nt, colour, eye.inputs['A']); link(nt, vmath(nt, 'MULTIPLY', grey.outputs[0], MOON_TINT), eye.inputs['B']); colour = eye.outputs['Result']
+    link(nt, colour, b.inputs['Base Color'])
     air(nt, b.outputs[0])
     return mat
 
@@ -2264,7 +2272,7 @@ def by_moon(c):
     """by the moon the eye sees next to no colour, and that blue: a summer's green stood out of the night"""
     if not (A.snowline or A.ice) or A.sunel >= -6: return c
     l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
-    k = .7 * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array([.72, .95, 1.45], np.float32) * k
+    k = MOON_GREY * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array(MOON_TINT, np.float32) * k
 
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
