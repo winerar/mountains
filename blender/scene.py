@@ -640,7 +640,7 @@ def glacier_material(near=False):
     gp = os.path.join(A.data, A.dem + '-ground.png')
     if os.path.exists(gp):
         im = image(gp); im.alpha_mode = 'CHANNEL_PACKED'
-        gt = tex_at(nt, im, ru, rv, interp='Cubic', ext='EXTEND'); tb = new(nt, 'ShaderNodeRGBToBW'); link(nt, gt.outputs['Color'], tb.inputs[0]); known = step(add(gt.outputs['Alpha'], off(noise(.06, 8., rough=.7), .5)), .3, .7)
+        gt = tex_at(nt, im, ru, rv, interp='Cubic', ext='EXTEND'); known = step(add(gt.outputs['Alpha'], off(noise(.06, 8., rough=.7), .5)), .3, .7)
         wv = new(nt, 'ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = .016; wv.inputs['Detail'].default_value = 0.; link(nt, pos, wv.inputs['Vector'])
         bent_ = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)), (11., 11., 11.)))
         # laid askew, for along the compass their tiles showed; and turned within the face each lies on. Turned
@@ -671,9 +671,9 @@ def glacier_material(near=False):
         rubble = mul(mul(mul(big_, small_), add(.6, mul(ledge_, .4))), 1.3)
         # grit, down to what a pixel shows
         grit = mul(step(noise(1.3, 4., (1., 1., 1.6), .72), .3, .7, .66, 1.34), step(noise(.33, 5., (1., 1., 1.6), .72), .3, .7, .76, 1.24))
-        told = vmath(nt, 'MULTIPLY', gt.outputs['Color'], add(.35, mul(3., tb.outputs[0]))); told = times(told, mul(on(firm, rubble, mul(rock_, 1.22)), grit))
-        # the air between took some of the colour, and the many photographs' mean some of the contrast
-        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.35; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
+        told = times(gt.outputs['Color'], mul(on(firm, rubble, mul(rock_, 1.22)), mul(grit, 1.45)))
+        # the air between took some of the colour, and so did the mean of many photographs
+        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.55; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
         broken = mul(big_h, on(firm, 1.6, .4))
         carved = on(firm, add(mul(big_h, 2.2), mul(small_h, .9)), add(mul(ledge_h, 5.), add(mul(slab_h, 2.6), mul(split_h, .9))))
         stone = mix(known, stone, told)
