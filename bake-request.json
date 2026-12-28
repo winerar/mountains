@@ -1,0 +1,1 @@
+{"id": "fitzroy-hill-1", "data": ["fitzroy.png", "fitzroy-detail.png", "fitzroy-detail.json", "fitzroy-detail-w.png", "fitzroy-ground.png"], "blender": {"place": "fitzroy", "frames": [{"name": "hill-day", "time": "day", "samples": 96, "scale": 100}]}}

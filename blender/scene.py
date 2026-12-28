@@ -291,26 +291,6 @@ def scanned(nt, pos, name, size, proj='BOX', color=True):
     t.projection = proj; t.projection_blend = .3; link(nt, mp.outputs[0], t.inputs['Vector'])
     return t.outputs['Color']
 
-def lowered(path, cells):
-    """a square picture of numbers brought down to so many cells a side, each the mean of what it covers"""
-    key = f'{os.path.basename(path)}-{cells}'; im = bpy.data.images.get(key)
-    if not im:
-        src = image(path, False); n = src.size[0]; px = np.empty(n * n * 4, np.float32); src.pixels.foreach_get(px)
-        low = px.reshape(cells, n // cells, cells, n // cells, 4).mean((1, 3))
-        im = bpy.data.images.new(key, cells, cells, alpha=True, float_buffer=True, is_data=True); im.alpha_mode = 'CHANNEL_PACKED'; im.pixels.foreach_set(low.astype(np.float32).ravel()); im.pack()
-    return im
-
-def broad(nt, pos, name, size, cells=16):
-    """a scan's height without its small forms, so many cells to a tile. Laid tens of metres wide, its
-    pebbles came out metres high and finer than the mesh, which stood up along them like fur"""
-    im = lowered(os.path.join(A.tex, 'ph', name), cells)
-    # seen from all three sides at once and not from the face's own: where the slope turned from one side to
-    # the next, the mesh was moved two ways and gaped
-    sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, vmath(nt, 'SCALE', pos), sp.inputs[0]); sp.inputs[0].links[0].from_node.inputs['Scale'].default_value = 1 / size
-    x, y, z = sp.outputs; three = [tex_at(nt, im, u, v, interp='Cubic', ext='REPEAT').outputs['Color'] for u, v in ((x, y), (y, z), (z, x))]
-    # their mean is flatter than one alone by the root of three
-    return math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', math_node(nt, 'ADD', three[0], three[1]), three[2]), .577), -.366)
-
 def mean_grey(name, color=True):
     im = image(os.path.join(A.tex, 'ph', name), color); px = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(px)
     return float(px.reshape(-1, 4)[:, :3].mean())
@@ -605,20 +585,8 @@ def glacier_material(near=False):
     # flickered, the rock stood up in spines and snow stuck to the walls in scratches
     la = new(nt, 'ShaderNodeAttribute'); la.attribute_name = 'lie'; lie = la.outputs['Fac']
     wall = step(add(lie, off(mid, .1)), .66, .42)
-    # the granite breaks along upright joints into slabs and pillars, each standing out by its own, smaller
-    # ones within the great: how far, in metres, and a shade of its own to each
     wob = new(nt, 'ShaderNodeTexNoise'); wob.inputs['Scale'].default_value = .02; wob.inputs['Detail'].default_value = 5.; link(nt, pos, wob.inputs['Vector'])
     bent = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wob.outputs['Color'], (.5, .5, .5)), (26., 26., 70.)))
-    def slabs(wide, tall, gap=2.2, at=None, bevel=0.):
-        mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / wide, 1 / wide, 1 / tall); link(nt, at or bent, mp.inputs['Vector'])
-        vo = new(nt, 'ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], vo.inputs['Vector'])
-        c = new(nt, 'ShaderNodeSeparateColor'); link(nt, vo.outputs['Color'], c.inputs[0])
-        # the joint between one and the next, open and dark
-        ed = new(nt, 'ShaderNodeTexVoronoi', feature='DISTANCE_TO_EDGE'); ed.inputs['Scale'].default_value = 1.; link(nt, mp.outputs[0], ed.inputs['Vector'])
-        # a block stands out only within a bevel so wide: with a sheer step from one to the next the mesh
-        # tore along it into the teeth of a comb
-        out = add(.5, mul(math_node(nt, 'SUBTRACT', c.outputs[0], .5), step(mul(ed.outputs['Distance'], wide), 0., bevel))) if bevel else c.outputs[0]
-        return out, c.outputs[1], step(mul(ed.outputs['Distance'], wide), gap, gap * .22)
     # the granite stands in ribs and pillars, straight up for hundreds of metres, with sharp corners and
     # cracks between them, and whole smooth faces; cells of any shape made bark of it
     lean = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wob.outputs['Color'], (.5, .5, .5)), (16., 16., 0.)))
@@ -673,31 +641,41 @@ def glacier_material(near=False):
     if os.path.exists(gp):
         im = image(gp); im.alpha_mode = 'CHANNEL_PACKED'
         gt = tex_at(nt, im, ru, rv, interp='Cubic', ext='EXTEND'); tb = new(nt, 'ShaderNodeRGBToBW'); link(nt, gt.outputs['Color'], tb.inputs[0]); known = step(add(gt.outputs['Alpha'], off(noise(.06, 8., rough=.7), .5)), .3, .7)
-        # laid askew: along the compass their tiles showed
-        def turned(by):
-            mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Rotation'].default_value = tuple(math.radians(d) for d in by); link(nt, bent_, mp.inputs['Vector']); return mp.outputs[0]
         wv = new(nt, 'ShaderNodeTexNoise'); wv.inputs['Scale'].default_value = .016; wv.inputs['Detail'].default_value = 0.; link(nt, pos, wv.inputs['Vector'])
         bent_ = vmath(nt, 'ADD', pos, vmath(nt, 'MULTIPLY', vmath(nt, 'SUBTRACT', wv.outputs['Color'], (.5, .5, .5)), (11., 11., 11.)))
-        def shade(where, name, size, lo, hi):
+        # laid askew, for along the compass their tiles showed; and turned within the face each lies on. Turned
+        # before BOX chose the face, they were drawn out along the slopes like fur
+        bs = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, bent_, bs.inputs[0]); bs = bs.outputs
+        fn = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], fn.inputs[0])
+        fw = [math_node(nt, 'POWER', math_node(nt, 'ABSOLUTE', o), 5.) for o in fn.outputs]; total = add(add(fw[0], fw[1]), fw[2]); fw = [math_node(nt, 'DIVIDE', o, total) for o in fw]
+        def laid(name, size, turn, color=True):
+            c = (0., 0., 0.)
+            for (p, q), much in zip(((1, 2), (0, 2), (0, 1)), fw):
+                cb = new(nt, 'ShaderNodeCombineXYZ'); link(nt, bs[p], cb.inputs[0]); link(nt, bs[q], cb.inputs[1])
+                mp = new(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / size,) * 3; mp.inputs['Rotation'].default_value[2] = math.radians(turn); link(nt, cb.outputs[0], mp.inputs['Vector'])
+                t = new(nt, 'ShaderNodeTexImage'); t.image = image(os.path.join(A.tex, 'ph', name), color); link(nt, mp.outputs[0], t.inputs['Vector'])
+                c = vmath(nt, 'ADD', times(t.outputs['Color'], much), c)
+            return c
+        def shade(turn, name, size, lo, hi):
             """a scan's light and dark, about one, and its height"""
-            c = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, where, name + '_diff_2k.jpg', size), c.inputs[0])
-            return math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', mul(c.outputs[0], 1 / mean_grey(name + '_diff_2k.jpg')), lo), hi), math_node(nt, 'SUBTRACT', scanned(nt, where, name + '_disp_2k.png', size, color=False), mean_grey(name + '_disp_2k.png', False))
-        ledge_, ledge_h = shade(turned((0., 0., 28.)), 'aerial_rocks_04', 80., .3, 2.2)
-        slab_, slab_h = shade(turned((12., 8., -21.)), 'marble_cliff_04', 25., .35, 1.5)
-        split_, split_h = shade(turned((-9., 14., 47.)), 'marble_cliff_04', 9., .35, 1.5)
+            c = new(nt, 'ShaderNodeRGBToBW'); link(nt, laid(name + '_diff_2k.jpg', size, turn), c.inputs[0])
+            return math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', mul(c.outputs[0], 1 / mean_grey(name + '_diff_2k.jpg')), lo), hi), math_node(nt, 'SUBTRACT', laid(name + '_disp_2k.png', size, turn, False), mean_grey(name + '_disp_2k.png', False))
+        ledge_, ledge_h = shade(17., 'rock_face_03', 74., .3, 2.)
+        slab_, slab_h = shade(-24., 'marble_cliff_02', 38., .35, 1.7)
+        split_, split_h = shade(38., 'marble_cliff_04', 9., .35, 1.5)
         firm = step(add(ps.outputs[2], off(noise(.09, 7., rough=.7), .7)), .2, .8)
         here = step(noise(.022, 6., rough=.65), .42, .58)
-        rock_ = mul(mul(add(.25, mul(ledge_, .75)), on(here, 1., add(.1, mul(slab_, .9)))), add(.15, mul(split_, .85)))
-        # scree is stones of every size, the scan of a river's laid larger than it was
-        big_, big_h = shade(turned((0., 0., 63.)), 'river_small_rocks', 58., .25, 2.8); small_, small_h = shade(turned((0., 0., 11.)), 'river_small_rocks', 19., .25, 2.6)
-        rubble = mul(mul(mul(add(.1, mul(big_, .9)), add(.1, mul(small_, .9))), add(.6, mul(ledge_, .4))), 1.75)
+        rock_ = mul(mul(ledge_, on(here, add(.6, mul(slab_, .4)), slab_)), add(.3, mul(split_, .7)))
+        # scree is broken stones of every size
+        big_, big_h = shade(63., 'gray_rocks', 27., .3, 2.2); small_, small_h = shade(11., 'gray_rocks', 10., .3, 2.2)
+        rubble = mul(mul(mul(big_, small_), add(.6, mul(ledge_, .4))), 1.3)
         # grit, down to what a pixel shows
         grit = mul(step(noise(1.3, 4., (1., 1., 1.6), .72), .3, .7, .66, 1.34), step(noise(.33, 5., (1., 1., 1.6), .72), .3, .7, .76, 1.24))
         told = vmath(nt, 'MULTIPLY', gt.outputs['Color'], add(.35, mul(3., tb.outputs[0]))); told = times(told, mul(on(firm, rubble, mul(rock_, 1.22)), grit))
         # the air between took some of the colour, and the many photographs' mean some of the contrast
-        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.2; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
-        broken = mul(big_h, on(firm, 2.6, .5))
-        carved = on(firm, add(mul(big_h, 3.4), mul(small_h, 1.6)), add(mul(ledge_h, 6.), add(mul(mul(slab_h, here), 3.6), mul(split_h, 1.5))))
+        hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 1.35; link(nt, told, hs.inputs['Color']); told = hs.outputs['Color']
+        broken = mul(big_h, on(firm, 1.6, .4))
+        carved = on(firm, add(mul(big_h, 2.2), mul(small_h, .9)), add(mul(ledge_h, 5.), add(mul(slab_h, 2.6), mul(split_h, .9))))
         stone = mix(known, stone, told)
     seen = math_node(nt, 'MAXIMUM', mul(step(most, .03, .09), step(least, .5, .36)), known)
     high = step(add(up, off(mid, 300.)), 420., 640.)
@@ -708,6 +686,9 @@ def glacier_material(near=False):
     if near:
         # the lake's beach: fine broken stone, paler where it has dried
         bare = times(scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 2.9), step(noise(.22, 6., rough=.65), .35, .65, 1.2, 1.75))
+        # and its bed: cobbles the water has washed clean and rounded, larger and paler
+        sa = new(nt, 'ShaderNodeAttribute'); sa.attribute_name = 'sunk'; sunk = sa.outputs['Fac']
+        bare = mix(sunk, bare, times(scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 9.), 2.1))
     bare = mix(mul(wet, .6), bare, (.35, .35, .36), 'MULTIPLY')
     rock = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, bare, rock.inputs['Base Color'])
     rr = scanned(nt, pos, 'river_small_rocks_rough_2k.jpg', 2.9, color=False) if near else .88
@@ -774,7 +755,7 @@ def glacier_material(near=False):
     out = air(nt, ms.outputs[0])
     if near:
         # the shore's stones as geometry, faded out where the undiced ground goes on
-        h = mul(off(scanned(nt, pos, 'river_small_rocks_disp_2k.png', 2.9, color=False), .12), step(vmath(nt, 'LENGTH', pos), NEAR_R * .97, NEAR_R * .7))
+        h = mul(on(sunk, off(scanned(nt, pos, 'river_small_rocks_disp_2k.png', 2.9, color=False), .12), off(scanned(nt, pos, 'river_small_rocks_disp_2k.png', 9., color=False), .3)), step(vmath(nt, 'LENGTH', pos), NEAR_R * .97, NEAR_R * .7))
         d = new(nt, 'ShaderNodeDisplacement'); d.inputs['Midlevel'].default_value = 0.; d.inputs['Scale'].default_value = 1.
         link(nt, h, d.inputs['Height']); link(nt, d.outputs[0], out.inputs['Displacement'])
         mat.displacement_method = 'BOTH'; mat.max_vertex_displacement = .2
@@ -1288,7 +1269,7 @@ def ground():
     lie = lambda r, a, y: 1 / np.sqrt(1 + np.gradient(y, r, axis=0) ** 2 + (np.gradient(y, a, axis=1) / r[:, None]) ** 2)
     above = P['fine_above'][::k, ::k] if 'fine_above' in P else np.full(y.shape, 99., np.float32)
     # wet a hand or two over the water, darker there than the stones seen down through it; bare of snow at the very edge
-    attrs = dict(wet=smooth(.35, .03, above) * (1 - smooth(-.02, -.3, above) if A.flour else 1.), bare=smooth(.12, .02, above))
+    attrs = dict(wet=smooth(.35, .03, above) * (1 - smooth(-.02, -.3, above) if A.flour else 1.), bare=smooth(.12, .02, above), sunk=smooth(-.03, -.2, above))
     if A.ice: attrs['lie'] = np.nan_to_num(lie(r, a, y), nan=1.)
     if 'fine_dip' in P: attrs['dip'] = P['fine_dip'][::k, ::k]
     # near: diced to the pixel and displaced by the scanned relief; one row shared with the rest
@@ -1496,16 +1477,16 @@ def flour_material():
     own = new(nt, 'ShaderNodeBsdfDiffuse'); link(nt, body, own.inputs['Color'])
     ms = new(nt, 'ShaderNodeMixShader'); link(nt, step(vmath(nt, 'LENGTH', pos), 25., 160., .16 - .16 * moon, .5 - .44 * moon), ms.inputs[0]); link(nt, b.outputs[0], ms.inputs[1]); link(nt, own.outputs[0], ms.inputs[2])
     # by the shore it is clear down to the stones of the bed, which lie there as they do on the beach: the red
-    # goes from them first, then the green
+    # goes from them first, then the green. The photographer has turned some of the mirror away there
     left = new(nt, 'ShaderNodeCombineColor')
-    for k, by in enumerate((.15, .05, .06)): link(nt, mul(fade(by), (.9, 1., .97)[k]), left.inputs[k])
+    for k, by in enumerate((.1, .035, .04)): link(nt, mul(fade(by), (.9, 1., .97)[k]), left.inputs[k])
     down = new(nt, 'ShaderNodeBsdfTransparent'); link(nt, left.outputs[0], down.inputs['Color'])
     top = new(nt, 'ShaderNodeBsdfGlossy'); link(nt, b.inputs['Roughness'].links[0].from_socket, top.inputs['Roughness'])
-    fr = new(nt, 'ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.33
+    fr = new(nt, 'ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.16
     if A.waves:
         for n in (top, fr): link(nt, bump.outputs['Normal'], n.inputs['Normal'])
     thin = new(nt, 'ShaderNodeMixShader'); link(nt, fr.outputs[0], thin.inputs[0]); link(nt, down.outputs[0], thin.inputs[1]); link(nt, top.outputs[0], thin.inputs[2])
-    seen = new(nt, 'ShaderNodeMixShader'); link(nt, step(fade(.13), .1, .85, 0., .8), seen.inputs[0]); link(nt, ms.outputs[0], seen.inputs[1]); link(nt, thin.outputs[0], seen.inputs[2])
+    seen = new(nt, 'ShaderNodeMixShader'); link(nt, step(fade(.1), .12, .85, 0., .76), seen.inputs[0]); link(nt, ms.outputs[0], seen.inputs[1]); link(nt, thin.outputs[0], seen.inputs[2])
     air(nt, seen.outputs[0])
     return mat
 

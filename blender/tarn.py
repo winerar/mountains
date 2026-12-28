@@ -8,7 +8,7 @@ The place's "tarn" in bake.json: "outlines", rings of [latitude, longitude].
 DATA/NAME-photo.npz, where there is one, is what photographs of the slopes have measured (sfm.py), on a
 grid of the height map's pixels from x0, y0, step to a cell: "h" the heights, "away" metres to the nearest
 measured point, "rock" the rock's colour, the middle of many photographs' and a few metres wide, "snow" where
-that is snow. There the slope is as measured, none of it drawn; and NAME-ground.png is that colour (sRGB), in
+that is snow, "bare" where they saw rock, whatever the satellite sees. There the slope is as measured, none of it drawn; and NAME-ground.png is that colour (sRGB), in
 the alpha where it is known."""
 import json, math, os, sys
 import numpy as np
@@ -54,7 +54,7 @@ def main():
         f = np.load(photo); r, c = np.meshgrid((y0 + a + .5 - float(f['y0'])) / float(f['step']) - .5, (x0 + a + .5 - float(f['x0'])) / float(f['step']) - .5, indexing='ij')
         read = lambda k, out, order=1: ndimage.map_coordinates(f[k].astype(np.float64), [r, c], order=order, cval=out)
         inside = (r > 0) & (c > 0) & (r < f['h'].shape[0] - 1) & (c < f['h'].shape[1] - 1)
-        base = np.where(inside, read('h', 0., 3), base); snow = ramp(.08, .3, ndimage.gaussian_filter(read('snow', 0.), 9 / mpp)); away = read('away', 999.); told = ramp(45., 6., away)
+        base = np.where(inside, read('h', 0., 3), base); snow = ramp(.08, .3, ndimage.gaussian_filter(read('snow', 0.), 9 / mpp)); away = read('away', 999.); told = ramp(45., 6., away); bare = read('bare', 0.)
         rough = np.abs(base - ndimage.gaussian_filter(base, 5 / mpp)); rough = np.sqrt(ndimage.gaussian_filter(rough ** 2, 8 / mpp))
         gy, gx = np.gradient(ndimage.gaussian_filter(base, 6 / mpp), mpp); steep = np.hypot(gx, gy)
         colour = np.stack([ndimage.map_coordinates(f['rock'][..., k].astype(np.float64), [r, c], order=1, mode='nearest') for k in range(3)], -1)
@@ -74,7 +74,7 @@ def main():
     crag = ramp(.05, .5, .55 * soft(32) + .4 * soft(9) + .25 * soft(3) + 3.4 * (ndimage.gaussian_filter(slope, 14 / mpp) - .62)) * (1 - ice)
     h = base + add * rocky * (1 - .9 * ice) * (1 - told); wx, wy = 5 * soft(9) + 1.5 * soft(3), 5 * soft(9) + 1.5 * soft(3)
     # along a crest they stand in spires
-    crest = ramp(4., 26., base - ndimage.gaussian_filter(base, 55 / mpp)) * ramp(-.1, .8, soft(28)) * (1 - ice); crag = np.maximum(crag, crest) * (1 - told) + told * firm * (1 - snow) * (.14 + .16 * ramp(.7, 1.8, rough))
+    crest = ramp(4., 26., base - ndimage.gaussian_filter(base, 55 / mpp)) * ramp(-.1, .8, soft(28)) * (1 - ice); crag = np.maximum(crag, crest) * (1 - told) + told * firm * (1 - snow) * (.14 + .16 * ramp(.7, 1.8, rough) + .5 * ramp(7., 20., base - ndimage.gaussian_filter(base, 45 / mpp)))
     # the rock breaks in blocks, each a flat face turned its own way, blocks within blocks
     px, py = X * mpp + wx, Y * mpp + wy
     for size, high in ((34., 7.), (13., 3.2), (5.5, 1.5)):
@@ -107,14 +107,16 @@ def main():
     # drawn smooth along the water itself, where a survey a metre wide stood in teeth
     k = told * ramp(18., 9., d) * ~water; y = y * (1 - k) + np.maximum(ndimage.gaussian_filter(y, 3.2 / mpp), lv + .08) * k
     # and a wall steeper than the mesh can follow tore it into a comb
-    gy, gx = np.gradient(y, mpp); k = told * ndimage.gaussian_filter(ramp(1.7, 3., np.hypot(gx, gy)), 2 / mpp) * ~water; k = np.minimum(k * 1.6, 1); y = y * (1 - k) + ndimage.gaussian_filter(y, 3.2 / mpp) * k
+    gy, gx = np.gradient(y, mpp); k = told * ndimage.gaussian_filter(ramp(1.7, 3., np.hypot(gx, gy)), 2 / mpp) * ~water * (1 - .75 * ramp(7., 20., base - ndimage.gaussian_filter(base, 45 / mpp))); k = np.minimum(k * 1.6, 1); y = y * (1 - k) + ndimage.gaussian_filter(y, 3.2 / mpp) * k
     e = np.minimum(np.arange(SIZE), np.arange(SIZE)[::-1]) / SIZE; edge = ramp(0., .08, np.minimum(e[:, None], e[None, :]))
     t = y + 32768; r = np.floor(t / 256); gg = np.floor(t - r * 256); b = np.floor((t - r * 256 - gg) * 256)
     Image.fromarray(np.stack([r, gg, b], -1).astype(np.uint8)).save(out + '.png')
     Image.fromarray(np.stack([edge * 255, water * 255., np.where(told > .02, crag * (1 - told) + told * firm, crag) * 255], -1).round().astype(np.uint8)).save(out + '-w.png')
     if told.any():
         srgb = np.where(colour < .0031308, colour * 12.92, 1.055 * np.maximum(colour, 0) ** (1 / 2.4) - .055)
-        Image.fromarray((np.concatenate([srgb, (told * (1 - np.maximum(snow, ice * ramp(50., 120., d))))[..., None]], -1) * 255).round().clip(0, 255).astype(np.uint8), 'RGBA').save(out[:-len('detail')] + 'ground.png')
+        # a hole no camera saw into is the same rock as all round it
+        white = ice * ramp(50., 120., d) * (1 - bare); known = np.maximum(told, ramp(150., 80., away)) * (1 - np.maximum(snow, white))
+        Image.fromarray((np.concatenate([srgb, known[..., None]], -1) * 255).round().clip(0, 255).astype(np.uint8), 'RGBA').save(out[:-len('detail')] + 'ground.png')
     json.dump(dict(step=STEP, x0=x0, y0=y0, w=SIZE, h=SIZE), open(out + '.json', 'w'))
     print(place, 'water', round(water.sum() * mpp * mpp / 1e4, 1), 'ha at', sorted(set(level[water].tolist())))
 

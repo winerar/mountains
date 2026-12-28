@@ -178,11 +178,13 @@ def scree(g, eye, fr, fa, fy, above, want, reach=420.):
     clump = np.sin(x / 7.3 + 2 * np.sin(z / 11.)) * np.sin(z / 5.9 + 2 * np.sin(x / 13.))
     row = (np.abs(up - .04) < .16) & (rng.random(n) < np.where(clump > .2, .045, .01))
     size = np.where(row, np.maximum(.3, .0025 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.4), 3.6), size)
-    size = np.where(up < -.1, np.minimum(size * 1.6, 1.1), size)   # down in the water no sand has filled them in
+    # down in the water the waves have left no sand between them: the bed is cobbles, most of them quite under
+    size = np.where(up < -.08, np.clip(size * 2.6, .1, np.maximum(.12, np.minimum(1.1, -1.1 * up))), size)
     sl = np.hypot(g.bare(x + 2, z) - g.bare(x - 2, z), g.bare(x, z + 2) - g.bare(x, z - 2)) / 4
     # one before the lens would hide the view, one in deep water nobody sees
     # and far off under water, where the lake is no longer seen into, they were loose crumbs on it
-    keep = (up > np.where(r < 60., -1.4, .02)) & (sl < .8) & (row | (clump + rng.random(n) > -.1)) & (size < .07 * r) & (size < 1.6)
+    keep = (up > np.where(r < 60., -1.4, .02)) & (sl < .8) & (row | (up < -.08) & (clump + rng.random(n) > .25) | (clump + rng.random(n) > -.1)) & (size < .07 * r) & (size < 1.6)
+    keep &= (r < 60.) | (up < 6.) | (rng.random(n) < .3)   # high on the slopes over the lake most have rolled on down
     k = np.nonzero(keep)[0][:want]
     return np.stack([x[k], fy[ii[k], jj[k]], z[k], size[k], up[k]], 1).astype(np.float32)
 
