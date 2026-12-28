@@ -15,7 +15,8 @@ weathered_plank_siding and rustic_stone_wall by Dimitrios Savva, planks_brown_10
 Colour, roughness and displacement maps at 2k from [Poly Haven](https://polyhaven.com), CC0, for the ground
 near the camera and its boulders (blender/scene.py): snow_02 by Rob Tuytel, rock_face_03 by Dario Barresi
 and Rico Cilliers. For Fitz Roy: river_small_rocks by Rob Tuytel and Rico Cilliers, the shore, and marble_cliff_05 by Amal
-Kumar, the granite of the towers from afar.
+Kumar, the granite of the towers from afar; aerial_rocks_04 by Rob Tuytel and marble_cliff_04 by Amal Kumar, the ledges and
+joints of the hill behind the lake.
 
 Boulders in rocks/, thinned to a few thousand triangles, their colour at 512: boulder_01 and
 namaqualand_boulder_02 to 06 from [Poly Haven](https://polyhaven.com), CC0.

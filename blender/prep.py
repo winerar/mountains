@@ -172,16 +172,17 @@ def scree(g, eye, fr, fa, fy, above, want, reach=420.):
     r = 4. * (reach / 4.) ** rng.random(n); a = fa[0] + (fa[-1] - fa[0]) * rng.random(n)
     ii = np.clip(np.searchsorted(fr, r), 0, len(fr) - 1); jj = np.clip(np.round((a - fa[0]) / (fa[1] - fa[0])).astype(int), 0, len(fa) - 1)
     up = above[ii, jj]; x = eye[0] + r * np.sin(a); z = eye[2] - r * np.cos(a)
-    size = np.maximum(.035, .0018 * r) * (1 - rng.random(n)) ** (-1 / 2.6)
-    size = np.minimum(size, np.maximum(.42, .006 * r))
+    size = np.maximum(.035, .0018 * r) * (1 - rng.random(n)) ** (-1 / 2.1)
+    size = np.minimum(size, np.maximum(.6, .006 * r))
     # they gather in fans and drifts, not evenly, and the great ones in a broken row
     clump = np.sin(x / 7.3 + 2 * np.sin(z / 11.)) * np.sin(z / 5.9 + 2 * np.sin(x / 13.))
     row = (np.abs(up - .04) < .16) & (rng.random(n) < np.where(clump > .2, .045, .01))
     size = np.where(row, np.maximum(.3, .0025 * r) * np.minimum((1 - rng.random(n)) ** (-1 / 2.4), 3.6), size)
+    size = np.where(up < -.1, np.minimum(size * 1.6, 1.1), size)   # down in the water no sand has filled them in
     sl = np.hypot(g.bare(x + 2, z) - g.bare(x - 2, z), g.bare(x, z + 2) - g.bare(x, z - 2)) / 4
     # one before the lens would hide the view, one in deep water nobody sees
-    # and far off under water they were loose crumbs on it
-    keep = (up > np.where(r < 40., -.3 * size - .05, .02)) & (sl < .8) & (row | (clump + rng.random(n) > -.1)) & (size < .07 * r) & (size < 1.6)
+    # and far off under water, where the lake is no longer seen into, they were loose crumbs on it
+    keep = (up > np.where(r < 60., -1.4, .02)) & (sl < .8) & (row | (clump + rng.random(n) > -.1)) & (size < .07 * r) & (size < 1.6)
     k = np.nonzero(keep)[0][:want]
     return np.stack([x[k], fy[ii[k], jj[k]], z[k], size[k], up[k]], 1).astype(np.float32)
 
