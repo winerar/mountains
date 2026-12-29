@@ -50,8 +50,11 @@ class Painter(private val assets: AssetManager, private val motion: Motion, priv
 	private val unpackers: ExecutorService = Executors.newFixedThreadPool(UNPACKERS)
 	private val egl = Egl()
 	private val parallax = Parallax()
-	private val moves = Pace()
-	private val rest = Pace()
+	// the launcher and the system draw in the rest of the time
+	private val moves = Pace(0.7f)
+	// between moves the chip slows itself down to save power, and a frame fills most of its time however light it
+	// is: held to a move's share of it, a calm view went soft for nothing. Only one all but late is too much
+	private val rest = Pace(0.9f)
 	private var pace = rest
 	private var started = false
 	private var width = 0

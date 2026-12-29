@@ -12,16 +12,13 @@ private const val LATE = 8
 /** So many quick ones in a row, and the scene may try a step larger again: a chip starts a move from its sleep, slow. */
 private const val EARLY = 90
 
-/** How much of the time between frames the scene may take: the launcher and the system draw in the rest. */
-private const val SHARE = 0.7f
-
 /**
  * Keeps the frames coming in time: when the graphics chip takes too long over them, the scene is drawn
  * smaller and enlarged, as a slightly softer picture shows less than one that stutters. What a frame takes
  * is only known on the phone, and changes with the weather in it. One is for the moves, one for the slow frames
- * between them, which have the time to be sharp.
+ * between them, which have the time to be sharp. [share]: how much of the time between frames the scene may take.
  */
-class Pace {
+class Pace(private val share: Float) {
 	private var step = 0
 	private var late = 0
 	private var early = 0
@@ -39,7 +36,7 @@ class Pace {
 	/** One frame took the chip [took] ms, and they are to come each [period] ms. */
 	fun frame(took: Float, period: Float) {
 		ms = if (ms == 0f) took else ms + (took - ms) * 0.2f
-		val most = period * SHARE
+		val most = period * share
 		late = if (took > most) late + 1 else 0
 		early = if (took / (SMALLER * SMALLER) < most * 0.9f) early + 1 else 0
 		if (late >= LATE && step < STEPS) {
