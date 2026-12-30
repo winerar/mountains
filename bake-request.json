@@ -1,1 +1,1 @@
-{"id": "ararat-haze-1", "blender": {"place": "ararat", "frames": [{"name": "ad1", "time": "day", "samples": 96, "scale": 100}, {"name": "as1", "time": "sunrise", "samples": 96, "scale": 100}]}}
+{"id": "ararat-full-haze", "bake": {"place": "ararat"}}
