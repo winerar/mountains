@@ -194,7 +194,7 @@ def sky_colour(nt, d):
                    math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .6)
     elif A.dusted:
         # in the clear cold air after a snowfall it is no fire: a pale peach over the ridges, rose above it
-        c = tinted(c, [(0., (2.2, .95, .55)), (.14, (2., .82, .72)), (.3, (1.5, .78, 1.)), (.5, (.9, .82, 1.35))], sunny, .6)
+        c = tinted(c, [(0., (2.35, .88, .6)), (.14, (2.15, .74, .82)), (.3, (1.6, .72, 1.08)), (.5, (.9, .82, 1.35))], sunny, .6)
     else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
     belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
     return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
@@ -398,11 +398,11 @@ def ground_material(near=False):
         stones = vmath(nt, 'SCALE', scanned(nt, pos, 'gray_rocks_diff_2k.jpg', 9.)); stones.node.inputs['Scale'].default_value = 1 / mean_grey('gray_rocks_diff_2k.jpg')
         up = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], up.inputs[0])
         turf = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', up.outputs[2], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.12, 6., rough=.7), .5), .35)), turf.inputs['Value'])
-        turf.inputs['From Min'].default_value = .93; turf.inputs['From Max'].default_value = .99
+        turf.inputs['From Min'].default_value = .88; turf.inputs['From Max'].default_value = .96
         here = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, vmath(nt, 'LENGTH', pos), here.inputs['Value'])
         here.inputs['From Min'].default_value = 3000.; here.inputs['From Max'].default_value = 1500.
         rusty = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, turf.outputs['Result'], rusty.inputs['Factor'])
-        link(nt, vmath(nt, 'MULTIPLY', rockc, stones), rusty.inputs['A']); link(nt, vmath(nt, 'MULTIPLY', stones, (.16, .085, .032)), rusty.inputs['B'])
+        link(nt, vmath(nt, 'MULTIPLY', rockc, stones), rusty.inputs['A']); link(nt, vmath(nt, 'MULTIPLY', stones, (.2, .1, .036)), rusty.inputs['B'])
         about = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, here.outputs['Result'], about.inputs['Factor'])
         link(nt, rockc, about.inputs['A']); link(nt, rusty.outputs['Result'], about.inputs['B']); rockc = about.outputs['Result']
     # at the waterline the stones are wet and dark, and glossy (wet, from blender/prep.py's height over
@@ -506,7 +506,7 @@ def ground_material(near=False):
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them
         # (half of the scan's stones are higher than .4, one in twenty than .54)
-        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .72, .97, .33, .46), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.65), .5), .6))
+        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .72, .97, .305, .46), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.65), .5), .6))
         low = ramp(math_node(nt, 'SUBTRACT', depth, tops), -.01, .02)
         hold = blend(ramp(far, 1800., 3500.), low, high)
     # the snow stops a hand over the open water: the wave wash and the warmth of the lake keep its
@@ -1470,7 +1470,7 @@ def water_material():
     bed = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); bed.inputs['Factor'].default_value = 1.
     link(nt, scanned(nt, pos, 'river_small_rocks_diff_2k.jpg', 2.9), bed.inputs['A'])
     left = new(nt, 'ShaderNodeCombineColor')
-    for k, by in enumerate((2.2, 1., 1.1)): link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -by / clear)), left.inputs[k])
+    for k, by in enumerate((1.1, 1., 1.3) if A.dusted else (2.2, 1., 1.1)): link(nt, math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', shore, -by / clear)), left.inputs[k])
     link(nt, left.outputs[0], bed.inputs['B'])
     body = vmath(nt, 'MULTIPLY', tuple(own), cloud.outputs['Result'])
     colour = vmath(nt, 'ADD', body, bed.outputs['Result'])
@@ -1478,12 +1478,12 @@ def water_material():
         # the lake is a metre or two deep where one stands by it: looked down into, its bed of slabs and brown
         # silt shows, less and less the flatter the look
         seen = math_node(nt, 'EXPONENT', math_node(nt, 'DIVIDE', vmath(nt, 'LENGTH', pos), -7.))
-        slabs = vmath(nt, 'MULTIPLY', scanned(nt, pos, 'gray_rocks_diff_2k.jpg', 3.4, proj='FLAT'), (.45, .37, .25))
+        slabs = vmath(nt, 'MULTIPLY', scanned(nt, pos, 'gray_rocks_diff_2k.jpg', 3.4, proj='FLAT'), (.72, .56, .36))
         pn = new(nt, 'ShaderNodeTexNoise'); pn.inputs['Scale'].default_value = .25; pn.inputs['Detail'].default_value = 5.; link(nt, pos, pn.inputs['Vector'])
         part = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, pn.outputs['Factor'], part.inputs['Value'])
         part.inputs['From Min'].default_value = .34; part.inputs['From Max'].default_value = .54
         silt = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, part.outputs['Result'], silt.inputs['Factor'])
-        silt.inputs['B'].default_value = (.075, .06, .036, 1); link(nt, slabs, silt.inputs['A'])
+        silt.inputs['B'].default_value = (.11, .083, .047, 1); link(nt, slabs, silt.inputs['A'])
         sn = vmath(nt, 'SCALE', silt.outputs['Result']); link(nt, seen, sn.node.inputs['Scale']); colour = vmath(nt, 'ADD', colour, sn)
     if A.sunel < -6 and not (A.snowline or A.ice):
         # a summer's whole frame is by_moon's (tone); of a winter's only the water has a colour to lose
