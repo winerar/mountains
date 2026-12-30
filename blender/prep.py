@@ -241,26 +241,28 @@ def reeds(g, eye, head, w, fov, want, rng):
     """reeds in the shallows, clumps of them as x, y, z of the foot and the height: along the ponds'
     shores a few metres deep where the camera looks, and the stands set by hand, each [metres right,
     metres ahead, radius, how much deeper than wide, clumps to a square metre and whether they are
-    last year's, dry]. x, y, z of the foot, the height and dry (1) or not"""
+    green (0), last year's (1) or a few stems of those (2)]. x, y, z of the foot, the height and which of the three"""
     if g.det is None: return np.zeros((0, 5), np.float32)
     s, c = math.sin(head), math.cos(head); half = math.tan(math.radians(fov / 2 + 1.5))
     n = 900000; ahead = 60 + 900 * np.sqrt(rng.random(n)); right = (2 * rng.random(n) - 1) * ahead * half
-    r2, a2, old = [], [], [np.zeros(n)]
+    r2, a2, old, low = [], [], [np.zeros(n)], [np.ones(n)]
     for r0, a0, rad, deep, thick, dry in want:
         m = int(thick * math.pi * rad * rad * deep); t = rng.uniform(0, 2 * math.pi, m); q = rad * np.sqrt(rng.random(m))
         rr, aa = r0 + q * np.cos(t), a0 + deep * q * np.sin(t)
-        # a wide stand has holes and a ragged edge
+        # a wide stand has holes and a ragged edge, and is lower and thinner towards it
         hole = np.sin(rr / 2.9 + 2 * np.sin(aa / 7.)) * np.sin(aa / 5.3 + 1.5 * np.sin(rr / 4.1)) + (q / rad) ** 3 * .9
-        ok = (hole < .35) | (rad < 3); r2.append(rr[ok]); a2.append(aa[ok]); old.append(np.full(ok.sum(), float(dry)))
-    k = len(right); right = np.concatenate([right, *r2]); ahead = np.concatenate([ahead, *a2]); old = np.concatenate(old)
+        ok = ((hole < .35) | (rad < 3)) & (rng.random(m) > .7 * (q / rad) ** 2); r2.append(rr[ok]); a2.append(aa[ok]); old.append(np.full(ok.sum(), float(dry))); low.append(1 - .55 * (q[ok] / rad) ** 2)
+    k = len(right); right = np.concatenate([right, *r2]); ahead = np.concatenate([ahead, *a2]); old, low = np.concatenate(old), np.concatenate(low)
     x = eye[0] + ahead * s + right * c; z = eye[2] - ahead * c + right * s
     lw, lv, ls = g.lake(x, z)
     # the belt wanders, thins to gaps where the dam comes down to the water, and stands lower at its edge
-    belt = 7. + 2. * np.sin(right / 11.) + 1.5 * np.sin(right / 4.3 + 1.)
+    wave = np.sin(right / 17. + 1.7 * np.sin(ahead / 60. + right / 41.)); belt = np.maximum(4.5 + 3.5 * wave + 1.5 * np.sin(right / 4.3 + 1.), 2.5)
     keep = (lw > .5) & (ls < belt); keep[k:] = lw[k:] > .5
-    x, z, lv, old = x[keep], z[keep], lv[keep], old[keep]
+    # last year's straw stands among the green in long beds
+    old[:k] = (np.sin(right[:k] / 23. + 2.1 * np.sin(right[:k] / 9.) + ahead[:k] / 31.) + rng.normal(0, .35, k) > .35) * 1.
+    x, z, lv, old, low = x[keep], z[keep], lv[keep], old[keep], low[keep]
     r = np.hypot(x - eye[0], z - eye[2])
-    tall = (1.4 + 1.4 * rng.random(len(x))) * (.8 + .2 * np.sin(x / 7.) * np.sin(z / 5.)) * (1 - old * (.35 + .35 * rng.random(len(x))))
+    tall = low * (1.4 + 1.4 * rng.random(len(x))) * (.8 + .2 * np.sin(x / 7.) * np.sin(z / 5.)) * (.8 + .3 * np.sin(x / 29. + z / 47.)) * (1 - np.minimum(old, 1) * (.35 + .35 * rng.random(len(x))))
     return np.stack([x, lv - .1 - curve(r), z, tall, old], 1).astype(np.float32)
 
 def plain_trees(g, data, dem, eye, head, fov, rng):
@@ -269,13 +271,14 @@ def plain_trees(g, data, dem, eye, head, fov, rng):
     and kind (0 a poplar, 1 a broad crown)"""
     cv = np.asarray(Image.open(os.path.join(data, dem + '-cover.png')).convert('L')); k = cv.shape[1] / g.meta['w']
     out = []; half = math.radians(fov / 2 + 2)
-    for _ in range(420):
-        r = 700 * (16000 / 700) ** rng.random(); a = head + rng.uniform(-half, half)
+    for _ in range(70):
+        # none by the ponds: there it is all reeds and steppe
+        r = 2500 * (16000 / 2500) ** rng.random(); a = head + rng.uniform(-half, half)
         x, z = eye[0] + r * math.sin(a), eye[2] - r * math.cos(a)
-        row = rng.random() < .3
+        row = rng.random() < .2
         if row:
             # the fields lie along the valley, their edges two ways
-            t = math.radians(38) + (math.pi / 2 if rng.random() < .35 else 0); n = int(rng.integers(12, 60)); u = np.arange(n) * rng.uniform(3., 7.)
+            t = math.radians(38) + (math.pi / 2 if rng.random() < .35 else 0); n = int(rng.integers(5, 18)); u = np.arange(n) * rng.uniform(3., 7.)
             px = x + u * math.cos(t) + rng.normal(0, .5, n); pz = z + u * math.sin(t) + rng.normal(0, .5, n)
             hh = rng.uniform(9, 19) * rng.uniform(.75, 1.1, n); kind = np.full(n, 0. if rng.random() < .4 else 1.)
         else:

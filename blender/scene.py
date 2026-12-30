@@ -200,8 +200,8 @@ def sky_colour(nt, d):
         lp = new(nt, 'ShaderNodeLightPath'); m = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, math_node(nt, 'MAXIMUM', lp.outputs['Is Camera Ray'], lp.outputs['Is Glossy Ray']), m.inputs['Factor'])
         link(nt, gold, m.inputs['A']); link(nt, pale, m.inputs['B']); c = m.outputs['Result']
     else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
-    belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
-    return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
+    belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.3 * k) if A.hazetop else .75 * k, 0.))
+    return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.52, .95, .76) if A.hazetop else (2.2, .66, .72)), (.2, (.92, .94, 1.2) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
 
 def under_deck(nt, d):
     """the light of a closed deck of clouds from d: brightest overhead, a third of that at the horizon
@@ -219,6 +219,10 @@ def under_deck(nt, d):
     for i, k in enumerate((.95 - .08 * low, 1. - .01 * low, 1.07 + .1 * low)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
     return c.outputs[0]
 
+CLEAN = (1.85, 2.5, 2.9)    # the clean air's own light, to the sky's a third of the way up
+CLEAN_LOW = (.62, .68, .82)  # and with the sun at the horizon, whose own warm light is still on the slopes
+CLEAN_REACH = 75000.       # metres in which it dims to a third
+
 def air(nt, surface):
     """the air between: what the surface sends, dimmed with distance, and the sky low over the
     horizon in the same direction in its place"""
@@ -232,6 +236,19 @@ def air(nt, surface):
         q = math_node(nt, 'DIVIDE', math_node(nt, 'MAXIMUM', hs.outputs[2], 1.), A.hazetop)
         d = math_node(nt, 'MULTIPLY', d, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', 1., math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', q, -1.))), q))
     t = math_node(nt, 'EXPONENT', math_node(nt, 'MULTIPLY', d, -A.haze / 36000.))
+    if A.hazetop:
+        # and over the dust the clean air itself, which goes as high as any summit: over forty kilometres it
+        # lays its blue on all that is dark and takes little from the snow
+        cs = new(nt, 'ShaderNodeSeparateXYZ'); clean = new(nt, 'ShaderNodeEmission', Strength=A.dim)
+        link(nt, geo.outputs['Incoming'], cs.inputs[0]); up = new(nt, 'ShaderNodeCombineXYZ')
+        link(nt, math_node(nt, 'MULTIPLY', cs.outputs[0], -1.), up.inputs[0]); link(nt, math_node(nt, 'MULTIPLY', cs.outputs[1], -1.), up.inputs[1]); up.inputs[2].default_value = .35
+        link(nt, vmath(nt, 'MULTIPLY', (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', up.outputs[0])), CLEAN if A.sunel > 5 else CLEAN_LOW), clean.inputs['Color'])
+        over = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'SUBTRACT', 1., math_node(nt, 'EXPONENT', math_node(nt, 'DIVIDE', cam.outputs['View Distance'], -CLEAN_REACH))), over.inputs[0])
+        # low down the dust hides most of it
+        low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, hs.outputs[2], low.inputs['Value'])
+        for f, v in (('From Min', 0.), ('From Max', 1100.), ('To Min', .3), ('To Max', 1.)): low.inputs[f].default_value = v
+        link(nt, math_node(nt, 'MULTIPLY', over.inputs[0].links[0].from_socket, low.outputs['Result']), over.inputs[0])
+        link(nt, surface, over.inputs[1]); link(nt, clean.outputs[0], over.inputs[2]); surface = over.outputs[0]
     fog = math_node(nt, 'SUBTRACT', 1., t)
     ray = vmath(nt, 'SCALE', geo.outputs['Incoming']); ray.node.inputs['Scale'].default_value = -1
     sep = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, ray, sep.inputs[0])
@@ -240,7 +257,10 @@ def air(nt, surface):
     # a plain's dust with the sun at the horizon lies in the earth's shadow: it has the mauve of the
     # sky higher up, not the glow beside the sun
     link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .17 if A.hazetop and A.sunel < 5 else .03), comb.inputs[2])
-    em = new(nt, 'ShaderNodeEmission', Strength=A.dim); link(nt, (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0])), em.inputs['Color'])
+    em = new(nt, 'ShaderNodeEmission', Strength=A.dim); lit = (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0]))
+    # the dust is the steppe's own, and by day as dun: white as the sky at the horizon it lay on it like a fog
+    if A.hazetop and A.sunel > 5: lit = vmath(nt, 'MULTIPLY', lit, (.68, .46, .3))
+    link(nt, lit, em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
     out = new(nt, 'ShaderNodeOutputMaterial'); link(nt, mix.outputs[0], out.inputs['Surface'])
@@ -353,6 +373,16 @@ def ground_material(near=False):
             m = new(nt, 'ShaderNodeMapRange'); link(nt, zs.outputs[2], m.inputs['Value'])
             for f, v in (('From Min', 8.), ('From Max', 50.), ('To Min', low), ('To Max', high)): m.inputs[f].default_value = v
             link(nt, m.outputs['Result'], hsv.inputs[key])
+        # the plain this side of the slopes is dry steppe, a pinkish straw once the ponds' green is behind
+        dry = new(nt, 'ShaderNodeMix', data_type='RGBA'); dry.inputs['B'].default_value = (.36, .245, .165, 1)
+        def ramp(v, a, b, lo, hi):
+            m = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, v, m.inputs['Value'])
+            for f, c in (('From Min', a), ('From Max', b), ('To Min', lo), ('To Max', hi)): m.inputs[f].default_value = c
+            return m.outputs['Result']
+        link(nt, math_node(nt, 'MULTIPLY', ramp(vmath(nt, 'LENGTH', pos), 700., 3000., 0., .8), ramp(zs.outputs[2], 150., 900., 1., 0.)), dry.inputs['Factor'])
+        # and about them reeds and salty meadow, more yellow than the satellite's grey
+        lush = new(nt, 'ShaderNodeMix', data_type='RGBA'); lush.inputs['Factor'].default_value = .65; link(nt, base, lush.inputs['A']); lush.inputs['B'].default_value = (.24, .22, .07, 1)
+        link(nt, lush.outputs['Result'], dry.inputs['A']); base = dry.outputs['Result']
         # no ground paler than dry clay: a pumice quarry on the slope shone like a patch of snow
         clay = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='DARKEN'); clay.inputs['Factor'].default_value = 1.
         link(nt, base, clay.inputs['A']); clay.inputs['B'].default_value = (.4, .3, .2, 1)
@@ -549,23 +579,26 @@ def ground_material(near=False):
         da = new(nt, 'ShaderNodeAttribute'); da.attribute_name = 'dip'
         # a rib melts out sooner by so much and no more: the summit, the most of a rib there is, keeps its
         # ice; and no gully keeps it more than so far under the line
-        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 10.), -200.), 200.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 900.))
+        lift = math_node(nt, 'ADD', math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', da.outputs['Fac'], 10.), -200.), 200.), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 8., rough=.65), .5), 700.))
         # the edge itself frayed by rocks and runnels, down the slope more than across it
         # and the cap over 4500 m is a glacier's, whole
         lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', alt, A.snowline + 480.), 0.), 1.5))
-        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.01, 9., (1., 1., .15), .75), .5), 1800.))
+        lift = math_node(nt, 'ADD', lift, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.01, 9., (1., 1., .15), .75), .5), 900.))
         left = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, lift), left.inputs['Value'])
-        left.inputs['From Min'].default_value = A.snowline; left.inputs['From Max'].default_value = A.snowline + 90.
+        left.inputs['From Min'].default_value = A.snowline - 200.; left.inputs['From Max'].default_value = A.snowline + 420.
+        # it does not end at a line: patch after patch of it is gone, each no wider than the eye can tell from there
+        patch = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', left.outputs['Result'], math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 8., (1., 1., .5), .75), .5), 1.6)), patch.inputs['Value'])
+        patch.inputs['From Min'].default_value = .4; patch.inputs['From Max'].default_value = .6; left = patch
         # ice and old snow hold on steeper ground than the winter's
         held.inputs['From Min'].default_value = .5; held.inputs['From Max'].default_value = .62
         # the cap's ice hangs on walls the old snow slides off
         ice = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.012, 6., (1., 1., .3), .7), .5), 500.)), ice.inputs['Value'])
-        ice.inputs['From Min'].default_value = A.snowline + 320.; ice.inputs['From Max'].default_value = A.snowline + 480.
+        ice.inputs['From Min'].default_value = A.snowline + 80.; ice.inputs['From Max'].default_value = A.snowline + 330.
         hold = math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', hold, ice.outputs['Result']), left.outputs['Result'])
         if crest is not None:
             # the ribs' crests stand bare in the snow: most of them at its lower edge, few near the top
             bare = new(nt, 'ShaderNodeMapRange'); link(nt, alt, bare.inputs['Value'])
-            for f, v in (('From Min', A.snowline - 100.), ('From Max', A.snowline + 1000.), ('To Min', .3), ('To Max', .74)): bare.inputs[f].default_value = v
+            for f, v in (('From Min', A.snowline - 100.), ('From Max', A.snowline + 900.), ('To Min', .62), ('To Max', 1.2)): bare.inputs[f].default_value = v
             over = math_node(nt, 'SUBTRACT', math_node(nt, 'ADD', crest, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.025, 9., rough=.8), .5), .9)), bare.outputs['Result'])
             gone = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, over, gone.inputs['Value'])
             gone.inputs['From Min'].default_value = 0.; gone.inputs['From Max'].default_value = .06
@@ -573,7 +606,7 @@ def ground_material(near=False):
             # early in the summer white streaks run on down the deepest chutes well under the line, narrower the
             # lower: all the snow the smaller summit has left
             thin = new(nt, 'ShaderNodeMapRange'); link(nt, math_node(nt, 'ADD', alt, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.004, 5.), .5), 300.)), thin.inputs['Value'])
-            for f, v in (('From Min', A.snowline - 620.), ('From Max', A.snowline - 160.), ('To Min', 1.), ('To Max', .66)): thin.inputs[f].default_value = v
+            for f, v in (('From Min', A.snowline - 620.), ('From Max', A.snowline - 160.), ('To Min', 1.), ('To Max', .78)): thin.inputs[f].default_value = v
             deep = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', chute, thin.outputs['Result']), deep.inputs['Value'])
             deep.inputs['From Min'].default_value = 0.; deep.inputs['From Max'].default_value = .04
             hold = math_node(nt, 'MAXIMUM', hold, deep.outputs['Result'])
@@ -585,7 +618,7 @@ def ground_material(near=False):
     sc.inputs['A'].default_value = (.80, .84, .89, 1); sc.inputs['B'].default_value = (.9, .92, .95, 1)
     if A.snowline:
         # a summer's snow is old: coarse grained and dusty, greyer than the winter's
-        sc.inputs['A'].default_value = (.60, .63, .67, 1); sc.inputs['B'].default_value = (.76, .775, .79, 1)
+        sc.inputs['A'].default_value = (.70, .73, .77, 1); sc.inputs['B'].default_value = (.84, .855, .87, 1)
         link(nt, noise(.012, 8., rough=.7), sc.inputs['Factor'])
     if A.dusted: sc.inputs['A'].default_value = (.70, .73, .78, 1); sc.inputs['B'].default_value = (.8, .82, .85, 1)
     link(nt, sc.outputs['Result'], sn.inputs['Base Color'])
@@ -1261,12 +1294,12 @@ def plain_kinds():
     return col
 
 def reed_kinds():
-    """clumps of reeds a metre tall and half that across, five green and five dry: stems, long leaves bending over with the wind
-    and, on one in three, last year's plume"""
+    """clumps of reeds a metre tall and half that across, five green, five dry and five of a few dry stems far
+    apart: stems, broad leaves bending over with the wind and, on one in three, last year's plume"""
     col = bpy.data.collections.new('reed-kinds')
-    green, dry, plume = leaf_material('reed', (.15, .25, .055), .45), leaf_material('reed-dry', (.5, .41, .26), .3), leaf_material('plume', (.3, .22, .15), .4)
-    for v in range(10):
-        last = v >= 5   # last year's: bare straw, the leaves gone
+    green, dry, plume = leaf_material('reed', (.17, .25, .05), .45), leaf_material('reed-dry', (.55, .42, .23), .3), leaf_material('plume', (.44, .25, .1), .4)
+    for v in range(15):
+        last = v >= 5; few = v >= 10   # last year's: bare straw, the leaves gone
         rng = np.random.default_rng(500 + v); parts = {0: [], 1: [], 2: []}; strand = {0: [], 1: [], 2: []}; now = 1
         def blade(root, to, bend, w, m, n=5, stem=False):
             """a strip from root along to, its tip pulled over by bend, w to either side at its foot. A stem is two
@@ -1276,17 +1309,18 @@ def reed_kinds():
             for s in (side, np.cross(to, side) / np.linalg.norm(to)) if stem else (side,):
                 q = s * w * (1 - t ** 2 * (.4 if stem else .9))
                 for i in range(n): parts[m].append([c[i] - q[i], c[i] + q[i], c[i + 1] + q[i + 1], c[i + 1] - q[i + 1]]); strand[m].append(now)
-        for k in range(26):
+        for k in range(18 if few else 26):
             now = 1 + k % STRANDS
-            a, q = rng.uniform(0, 2 * math.pi), .24 * math.sqrt(rng.random()); root = np.array([q * math.cos(a), q * math.sin(a), 0.])
-            H = rng.uniform(.65, 1.); lean = np.array([rng.normal(.02 if last else .14, .05), rng.normal(0, .05), H]); old = last or rng.random() < .15
-            blade(root, lean, np.array([.02 if last else .12, 0, 0]), .003, int(old), stem=True)
-            for t in np.arange(.2, .97, .11) if not last else (.4, .7):
-                f = rng.uniform(0, 2 * math.pi); L = rng.uniform(.18, .32) if not last else .08
-                blade(root + lean * t, np.array([L * .5 * math.cos(f) + (.02 if last else .13), L * .6 * math.sin(f), L * .8]), np.array([.14, 0, -L * .6]), .0068, int(old or rng.random() < .06), 4)
+            a, q = rng.uniform(0, 2 * math.pi), .24 * (4. if few else 1.) * math.sqrt(rng.random()); root = np.array([q * math.cos(a), q * math.sin(a), 0.])
+            H = rng.uniform(.25 if few else .65, 1.); lean = np.array([rng.normal(.02 if last else .14, .13 if few else .05), rng.normal(0, .13 if few else .05), H]); old = last or rng.random() < .24
+            blade(root, lean, np.array([.02 if last else .12, 0, 0]), .0055 if few else .003, int(old), stem=True)
+            for t in np.arange(.2, .97, .13) if not last else (.4, .7):
+                f = rng.uniform(0, 2 * math.pi); L = rng.uniform(.2, .38) if not last else .08
+                blade(root + lean * t, np.array([L * .5 * math.cos(f) + (.02 if last else .13), L * .6 * math.sin(f), L * .8]), np.array([.14, 0, -L * .6]), .0115 if not last else .006, int(old or rng.random() < .08), 4)
             if rng.random() < (.12 if last else .3):
                 top = root + lean + np.array([.02 if last else .12, 0, 0])
-                for _ in range(16): blade(top - (0, 0, rng.uniform(0, .1)), np.array([rng.normal(.02, .015), rng.normal(0, .012), .07]), np.array([.02, 0, -.02]), .003, 2, 2)
+                # a brush hanging to the side the wind blows
+                for q in rng.random(26): blade(top + (.01 * q, 0, -.13 * q), np.array([rng.normal(.022, .014), rng.normal(0, .014), .075 - .03 * q]), np.array([.035, 0, -.035]), .0042, 2, 2)
         quads(f'r{v:02d}', col, [(np.array(parts[m]), mm) for m, mm in enumerate((green, dry, plume)) if parts[m]])
         col.objects[f'r{v:02d}'].data.attributes.new('strand', 'FLOAT', 'FACE').data.foreach_set('value', np.array(sum((strand[m] for m in range(3)), []), np.float32))
     return col
