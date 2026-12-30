@@ -381,7 +381,7 @@ def ground_material(near=False):
         laid = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, wn.outputs[2], laid.inputs['Value'])
         laid.inputs['From Min'].default_value = .42; laid.inputs['From Max'].default_value = .72
         plain = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, laid.outputs['Result'], plain.inputs['Factor'])
-        plain.inputs['A'].default_value = (.2, .18, .16, 1); link(nt, base, plain.inputs['B']); link(nt, plain.outputs['Result'], hsv.inputs['Color'])
+        plain.inputs['A'].default_value = (.19, .172, .154, 1); link(nt, base, plain.inputs['B']); link(nt, plain.outputs['Result'], hsv.inputs['Color'])
         # wet and cold beside new snow the gneiss is a dark grey brown, not the dry summer's sand
         hsv.inputs['Saturation'].default_value = .4; hsv.inputs['Value'].default_value = .3
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
@@ -398,10 +398,11 @@ def ground_material(near=False):
         beds = noise(.011, 7., (.3, .3, 3.2), .62)
         shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'ADD', .3, math_node(nt, 'MULTIPLY', beds, 1.4)))
         # and what breaks them up, cracks and buttresses at the size a pixel shows from the lake: scanned cliffs
-        crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg')) for n, size, deep in (('marble_cliff_02', 190., 14.), ('rock_face_03', 70., 6.))]
+        # (their mean as linear light, as the texture gives it: mean_grey's is the file's own, twice as bright)
+        crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg') ** 2.2) for n, size, deep in (('marble_cliff_02', 420., 60.), ('rock_face_03', 150., 20.))]
         for n, size, _, mean in crags:
             g = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, n + '_diff_2k.jpg', size), g.inputs[0])
-            shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'DIVIDE', g.outputs[0], mean), .4), 1.7))
+            shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'POWER', math_node(nt, 'DIVIDE', g.outputs[0], mean), 1.3), .25), 2.2))
     sh3 = new(nt, 'ShaderNodeCombineXYZ')
     for i in range(3): link(nt, shade, sh3.inputs[i])
     rc = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); rc.inputs['Factor'].default_value = 1.
@@ -454,14 +455,17 @@ def ground_material(near=False):
         fade = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, edge, fade.inputs['Value'])
         fade.inputs['From Min'].default_value = 0.; fade.inputs['From Max'].default_value = .04
         survey = math_node(nt, 'MULTIPLY', resid, fade.outputs['Result'])
-        if A.dusted: survey = math_node(nt, 'MULTIPLY', survey, laid.outputs['Result'])
+        if A.dusted: survey = math_node(nt, 'MULTIPLY', survey, math_node(nt, 'MAXIMUM', laid.outputs['Result'], .2))
     relief = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', grain, 2.), math_node(nt, 'MULTIPLY', blocks, .8))
     relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', noise(1.5, 6.), .25))
     if A.dusted:
         big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
         tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
+        rough = 0.
         for n, size, deep, _ in crags:
-            relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', scanned(nt, pos, n + '_disp_2k.png', size, color=False), math_node(nt, 'SUBTRACT', 1., here.outputs['Result'])), deep))
+            rough = math_node(nt, 'ADD', rough, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', scanned(nt, pos, n + '_disp_2k.png', size, color=False), mean_grey(n + '_disp_2k.png', False)), deep))
+        rough = math_node(nt, 'MULTIPLY', rough, math_node(nt, 'SUBTRACT', 1., here.outputs['Result']))
+        relief = math_node(nt, 'ADD', relief, rough)
         relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', tops, here.outputs['Result']), 7.))
     # the survey's relief turns the snow too; the rock's own grain only its light: by the grain the
     # snow flickered from pixel to pixel, a grey salt over the slopes
@@ -522,6 +526,10 @@ def ground_material(near=False):
         south = math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', sep.outputs[1], -1.), 0.)
         stuck = math_node(nt, 'ADD', math_node(nt, 'SUBTRACT', sep.outputs[2], math_node(nt, 'MULTIPLY', south, .45)),
                           math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', beds, .5), .9), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', streaks, .5), .6)))
+        # and on a wall, wherever a crag juts out of it far enough to hold some
+        shelf = new(nt, 'ShaderNodeBump'); shelf.inputs['Distance'].default_value = 1.; link(nt, rough, shelf.inputs['Height'])
+        sh = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, shelf.outputs['Normal'], sh.inputs[0]); fl = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], fl.inputs[0])
+        stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', sh.outputs[2], fl.outputs[2]), math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.006, 5., rough=.65), .42), 1.6), 0.)))
         high = ramp(stuck, .4, .52)
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them

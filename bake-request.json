@@ -1,1 +1,1 @@
-{"id": "riffelsee-dusted-5", "blender": {"place": "riffelsee", "frames": [{"name": "rd5", "time": "day", "samples": 64, "scale": 100, "crop": "0,680,1440,760"}]}}
+{"id": "riffelsee-dusted-6", "blender": {"place": "riffelsee", "frames": [{"name": "rd6", "time": "day", "samples": 64, "scale": 70}, {"name": "rs6", "time": "sunrise", "samples": 48, "scale": 70}]}}
