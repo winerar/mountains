@@ -219,7 +219,7 @@ def under_deck(nt, d):
     for i, k in enumerate((.95 - .08 * low, 1. - .01 * low, 1.07 + .1 * low)): link(nt, math_node(nt, 'MULTIPLY', l, k), c.inputs[i])
     return c.outputs[0]
 
-CLEAN = (1.85, 2.5, 2.9)    # the clean air's own light, to the sky's a third of the way up
+CLEAN = (2.05, 2.75, 3.2)   # the clean air's own light, to the sky's a third of the way up
 CLEAN_LOW = (.62, .68, .82)  # and with the sun at the horizon, whose own warm light is still on the slopes
 CLEAN_REACH = 75000.       # metres in which it dims to a third
 
@@ -618,7 +618,7 @@ def ground_material(near=False):
     sc.inputs['A'].default_value = (.80, .84, .89, 1); sc.inputs['B'].default_value = (.9, .92, .95, 1)
     if A.snowline:
         # a summer's snow is old: coarse grained and dusty, greyer than the winter's
-        sc.inputs['A'].default_value = (.70, .73, .77, 1); sc.inputs['B'].default_value = (.84, .855, .87, 1)
+        sc.inputs['A'].default_value = (.80, .82, .85, 1); sc.inputs['B'].default_value = (.92, .93, .94, 1)
         link(nt, noise(.012, 8., rough=.7), sc.inputs['Factor'])
     if A.dusted: sc.inputs['A'].default_value = (.70, .73, .78, 1); sc.inputs['B'].default_value = (.8, .82, .85, 1)
     link(nt, sc.outputs['Result'], sn.inputs['Base Color'])
