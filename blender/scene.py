@@ -242,7 +242,7 @@ def air(nt, surface):
         cs = new(nt, 'ShaderNodeSeparateXYZ'); clean = new(nt, 'ShaderNodeEmission', Strength=A.dim)
         link(nt, geo.outputs['Incoming'], cs.inputs[0]); up = new(nt, 'ShaderNodeCombineXYZ')
         link(nt, math_node(nt, 'MULTIPLY', cs.outputs[0], -1.), up.inputs[0]); link(nt, math_node(nt, 'MULTIPLY', cs.outputs[1], -1.), up.inputs[1]); up.inputs[2].default_value = .35
-        link(nt, vmath(nt, 'MULTIPLY', (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', up.outputs[0])), CLEAN if A.sunel > 5 else CLEAN_LOW), clean.inputs['Color'])
+        link(nt, vmath(nt, 'MULTIPLY', (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', up.outputs[0])), CLEAN if A.sunel > 5 and not A.overcast else CLEAN_LOW), clean.inputs['Color'])
         over = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'SUBTRACT', 1., math_node(nt, 'EXPONENT', math_node(nt, 'DIVIDE', cam.outputs['View Distance'], -CLEAN_REACH))), over.inputs[0])
         # low down the dust hides most of it
         low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, hs.outputs[2], low.inputs['Value'])
@@ -259,7 +259,8 @@ def air(nt, surface):
     link(nt, math_node(nt, 'MAXIMUM', sep.outputs[2], .17 if A.hazetop and A.sunel < 5 else .03), comb.inputs[2])
     em = new(nt, 'ShaderNodeEmission', Strength=A.dim); lit = (under_deck if A.overcast else sky_colour)(nt, vmath(nt, 'NORMALIZE', comb.outputs[0]))
     # the dust is the steppe's own, and by day as dun: white as the sky at the horizon it lay on it like a fog
-    if A.hazetop and A.sunel > 5: lit = vmath(nt, 'MULTIPLY', lit, (.68, .46, .3))
+    # (but not under a closed deck, whose own light is as grey as they come: there it was a brown smog)
+    if A.hazetop and A.sunel > 5: lit = vmath(nt, 'MULTIPLY', lit, (.92, .88, .84) if A.overcast else (.68, .46, .3))
     link(nt, lit, em.inputs['Color'])
     mix = new(nt, 'ShaderNodeMixShader'); link(nt, fog, mix.inputs[0])
     link(nt, surface, mix.inputs[1]); link(nt, em.outputs[0], mix.inputs[2])
@@ -2132,7 +2133,8 @@ def reeds():
     T = P['reeds']; i = np.arange(len(T)); near = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2]) < 60; kinds = reed_kinds()
     # all bent the wind's way. The nearest are drawn apart (stand), the farther half of them and the nearer
     far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2]); far = near & (far > np.median(far[near])) if near.any() else near
-    for name, k in (('reeds', ~near), ('stand0', far), ('stand1', near & ~far)):
+    few = T[:, 4] > 1.5
+    for name, k in (('reeds', ~near & ~few), ('sparse', few), ('stand0', far), ('stand1', near & ~far)):
         if k.any(): scatter(name, T[k], i[k], np.ones(k.sum()), i[k] % 5 + 5 * T[k, 4].astype(int), kinds, turn=.9)
     if near.any():
         for ob in standing(): ob.hide_render = True
@@ -2400,6 +2402,9 @@ def depth():
     water is a mirror, as in the renderer: its pixel is as far as the reflected ray goes, and marked
     blue for the phone's live ripples: 128 where all of it shows the sky, up to 255 all land"""
     sc = bpy.context.scene; device()
+    # a stem far narrower than a pixel is the water's: by the one ray through each middle half of its pixels
+    # were near and half far, and a fog left it as pepper on the lake
+    if 'sparse' in bpy.data.objects: bpy.data.objects['sparse'].hide_render = True
     lv = P['fine_sheet'] if 'fine_sheet' in P else np.full((1, 1), np.nan)
     rows = np.nonzero(~np.isnan(lv).all(1))[0]
     L = float(np.nanmedian(lv[rows[0]]) - EYE[1]) if len(rows) else 0.
