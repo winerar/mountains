@@ -27,7 +27,7 @@
       "overcast": "sunaz=160&sunel=26&haze=0.8&overcast=1",
       "sunrise": "sunaz=80&sunel=0.3&ridge=4200,18000&haze=1.3",
       "overcastsunrise": "sunaz=80&sunel=0.3&haze=1.5&overcast=1",
-      "evening": "sunaz=262&sunel=0.8&haze=1.8",
+      "evening": "sunaz=262&sunel=0.8&haze=0.9",
       "overcastevening": "sunaz=262&sunel=0.8&haze=1.5&overcast=1",
       "twilight": "sunaz=240&sunel=-4.5&haze=0.6",
       "night": "sunaz=240&sunel=-18&haze=0.4&moon=0.006"

@@ -192,6 +192,9 @@ def sky_colour(nt, d):
         # among high mountains the horizon is out of sight: the fire stands up behind the peaks
         c = tinted(c, [(0., (2.9, .8, .1)), (.2, (2.7, .86, .25)), (.32, (2., .84, .62)), (.46, (1.05, .8, 1.1)), (.72, (.4, .6, 1.25))],
                    math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .6)
+    elif A.dusted:
+        # in the clear cold air after a snowfall it is no fire: a pale peach over the ridges, rose above it
+        c = tinted(c, [(0., (2.2, .95, .55)), (.14, (2., .82, .72)), (.3, (1.5, .78, 1.)), (.5, (.9, .82, 1.35))], sunny, .6)
     else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
     belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
     return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
@@ -436,6 +439,10 @@ def ground_material(near=False):
         survey = math_node(nt, 'MULTIPLY', resid, fade.outputs['Result'])
     relief = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', grain, 2.), math_node(nt, 'MULTIPLY', blocks, .8))
     relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', noise(1.5, 6.), .25))
+    if A.dusted:
+        big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
+        tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
+        relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', tops, here.outputs['Result']), 7.))
     # the survey's relief turns the snow too; the rock's own grain only its light: by the grain the
     # snow flickered from pixel to pixel, a grey salt over the slopes
     landN = geo.outputs['Normal']
@@ -498,10 +505,9 @@ def ground_material(near=False):
         high = ramp(stuck, .4, .52)
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them
-        big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
-        tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
-        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .74, .97, .36, .74), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.02, 5.), .5), .9))
-        low = ramp(math_node(nt, 'SUBTRACT', depth, tops), -.02, .05)
+        # (half of the scan's stones are higher than .4, one in twenty than .54)
+        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .72, .97, .33, .46), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.65), .5), .6))
+        low = ramp(math_node(nt, 'SUBTRACT', depth, tops), -.01, .02)
         hold = blend(ramp(far, 1800., 3500.), low, high)
     # the snow stops a hand over the open water: the wave wash and the warmth of the lake keep its
     # edge bare
@@ -1472,10 +1478,10 @@ def water_material():
         # the lake is a metre or two deep where one stands by it: looked down into, its bed of slabs and brown
         # silt shows, less and less the flatter the look
         seen = math_node(nt, 'EXPONENT', math_node(nt, 'DIVIDE', vmath(nt, 'LENGTH', pos), -7.))
-        slabs = vmath(nt, 'MULTIPLY', scanned(nt, pos, 'gray_rocks_diff_2k.jpg', 6., proj='FLAT'), (.62, .5, .32))
+        slabs = vmath(nt, 'MULTIPLY', scanned(nt, pos, 'gray_rocks_diff_2k.jpg', 3.4, proj='FLAT'), (.45, .37, .25))
         pn = new(nt, 'ShaderNodeTexNoise'); pn.inputs['Scale'].default_value = .25; pn.inputs['Detail'].default_value = 5.; link(nt, pos, pn.inputs['Vector'])
         part = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, pn.outputs['Factor'], part.inputs['Value'])
-        part.inputs['From Min'].default_value = .42; part.inputs['From Max'].default_value = .62
+        part.inputs['From Min'].default_value = .34; part.inputs['From Max'].default_value = .54
         silt = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, part.outputs['Result'], silt.inputs['Factor'])
         silt.inputs['B'].default_value = (.075, .06, .036, 1); link(nt, slabs, silt.inputs['A'])
         sn = vmath(nt, 'SCALE', silt.outputs['Result']); link(nt, seen, sn.node.inputs['Scale']); colour = vmath(nt, 'ADD', colour, sn)

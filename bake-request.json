@@ -1,1 +1,1 @@
-{"id": "riffelsee-dusted-1", "blender": {"place": "riffelsee", "frames": [{"name": "rd1", "time": "day", "samples": 64, "scale": 70}, {"name": "rs1", "time": "sunrise", "samples": 48, "scale": 50}, {"name": "re1", "time": "evening", "samples": 48, "scale": 50}]}}
+{"id": "riffelsee-dusted-2", "blender": {"place": "riffelsee", "frames": [{"name": "rd2", "time": "day", "samples": 64, "scale": 70}, {"name": "rs2", "time": "sunrise", "samples": 48, "scale": 50}, {"name": "re2", "time": "evening", "samples": 48, "scale": 50}]}}
