@@ -375,6 +375,13 @@ def ground_material(near=False):
             leaf = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, crowns.outputs['Distance'], leaf.inputs['Factor'])
             leaf.inputs['A'].default_value = (.12, .17, .015, 1); leaf.inputs['B'].default_value = (.025, .04, .006, 1)
     if A.dusted:
+        # a photograph and a map of heights, both taken from above, run down a wall in long hairs, a
+        # texel each: where it is that steep the rock has its own colour and its own relief
+        wn = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], wn.inputs[0])
+        laid = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, wn.outputs[2], laid.inputs['Value'])
+        laid.inputs['From Min'].default_value = .42; laid.inputs['From Max'].default_value = .72
+        plain = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, laid.outputs['Result'], plain.inputs['Factor'])
+        plain.inputs['A'].default_value = (.2, .18, .16, 1); link(nt, base, plain.inputs['B']); link(nt, plain.outputs['Result'], hsv.inputs['Color'])
         # wet and cold beside new snow the gneiss is a dark grey brown, not the dry summer's sand
         hsv.inputs['Saturation'].default_value = .4; hsv.inputs['Value'].default_value = .3
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
@@ -447,6 +454,7 @@ def ground_material(near=False):
         fade = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, edge, fade.inputs['Value'])
         fade.inputs['From Min'].default_value = 0.; fade.inputs['From Max'].default_value = .04
         survey = math_node(nt, 'MULTIPLY', resid, fade.outputs['Result'])
+        if A.dusted: survey = math_node(nt, 'MULTIPLY', survey, laid.outputs['Result'])
     relief = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', grain, 2.), math_node(nt, 'MULTIPLY', blocks, .8))
     relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', noise(1.5, 6.), .25))
     if A.dusted:
