@@ -194,7 +194,11 @@ def sky_colour(nt, d):
                    math_node(nt, 'MULTIPLY', step(to, 0., .8), min(1., 1.35 * k)), .6)
     elif A.dusted:
         # in the clear cold air after a snowfall it is no fire: a pale peach over the ridges, rose above it
-        c = tinted(c, [(0., (2.35, .88, .6)), (.14, (2.15, .74, .82)), (.3, (1.6, .72, 1.08)), (.5, (.9, .82, 1.35))], sunny, .6)
+        pale = tinted(c, [(0., (2.35, .88, .6)), (.14, (2.15, .74, .82)), (.3, (1.6, .72, 1.08)), (.5, (.9, .82, 1.35))], sunny, .6)
+        # what it sends to the summits is the low sun's gold all the same: the peach on them was no sunrise
+        gold = tinted(c, [(0., (2.85, .82, .16)), (.12, (2.6, .68, .3)), (.3, (1.8, .64, .8)), (.5, (1., .8, 1.3))], sunny, .6)
+        lp = new(nt, 'ShaderNodeLightPath'); m = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, math_node(nt, 'MAXIMUM', lp.outputs['Is Camera Ray'], lp.outputs['Is Glossy Ray']), m.inputs['Factor'])
+        link(nt, gold, m.inputs['A']); link(nt, pale, m.inputs['B']); c = m.outputs['Result']
     else: c = tinted(c, [(0., (2.9, .8, .1)), (.12, (2.7, .62, .2)), (.3, (1.9, .6, .7)), (.5, (1.1, .8, 1.3))], sunny, .55)
     belt = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', step(to, -.3, -.8), step(up, .0, .06, .9 if A.hazetop else .35, 1.)), step(up, .1, .42, min(1., 1.6 * k) if A.hazetop else .75 * k, 0.))
     return tinted(c, [(0., (.75, .85, 1.35)), (.07, (1.75, .74, .8) if A.hazetop else (2.2, .66, .72)), (.2, (1.05, .85, 1.15) if A.hazetop else (1.7, .66, 1.05)), (.42, (.75, .85, 1.5))], belt, .7)
@@ -374,7 +378,8 @@ def ground_material(near=False):
         # wet and cold beside new snow the gneiss is a dark grey brown, not the dry summer's sand
         hsv.inputs['Saturation'].default_value = .4; hsv.inputs['Value'].default_value = .3
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
-    streaks = noise(.06, 8., (1., 1., .12))          # and the water's streaks hang down
+    # and the water's streaks hang down (fine and long over the whole of a wall in the snow they were a fur on it)
+    streaks = noise(.05, 6., (1., 1., .4)) if A.dusted else noise(.06, 8., (1., 1., .12))
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
     link(nt, pos, vor.inputs['Vector'])
     blocks = math_node(nt, 'MINIMUM', math_node(nt, 'MULTIPLY', vor.outputs['Distance'], 6.), 1.)
@@ -385,6 +390,11 @@ def ground_material(near=False):
         # the beds the great faces are built of, tens of metres thick and seen right across them
         beds = noise(.011, 7., (.3, .3, 3.2), .62)
         shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'ADD', .3, math_node(nt, 'MULTIPLY', beds, 1.4)))
+        # and what breaks them up, cracks and buttresses at the size a pixel shows from the lake: scanned cliffs
+        crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg')) for n, size, deep in (('marble_cliff_02', 190., 14.), ('rock_face_03', 70., 6.))]
+        for n, size, _, mean in crags:
+            g = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, n + '_diff_2k.jpg', size), g.inputs[0])
+            shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'DIVIDE', g.outputs[0], mean), .4), 1.7))
     sh3 = new(nt, 'ShaderNodeCombineXYZ')
     for i in range(3): link(nt, shade, sh3.inputs[i])
     rc = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); rc.inputs['Factor'].default_value = 1.
@@ -442,6 +452,8 @@ def ground_material(near=False):
     if A.dusted:
         big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
         tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
+        for n, size, deep, _ in crags:
+            relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', scanned(nt, pos, n + '_disp_2k.png', size, color=False), math_node(nt, 'SUBTRACT', 1., here.outputs['Result'])), deep))
         relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', tops, here.outputs['Result']), 7.))
     # the survey's relief turns the snow too; the rock's own grain only its light: by the grain the
     # snow flickered from pixel to pixel, a grey salt over the slopes
@@ -506,7 +518,7 @@ def ground_material(near=False):
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them
         # (half of the scan's stones are higher than .4, one in twenty than .54)
-        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .72, .97, .305, .46), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.65), .5), .6))
+        depth = math_node(nt, 'ADD', ramp(sep.outputs[2], .72, .97, .275, .46), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.03, 6., rough=.65), .5), .6))
         low = ramp(math_node(nt, 'SUBTRACT', depth, tops), -.01, .02)
         hold = blend(ramp(far, 1800., 3500.), low, high)
     # the snow stops a hand over the open water: the wave wash and the warmth of the lake keep its
