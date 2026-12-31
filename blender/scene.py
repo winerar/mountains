@@ -438,6 +438,10 @@ def ground_material(near=False):
         # the beds the great faces are built of, tens of metres thick and seen right across them
         beds = noise(.011, 7., (.3, .3, 3.2), .62)
         shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'ADD', .3, math_node(nt, 'MULTIPLY', beds, 1.4)))
+        if winter:
+            # and in the cliffs a kilometre or two off, the courses these are laid in, some metres each
+            course = noise(.05, 6., (.18, .18, 3.), .6)
+            shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MAXIMUM', math_node(nt, 'ADD', -.6, math_node(nt, 'MULTIPLY', course, 3.2)), .3))
         # and what breaks them up, cracks and buttresses at the size a pixel shows from the lake: scanned cliffs
         # (their mean as linear light, as the texture gives it: mean_grey's is the file's own, twice as bright)
         crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg') ** 2.2) for n, size, deep in (('marble_cliff_02', 420., 60.), ('rock_face_03', 150., 20.)) + ((('marble_cliff_04', 60., 9.),) if winter else ())]
@@ -504,6 +508,7 @@ def ground_material(near=False):
         for n, size, deep, _ in crags:
             rough = math_node(nt, 'ADD', rough, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', scanned(nt, pos, n + '_disp_2k.png', size, color=False), mean_grey(n + '_disp_2k.png', False)), deep))
         if A.dusted: rough = math_node(nt, 'MULTIPLY', rough, math_node(nt, 'SUBTRACT', 1., here.outputs['Result']))
+        if winter: rough = math_node(nt, 'ADD', rough, math_node(nt, 'MULTIPLY', course, 14.))
         relief = math_node(nt, 'ADD', relief, rough)
     if A.dusted:
         big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
@@ -572,6 +577,12 @@ def ground_material(near=False):
         shelf = new(nt, 'ShaderNodeBump'); shelf.inputs['Distance'].default_value = 1.; link(nt, rough, shelf.inputs['Height'])
         sh = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, shelf.outputs['Normal'], sh.inputs[0]); fl = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], fl.inputs[0])
         stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', sh.outputs[2], fl.outputs[2]), math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.006, 5., rough=.65), .42), 1.6), 0.)))
+        if winter:
+            # a course's top is a ledge, and white, on all but the sheer; and all over the slopes the rock
+            # comes through in patches, more of them the steeper
+            stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', course, .5), 1.7))
+            patch = ramp(noise(.022, 9., (1., 1., 1.6), .72), .5, .62)
+            stuck = math_node(nt, 'SUBTRACT', stuck, math_node(nt, 'MULTIPLY', patch, ramp(sep.outputs[2], .93, .7, 0., .42)))
         high = ramp(stuck, .4, .52); hold = high
     if A.dusted:
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
