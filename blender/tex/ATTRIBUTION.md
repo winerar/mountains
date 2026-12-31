@@ -5,7 +5,7 @@ Each texture keeps its source's licence; those from CC BY-SA sources are shared 
 
 | texture | source | author | licence |
 |---|---|---|---|
-| window.png, rail.png | [Zermatt Chalets.jpg](https://commons.wikimedia.org/wiki/File:Zermatt_Chalets.jpg) | Mikhail Hanief | CC BY-SA 4.0 |
+| rail.png | [Zermatt Chalets.jpg](https://commons.wikimedia.org/wiki/File:Zermatt_Chalets.jpg) | Mikhail Hanief | CC BY-SA 4.0 |
 
 ## Scanned materials (ph/)
 

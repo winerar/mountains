@@ -1000,11 +1000,13 @@ def wall_material():
     link(nt, sc3.outputs[0], stain.inputs['Vector'])
     plaster = scale(ramp.outputs['Color'], math_node(nt, 'SUBTRACT', 1., math_node(nt, 'MULTIPLY', math_node(nt, 'MAXIMUM', math_node(nt, 'SUBTRACT', stain.outputs['Factor'], .5), 0.), .4)))
     # the render's own trowelled grain, a shade either way
-    plaster = scale(plaster, math_node(nt, 'ADD', .75, math_node(nt, 'MULTIPLY', grey(pl_c, .1727), .25)))
+    plaster = scale(plaster, math_node(nt, 'ADD', .94, math_node(nt, 'MULTIPLY', grey(pl_c, .1727), .06)))
     base = pick(plinth, stone, plaster)
     low = math_node(nt, 'LESS_THAN', v, wfrom)
     col = pick(low, wood, base)
     col = pick(is_kind(3), col, stone)
+    # (the scan's relief held back: over a white wall its metre showed as a grid)
+    geo = new(nt, 'ShaderNodeNewGeometry'); pl_n = vmath(nt, 'NORMALIZE', vmath(nt, 'ADD', vmath(nt, 'MULTIPLY', pl_n, (.25, .25, .25)), vmath(nt, 'MULTIPLY', geo.outputs['Normal'], (.75, .75, .75))))
     nrm = vpick(is_kind(3), vpick(low, wood_n, vpick(plinth, st_n, pl_n)), st_n)
     rgh = fpick(is_kind(3), fpick(low, wood_r, fpick(plinth, st_r, pl_r)), st_r)
     # windows: the house's own spacing along, its size by the spacing, a storey of 2.9 m from a metre
@@ -1041,7 +1043,9 @@ def wall_material():
     frame = math_node(nt, 'MULTIPLY', math_node(nt, 'LESS_THAN', du, math_node(nt, 'ADD', half, .03)),
                       math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', fv, .18), math_node(nt, 'LESS_THAN', fv, .67)))
     frame = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', math_node(nt, 'MULTIPLY', frame, floors), win), 1.)
-    col = pick(frame, col, rgb((.7, .69, .66)))
+    # white, or on a third of the houses the larch's own
+    fcol = pick(math_node(nt, 'GREATER_THAN', hashed(53.), .66), rgb((.62, .61, .58)), rgb((.24, .11, .045)))
+    col = pick(frame, col, fcol)
     wc = new(nt, 'ShaderNodeCombineXYZ')
     link(nt, math_node(nt, 'ADD', .5, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fu, .5), math_node(nt, 'MULTIPLY', half, 2.))), wc.inputs[0])
     link(nt, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fv, .2), .45), wc.inputs[1])
@@ -1050,13 +1054,19 @@ def wall_material():
     def bar(q, at, w): return math_node(nt, 'LESS_THAN', math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', q, at)), w)
     bars = bar(wx, .5, .035)
     for q, at, w in ((wx, 0., .05), (wx, 1., .05), (wy, 0., .04), (wy, 1., .04), (wy, .34, .013), (wy, .67, .013)): bars = math_node(nt, 'MAXIMUM', bars, bar(q, at, w))
-    bars = math_node(nt, 'MULTIPLY', bars, win); win = math_node(nt, 'SUBTRACT', win, bars); col = pick(bars, col, rgb((.62, .61, .58)))
-    wt = new(nt, 'ShaderNodeTexImage'); wt.image = image(os.path.join(A.tex, 'window.png')); wt.extension = 'EXTEND'
-    link(nt, wc.outputs[0], wt.inputs['Vector'])
+    bars = math_node(nt, 'MULTIPLY', bars, win); win = math_node(nt, 'SUBTRACT', win, bars); col = pick(bars, col, fcol)
+    # behind the glass a dark room and white curtains, drawn aside, half or altogether, each window its own way
+    ch = math_node(nt, 'FRACT', math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bay, 41.17), math_node(nt, 'MULTIPLY', storey, 17.93)), math_node(nt, 'MULTIPLY', tint, 91.7))), 24634.6345))
+    aside = math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', wx, .5))
+    drawn = math_node(nt, 'GREATER_THAN', math_node(nt, 'ADD', aside, math_node(nt, 'MULTIPLY', wy, .06)), math_node(nt, 'SUBTRACT', .52, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', ch, ch), .55)))
+    fold = math_node(nt, 'ADD', .72, math_node(nt, 'MULTIPLY', math_node(nt, 'SINE', math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', wx, 46.), math_node(nt, 'MULTIPLY', ch, 9.))), .2))
+    # the frame's own shadow falls on their top
+    fold = math_node(nt, 'MULTIPLY', fold, math_node(nt, 'SUBTRACT', 1., math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', wy, .88), .6)))
+    pane = pick(drawn, rgb((.012, .013, .016)), scale(rgb((.42, .41, .39)), fold))
     wall = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, col, wall.inputs['Base Color'])
     # the scans' own relief and sheen: logs' grooves and the stones' joints catch the low sun
     link(nt, nrm, wall.inputs['Normal']); link(nt, rgh, wall.inputs['Roughness'])
-    glass = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, wt.outputs['Color'], glass.inputs['Base Color'])
+    glass = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, pane, glass.inputs['Base Color'])
     glass.inputs['Roughness'].default_value = .05; glass.inputs['Specular IOR Level'].default_value = 1.
     if A.lights > 0:
         # lit rooms, some of them, each window its own: mostly lamplight, now and then a screen's blue
@@ -1098,7 +1108,14 @@ def balcony_material():
     for i in range(3): link(nt, math_node(nt, 'DIVIDE', g.outputs[0], .111), gv.inputs[i])
     mx = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); mx.inputs['Factor'].default_value = 1.
     link(nt, tone.outputs['Result'], mx.inputs['A']); link(nt, gv.outputs[0], mx.inputs['B'])
-    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, mx.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .85
+    # sawn slats, dark between them, under a handrail and over a sill
+    ru = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, uvn.outputs[0], ru.inputs[0])
+    gap = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', ru.outputs[0], .2)), .66),
+                    math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', ru.outputs[1], .12), math_node(nt, 'LESS_THAN', ru.outputs[1], .88)))
+    gap = math_node(nt, 'MULTIPLY', gap, math_node(nt, 'LESS_THAN', math_node(nt, 'ABSOLUTE', sep.outputs[2]), .5))
+    cut = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, math_node(nt, 'MULTIPLY', gap, .85), cut.inputs['Factor'])
+    link(nt, mx.outputs['Result'], cut.inputs['A']); cut.inputs['B'].default_value = (.006, .005, .004, 1)
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, cut.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .85
     up = new(nt, 'ShaderNodeMapRange'); link(nt, sep.outputs[2], up.inputs['Value'])
     up.inputs['From Min'].default_value = .6; up.inputs['From Max'].default_value = .8
     if A.lights > 0:
@@ -1136,7 +1153,7 @@ def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
             hotel = kind[h] == 2
             if not hotel and (np.sin(h * 78.233) * 43758.5453) % 1 < .3: continue
             lo, hi = (.06, .94) if hotel or L < 9 else (.25, .75)
-            z0 = foot[h] + max(wf, 2.9) + 1. if not hotel else foot[h] + 3.9
+            z0 = foot[h] + (3.9 if hotel else wf)              # a storey's floor, as the windows count them
             for z in np.arange(z0, foot[h] + top - 2.2, 2.9):
                 boxes.append((p[:2] + d * L * lo, p[:2] + d * L * hi, n, z, dark[h]))
     # none where a roof lies in front: a main wall over an annex's roof had its balconies over it
@@ -1762,6 +1779,21 @@ def water():
                    dict(shore=P['fine_shore'][::k, ::k]))
     ob.data.materials.append(flour_material() if A.flour else water_material()); ob['water'] = 1.
 
+def straighten(pw, along, bw, bend=4.):
+    """one direction for all the triangles of a house that face one way to within a few degrees: each had its
+    own, off by the survey's noise, and one wall fell into several, each with its own ends and its own row of
+    windows, cut where they met"""
+    ang = np.degrees(np.arctan2(along[:, 1], along[:, 0])) % 360; out = along.copy()
+    e = pw - np.roll(pw, 1, 1); area = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1) + 1e-6
+    order = np.lexsort((ang, bw))
+    for f in np.split(order, np.nonzero(np.diff(bw[order]))[0] + 1):
+        a = ang[f]; gap = np.diff(np.append(a, a[0] + 360)); cut = np.nonzero(gap > bend)[0]
+        if not len(cut): continue                                  # a round tower: no walls to tell apart
+        for g in np.split(np.roll(f, -(cut[-1] + 1)), np.cumsum(np.diff(np.append(cut[-1] - len(f), cut)))[:-1]):
+            if (np.ptp((ang[g] - ang[g[0]] + 180) % 360) > 3 * bend): continue
+            d = (along[g] * area[g][:, None]).sum(0); out[g] = d / np.linalg.norm(d)
+    return out
+
 def wall_planes(pw, along, bw):
     """each wall triangle's wall: same house, same facing, and in line, the offsets clustered with
     a gap of 40 cm between walls; rounded to a grid instead, the survey's few centimetres of noise
@@ -1907,6 +1939,7 @@ def buildings():
     h3 = (np.sin(ids * 93.9898) * 47453.5453) % 1
     tall = eave > 11
     pitch = np.where(tall, 2.6 + h2 * .8, 2.4 + h2 * 1.6)
+    along = straighten(pw, along, bw_)
     pw, along, bw0, mask, amin, amax = window_bays(pw, along, bid[walls], foot, pitch, h2)
     uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bw0][:, None]], 2)
     me = mesh('walls', pw.reshape(-1, 3), np.arange(len(pw) * 3), np.full(len(pw), 3))
@@ -1938,6 +1971,8 @@ def buildings():
     # under its main eave
     main = np.zeros(nb); np.maximum.at(main, bw, np.where(weave < wtop + 1e-6, weave, 0.))
     wfrom = np.where(kind == 2, np.maximum(main - 2.8, 2.9), wfrom)
+    # and that line between two storeys, never across a window
+    wfrom = 1. + 2.9 * np.maximum(1, np.round((wfrom - 1.) / 2.9))
     wfrom_f = wfrom[bw]
     for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('plinth', plinth[bw]), ('wfrom', wfrom_f), ('amin', amin), ('amax', amax), ('mask', mask)):
         at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val.astype(np.float32))
@@ -1947,7 +1982,12 @@ def buildings():
               BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in t[roof].tolist()]))
     timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, h2, kind, dark)
     stacks = chimneys(v, t, roof, bid, kind)
-    tr = t[roof]
+    # none of a roof that runs on under another: inside the house no one sees it, but its edge stood out of
+    # the wall under the gable as a bare plank
+    tr = t[roof]; upper = BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in tr.tolist()])
+    c = v[tr].astype(float); inside = np.array([all(upper.ray_cast(Vector(q) + Vector((0, 0, .3)), Vector((0, 0, 1)), 6.)[0] is not None
+                                                    for q in (*(k * .8 + k.mean(0) * .2), k.mean(0))) for k in c])
+    tr = tr[~inside]; print(int(inside.sum()), 'hidden roof faces')
     ro = mesh('roofs', v[tr].reshape(-1, 3), np.arange(len(tr) * 3), np.full(len(tr), 3))
     ro.data.materials.append(roof_material())
     # the winter's snow on them: a slab over every roof, welded so it closes at the ridges
@@ -1992,6 +2032,18 @@ def buildings():
         eave = max(0., down.dot(out) / max(down.length, 1e-6)) if down.length > .05 else 0.
         for v in (a, b):
             o, k = edge_out.get(v, (Vector((0, 0, 0)), 0.)); edge_out[v] = (o + out, max(k, eave))
+    # under it the board along the roof's edge and the gutter on it: the survey's roofs are sheets
+    bv, bf = [], []
+    for e in bm.edges:
+        if not e.is_boundary or e.verts[0].co.length > 900: continue
+        a, b = (Vector(x.co) for x in e.verts); o = sum((edge_out[x][0] for x in e.verts if x in edge_out), Vector((0, 0, 0)))
+        if o.length < 1e-6: continue
+        o = o.normalized() * .09; q = (a + b) / 2 + o * 5
+        if covered(q, 4.) or roofs.ray_cast(q + up * 1.5, -up, 3.)[0] is not None: continue
+        k = len(bv); z = Vector((0, 0, .26)); bv += [a + o, b + o, b + o - z, a + o - z, a - o, b - o, b - o - z, a - o - z]
+        bf += [[k + i for i in f] for f in ((0, 1, 2, 3), (7, 6, 5, 4), (3, 2, 6, 7), (4, 5, 1, 0))]
+    if bv:
+        ob = mesh('eaves', np.array([tuple(x) for x in bv]), np.array(bf).ravel(), np.full(len(bf), 4)); ob.data.materials.append(roof_material())
     rim = {}
     for v, (o, k) in edge_out.items():
         if o.length < 1e-6: continue
@@ -2003,7 +2055,7 @@ def buildings():
         if o.length < 1e-6: continue
         # ragged: here a lip hangs far out, there a piece has broken off and slid down
         n = min(1., max(0., .5 + .5 * noise.noise(v.co * .35) + .45 * noise.noise(v.co * 1.4)))
-        if noise.noise(v.co * .5 + Vector((31, 5, 9))) > .3: n, k = 0., k * .3
+        gone = min(1., max(0., (noise.noise(v.co * .5 + Vector((31, 5, 9))) - .1) / .35)); n *= 1 - gone; k *= 1 - .7 * gone
         reach = .12 + k * (.25 + .45 * n)
         v1 = bm.verts.new(v.co + o * reach * .6 + Vector((0, 0, .1)))
         v2 = bm.verts.new(v.co + o * reach - Vector((0, 0, .1 + k * (.2 + .35 * n))))
