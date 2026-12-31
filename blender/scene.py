@@ -2556,6 +2556,7 @@ def by_moon(c):
 
 SUN_WHITE = np.array([.95, 1., 1.11], np.float32)   # the light of Zermatt's day, to white
 DAWN_WHITE = np.array([1.13, 1., .87], np.float32)
+SNOW_TOP = 1.4   # how bright a sunny day's brightest snow may be before the curve, whose white is 2
 
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
@@ -2570,6 +2571,10 @@ def tone(exr, png, back):
     # their pools on the snow left out, or a lit village set the dusk mountains near black
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
+    gain = A.key / key * 2 ** A.exposure
+    # and in the sun not past its snow: metered on dark stones and a lake alone, a first snow burnt out to
+    # a white without a shape. The brightest thirtieth of the scene is held under the shoulder's end
+    if A.sunel > 5 and not A.overcast: gain = min(gain, SNOW_TOP / np.percentile(lum[seen], 97))
     # by day the camera is set for the sun, as anyone's is: snow in it is white, and not the cream the
     # low winter sun really is. At its rise the village lies in the blue of the sky alone, and is warmed a little
     if not (A.overcast or A.snowline or A.ice or A.dusted):
@@ -2577,18 +2582,18 @@ def tone(exr, png, back):
         if white is not None: px = px * white; back = back * white
         # over a white valley full of lamps the night sky is not black, and the dusk's outshines the snow
         if A.sunel < -3: back = back * 2.4
-    c = by_moon(px * (A.key / key) * 2 ** A.exposure)
+    c = by_moon(px * gain)
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
     hot = np.clip(c - 1.5 * alpha, 0, None)
     s = max(1, round(w / 1440 * 3))
     c = c + (.08 * blur(hot, s) + .05 * blur(hot, 4 * s) + .03 * blur(hot, 14 * s)) * (alpha > .999)
-    land = curve(c / np.maximum(alpha, 1e-3)); sky = curve(back * (A.key / key) * 2 ** A.exposure)
+    land = curve(c / np.maximum(alpha, 1e-3)); sky = curve(back * gain)
     save(png, land * alpha + sky * (1 - alpha))
     # how much of each pixel the land covers, for matte.py
     save(os.path.splitext(png)[0] + '.cover.png', np.repeat(alpha, 3, 2))
-    print('key', key)
-    return (A.key / key) * 2 ** A.exposure
+    print('key', key, 'gain', gain, 'of', A.key / key * 2 ** A.exposure)
+    return gain
 
 if A.clouds:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import clouds

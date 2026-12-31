@@ -30,7 +30,6 @@ import look, matte
 TIMES = ['day', 'overcast', 'storm', 'sunrise', 'overcastsunrise', 'evening', 'overcastevening', 'twilight', 'night']
 # the frames with no sun on the land, and the clear ones whose sky and deck of clouds they have
 CLEAR = {'overcast': 'day', 'storm': 'day', 'overcastsunrise': 'sunrise', 'overcastevening': 'evening'}
-LUM = np.array([.2126, .7152, .0722], np.float32)
 
 def log(*a):
     if sys.stdout.isatty(): print('\r' + ' ' * 100, end='\r')   # over the bar
@@ -221,13 +220,6 @@ def compose(cfg, out, n, frame, depth, npz, sheet):
     log(n, (r.stdout + r.stderr).strip()[-1500:])
     if r.returncode: sys.exit('plan failed: ' + n)
 
-def lift(im):
-    # sunlit snow is near white, as in a photo: lift the highlights only, the shadows and the sky stay
-    a = np.asarray(im, dtype=np.float32) / 255.
-    t = np.clip((a @ LUM - .55) / .3, 0, 1)
-    k = 1 + .1 * t * t * (3 - 2 * t)
-    return Image.fromarray((np.clip(a * k[..., None], 0, .985) * 255 + .5).astype(np.uint8))
-
 # the near reeds' picture: six strands of them, two by two, each the frame's left and right ends side by side, so wide,
 # between these rows, all as shares of the frame: Parallax.kt has the same (reedAt)
 SIDE, ROWS = .26, (.53, .84)
@@ -254,7 +246,7 @@ def reeds(out, frames, place, n):
         a = held(a)
         away, (y, x) = ndimage.distance_transform_edt(a < 100, return_indices=True)
         im = Image.fromarray((look.realistic(c[y, x], np.full(c.shape, 255, np.uint8)) * 255 + .5).astype(np.uint8))
-        im = np.dstack([np.where((away > 6)[..., None], np.uint8(60), lift(im) if n.startswith('day') else im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))
+        im = np.dstack([np.where((away > 6)[..., None], np.uint8(60), im), a])[y0:y1]; cells.append(np.hstack([im[:, :w], im[:, W - w:]]))
     sheet = np.vstack([np.hstack(cells[k:k + 2]) for k in (0, 2, 4)])
     Image.fromarray(sheet, 'RGBA').save(os.path.join(frames, f'{place}-{n}-reeds.webp'), quality=75, alpha_quality=80, method=6, exact=True)
 
@@ -313,9 +305,7 @@ def main():
     for n in jobs(cfg):
         f = os.path.join(out, 'real', n + '.png')
         if n == 'depth' or plan(n) or not os.path.exists(f): continue
-        im = Image.open(f).convert('RGB')
-        if n.startswith('day'): im = lift(im)
-        looks[n] = np.asarray(im, dtype=np.float32) / 255.
+        looks[n] = np.asarray(Image.open(f).convert('RGB'), dtype=np.float32) / 255.
     # how much of each pixel the land covers Blender says itself, the same at every time (the day's)
     cover = None
     if os.path.exists(os.path.join(out, 'day.cover.png')):
