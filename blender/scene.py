@@ -909,8 +909,22 @@ def glacier_material(near=False):
     return mat
 
 def snow_material():
-    mat = bpy.data.materials.new('snow'); nt = nodes(mat)
-    air(nt, snow_bsdf(nt).outputs[0])
+    """the snow on the roofs: crusted by the wind, and at its broken edge the layers of one snowfall on another"""
+    mat = bpy.data.materials.new('snow'); nt = nodes(mat); geo = new(nt, 'ShaderNodeNewGeometry'); last = None
+    def bump(h, dist):
+        nonlocal last
+        b = new(nt, 'ShaderNodeBump'); link(nt, h, b.inputs['Height']); b.inputs['Distance'].default_value = dist
+        if last: link(nt, last, b.inputs['Normal'])
+        last = b.outputs['Normal']
+    for size, dist in ((.8, .16), (4., .025), (22., .004)):
+        n = new(nt, 'ShaderNodeTexNoise'); n.inputs['Scale'].default_value = size; n.inputs['Detail'].default_value = 3.; link(nt, geo.outputs['Position'], n.inputs['Vector'])
+        bump(n.outputs['Factor'], dist)
+    flat = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], flat.inputs[0])
+    steep = new(nt, 'ShaderNodeMapRange'); link(nt, math_node(nt, 'ABSOLUTE', flat.outputs[2]), steep.inputs['Value']); steep.inputs['From Min'].default_value = .75; steep.inputs['From Max'].default_value = .4
+    m = new(nt, 'ShaderNodeMapping'); m.inputs['Scale'].default_value = (.5, .5, 9.); link(nt, geo.outputs['Position'], m.inputs['Vector'])
+    beds = new(nt, 'ShaderNodeTexNoise'); beds.inputs['Scale'].default_value = 1.; link(nt, m.outputs[0], beds.inputs['Vector'])
+    bump(math_node(nt, 'MULTIPLY', beds.outputs['Factor'], steep.outputs['Result']), .12)
+    air(nt, snow_bsdf(nt, last).outputs[0])
     return mat
 
 def wall_material():
@@ -965,15 +979,16 @@ def wall_material():
     brd_c, brd_n, brd_r = scan('planks_brown_10', 1.)
     pl_c, pl_n, pl_r = scan('white_plaster_rough_01', 1.)
     st_c, st_n, st_r = scan('rustic_stone_wall', 1.52)
-    dark = scale(pick(tone, rgb((.045, .027, .016)), rgb((.095, .056, .033))), grey(logs_c, .0522))
-    honey = scale(pick(tone, rgb((.15, .066, .027)), rgb((.27, .125, .048))), grey(brd_c, .1465))
+    dark = scale(pick(tone, rgb((.05, .027, .015)), rgb((.125, .06, .031))), grey(logs_c, .0522))
+    honey = scale(pick(tone, rgb((.115, .056, .026)), rgb((.2, .102, .046))), grey(brd_c, .1465))
     # some boards silvered by the weather
     silver = math_node(nt, 'MULTIPLY', math_node(nt, 'GREATER_THAN', hashed(41.), .75), .6)
-    dark = pick(silver, dark, scale(rgb((.075, .07, .065)), grey(logs_c, .0522)))
+    dark = pick(silver, dark, scale(rgb((.085, .066, .05)), grey(logs_c, .0522)))
     olddark = math_node(nt, 'MAXIMUM', is_kind(0), math_node(nt, 'MULTIPLY', is_kind(2), math_node(nt, 'GREATER_THAN', hashed(19.), .5)))
     wood = pick(olddark, honey, dark)
     wood_n = vpick(olddark, brd_n, logs_n); wood_r = fpick(olddark, brd_r, logs_r)
-    stone = st_c
+    # and the scan's own stones are a dry country's, yellow: the Alps' are grey
+    stone = pick(math_node(nt, 'ADD', .65, 0.), st_c, scale(rgb((.17, .165, .155)), grey(st_c, .17)))
     ramp = new(nt, 'ShaderNodeValToRGB'); link(nt, hashed(23.1), ramp.inputs['Fac'])
     el = ramp.color_ramp.elements; ramp.color_ramp.interpolation = 'CONSTANT'
     el[0].position = 0.; el[0].color = (.78, .77, .74, 1); el[1].position = .45; el[1].color = (.80, .72, .58, 1)
@@ -1030,6 +1045,12 @@ def wall_material():
     wc = new(nt, 'ShaderNodeCombineXYZ')
     link(nt, math_node(nt, 'ADD', .5, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fu, .5), math_node(nt, 'MULTIPLY', half, 2.))), wc.inputs[0])
     link(nt, math_node(nt, 'DIVIDE', math_node(nt, 'SUBTRACT', fv, .2), .45), wc.inputs[1])
+    # two casements of three panes each, their bars the frame's white
+    wx, wy = wc.inputs[0].links[0].from_socket, wc.inputs[1].links[0].from_socket
+    def bar(q, at, w): return math_node(nt, 'LESS_THAN', math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', q, at)), w)
+    bars = bar(wx, .5, .035)
+    for q, at, w in ((wx, 0., .05), (wx, 1., .05), (wy, 0., .04), (wy, 1., .04), (wy, .34, .013), (wy, .67, .013)): bars = math_node(nt, 'MAXIMUM', bars, bar(q, at, w))
+    bars = math_node(nt, 'MULTIPLY', bars, win); win = math_node(nt, 'SUBTRACT', win, bars); col = pick(bars, col, rgb((.62, .61, .58)))
     wt = new(nt, 'ShaderNodeTexImage'); wt.image = image(os.path.join(A.tex, 'window.png')); wt.extension = 'EXTEND'
     link(nt, wc.outputs[0], wt.inputs['Vector'])
     wall = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, col, wall.inputs['Base Color'])
@@ -1156,6 +1177,34 @@ def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
     ob.data.materials.append(balcony_material())
     print(len(boxes), 'balconies')
 
+def timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, tint, kind, dark, reach=900.):
+    """on the near houses' boards the upright beams that hold the logs in line, one every other bay, and
+    a gutter's pipe down a corner of each long wall"""
+    verts, faces, cols = [], [], []
+    def post(p, d, n, w, out, z0, z1, c):
+        k = len(verts)
+        for z in (z0, z1):
+            for a, o in ((-w / 2, -.05), (w / 2, -.05), (w / 2, out), (-w / 2, out)): verts.append((*(p + d * a + n * o), z))
+        for f in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)): faces.append([k + i for i in f]); cols.append(c)
+    _, first = np.unique(plane, return_index=True)
+    for k, f in zip(plane[first], first):
+        b = bw[f]; p0 = pw[f, 0, :2]; d = along[f]; n = np.array([d[1], -d[0]]); lo, top = prof[k]
+        if np.hypot(*p0) > reach or len(top) < 6 or kind[b] == 3: continue
+        a0, a1 = lo * .5, (lo + len(top) - 1) * .5; at = lambda x: p0 + d * (x - p0 @ d)
+        xs = lo * .5 + np.arange(len(top)) * .5; off = -17. * tint[b]
+        wood = (.045, .025, .014) if dark[b] else (.085, .043, .021)
+        inner = off + pitch[b] * np.arange(np.ceil((a0 + .6 - off) / pitch[b]), np.floor((a1 - .6 - off) / pitch[b]) + 1)
+        for x in [a0 + .1, *inner[::2], a1 - .1]:
+            z1 = np.interp(x, xs, top) - .05
+            if z1 - foot[b] - wfrom[b] > 1.2: post(at(x), d, n, .2, .13, foot[b] + wfrom[b], z1, wood)
+        if a1 - a0 > 7: post(at(a0 + .45), d, n, .1, .16, foot[b], top[1] - .1, (.12, .1, .09))
+    if not verts: return
+    ob = mesh('timbers', np.array(verts), np.array(faces).ravel(), np.full(len(faces), 4))
+    at = ob.data.attributes.new('tone', 'FLOAT_COLOR', 'FACE'); at.data.foreach_set('color', np.array([(*c, 1.) for c in cols], np.float32).ravel())
+    mat = bpy.data.materials.new('timbers'); nt = nodes(mat); c = new(nt, 'ShaderNodeAttribute'); c.attribute_name = 'tone'
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, c.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .8; air(nt, b.outputs[0])
+    ob.data.materials.append(mat); print(len(faces) // 6, 'posts and pipes')
+
 def roof_material():
     mat = bpy.data.materials.new('roof'); nt = nodes(mat)
     b = new(nt, 'ShaderNodeBsdfPrincipled'); b.inputs['Base Color'].default_value = (.09, .08, .075, 1); b.inputs['Roughness'].default_value = .8
@@ -1190,7 +1239,8 @@ def tree_material(name, needles, bare=False):
 
 def tree_kinds():
     """one metre tall trees, six spruces, three stone pines and three larches of their own shapes,
-    in a hidden collection for the forest to pick from (t00..t11, in that order)"""
+    in a hidden collection for the forest to pick from (t00..t11, in that order), and after them the
+    three scanned firs for the near"""
     import bmesh
     col = bpy.data.collections.new('tree-kinds')
     spruce_m = tree_material('spruce', (.016, .032, .02))
@@ -1251,15 +1301,56 @@ def tree_kinds():
     for v in range(3):
         # a larch in winter: bare, its boughs level and turned up at the tips, thin twigs
         rng = np.random.default_rng(300 + v); bm = bmesh.new()
-        R = rng.uniform(.16, .2); whorls = 18
-        for i in range(whorls):
-            t = i / (whorls - 1); z = .12 + .86 * t
-            L = R * (1 - t) ** .9 + .01
-            for j in range(int(rng.integers(4, 7))):
-                bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.7, 1.2),
-                      droop=-.05, up=.12, width=.06, fringe=0)
+        R = rng.uniform(.17, .22); foot = rng.uniform(.08, .16)
+        def twig(a, b, w):
+            """two crossed slivers from a to b, w wide at the root and a point at the tip"""
+            d = b - a; q = np.cross(d, [0, 0, 1.]); q /= max(np.linalg.norm(q), 1e-9); q2 = np.cross(q, d); q2 /= max(np.linalg.norm(q2), 1e-9)
+            for e in (q, q2): bm.faces.new([bm.verts.new(c) for c in (a - e * w / 2, a + e * w / 2, b)])
+        for _ in range(130):
+            t = rng.random() ** 1.15; z = foot + (.97 - foot) * t; a = rng.uniform(0, 2 * math.pi)
+            L = (R * (1 - t) ** .75 + .012) * rng.uniform(.6, 1.2); d = np.array([math.cos(a), math.sin(a), 0.]); side = np.array([-d[1], d[0], 0.])
+            root = np.array([0, 0, z]); mid = root + d * L * .55 + np.array([0, 0, -.06 * L]); tip = root + d * L + np.array([0, 0, .1 * L])
+            twig(root, mid, .006); twig(mid - (mid - root) * .15, tip, .005)
+            for f in np.linspace(.2, .95, 7):
+                c = root + (mid - root) * f / .55 if f < .55 else mid + (tip - mid) * (f - .55) / .45
+                for sg in (-1, 1): twig(c, c + (d * .6 + side * sg * rng.uniform(.5, 1.) + np.array([0, 0, rng.uniform(-.5, .25)])) * L * .32 * rng.uniform(.6, 1.2) * (1.1 - f * .5), .0045)
         finish(f't{k:02d}', bm, larch_m); k += 1
+    firs(col)
     return col
+
+def fir_material():
+    """the scanned firs' twigs (blender/firs.py), and on those that lie level the snow in pads wider than the
+    needles under it, clump by clump, the green showing between"""
+    mat = bpy.data.materials.new('fir-twigs'); nt = nodes(mat)
+    u = new(nt, 'ShaderNodeUVMap'); u.uv_map = 'twig'
+    t, p = (new(nt, 'ShaderNodeTexImage') for _ in range(2))
+    for x, n in ((t, 'fir_tree_01_twig.png'), (p, 'fir_tree_01_pad.png')): x.image = image(os.path.join(A.tex, 'ph', n), x is t); link(nt, u.outputs[0], x.inputs['Vector'])
+    geo = new(nt, 'ShaderNodeNewGeometry'); oi = new(nt, 'ShaderNodeObjectInfo')
+    up = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['True Normal'], up.inputs[0])
+    noise = new(nt, 'ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 1.6; noise.inputs['Detail'].default_value = 3.; link(nt, geo.outputs['Position'], noise.inputs['Vector'])
+    s = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
+    link(nt, math_node(nt, 'ADD', math_node(nt, 'ABSOLUTE', up.outputs[2]), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise.outputs['Factor'], .5), 1.6)), s.inputs['Value'])
+    lo = .62 - (.18 if A.tsnow else 0.); s.inputs['From Min'].default_value = lo; s.inputs['From Max'].default_value = lo + .16
+    snow = math_node(nt, 'MULTIPLY', s.outputs['Result'], p.outputs['Color'])
+    tint = new(nt, 'ShaderNodeHueSaturation'); link(nt, t.outputs['Color'], tint.inputs['Color']); link(nt, math_node(nt, 'ADD', .5, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .35)), tint.inputs['Value'])
+    nb = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, tint.outputs['Color'], nb.inputs['Base Color']); nb.inputs['Roughness'].default_value = .75
+    mix = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'GREATER_THAN', snow, .35), mix.inputs[0]); link(nt, nb.outputs[0], mix.inputs[1]); link(nt, snow_bsdf(nt).outputs[0], mix.inputs[2])
+    out = air(nt, mix.outputs[0])
+    # cut out after the air: what is not there takes none of its light either
+    cut = new(nt, 'ShaderNodeMixShader', name='cut'); link(nt, math_node(nt, 'GREATER_THAN', math_node(nt, 'MAXIMUM', t.outputs['Alpha'], snow), .35), cut.inputs[0])
+    link(nt, new(nt, 'ShaderNodeBsdfTransparent').outputs[0], cut.inputs[1]); link(nt, out.inputs['Surface'].links[0].from_socket, cut.inputs[2]); link(nt, cut.outputs[0], out.inputs['Surface'])
+    return mat
+
+def firs(col):
+    """the three scanned firs, after the other kinds in their collection"""
+    F = np.load(os.path.join(A.tex, 'ph', 'fir_tree_01.npz')); bark = bpy.data.materials.new('fir-bark'); nt = nodes(bark)
+    b = new(nt, 'ShaderNodeBsdfPrincipled'); b.inputs['Base Color'].default_value = (.045, .032, .024, 1); b.inputs['Roughness'].default_value = .9; air(nt, b.outputs[0])
+    twigs = fir_material()
+    for k in 'abc':
+        t = F[k + 't']; ob = mesh('u-fir-' + k, F[k + 'v'].astype(np.float32), t.ravel(), np.full(len(t), 3)); me = ob.data
+        me.uv_layers.new(name='twig').data.foreach_set('uv', F[k + 'u'][t.ravel()].ravel())
+        me.materials.append(bark); me.materials.append(twigs); me.polygons.foreach_set('material_index', F[k + 'm'].astype(np.int32))
+        bpy.context.scene.collection.objects.unlink(ob); col.objects.link(ob)
 
 def leaf_material(name, colour, through=.35):
     """leaves and reeds: a shade apart from one plant to the next, the sun coming through them"""
@@ -1352,13 +1443,30 @@ def reed_kinds():
         col.objects[f'r{v:02d}'].data.attributes.new('strand', 'FLOAT', 'FACE').data.foreach_set('value', np.array(sum((strand[m] for m in range(3)), []), np.float32))
     return col
 
-def tree_kind(T, i):
-    """the kind of each tree, as the renderer's treeKind: some 28 in a hundred larches, stone pines
-    for up to four in ten from 1800 m up to 2200, the rest spruce; then one of its shapes. I: the trees' numbers"""
+def tree_kind(T, i, sunny):
+    """the kind of each tree: on the slopes that face the sun mostly larches, bare in the winter, with the
+    spruces in clumps among them; on the shaded ones some 28 in a hundred. Stone pines for up to four in ten
+    from 1800 m up to 2200, the rest spruce, the near ones scanned firs. I: the trees' numbers"""
     k = (np.sin(i * 12.9898 + 4.1) * 43758.5453) % 1; s = (np.sin(i * 78.233 + 1.3) * 24634.6345) % 1
-    alt = T[:, 1]
-    pine = k > 1 - .4 * np.clip((alt - 1800) / 400, 0, 1)
-    return np.where(k < .28, 9 + (s * 3).astype(int), np.where(pine, 6 + (s * 3).astype(int), (s * 6).astype(int)))
+    alt = T[:, 1]; x, z = T[:, 0], T[:, 2]
+    clump = .5 + .25 * (np.sin(x / 31. + 2. * np.sin(z / 47.)) + np.sin(z / 26. + 2. * np.sin(x / 53.)))
+    larch = .28 + sunny * np.clip(1.5 * clump - .1, 0, .68)
+    pine = k > 1 - .4 * np.clip((alt - 1800) / 400, 0, 1) * (1 - sunny)
+    near = np.hypot(x - EYE[0], z - EYE[2]) < 900
+    return np.where(k < larch, 9, np.where(near, 12, np.where(pine, 6, 0))) + (s * np.where((k >= larch) & ~near & ~pine, 6, 3)).astype(int)
+
+def lie(T, cell=40.):
+    """how steep the ground is under each tree, metres a metre, and how far it faces the winter's sun, 0..1:
+    from the trees' own feet, averaged over cells of so many metres"""
+    j, i = ((T[:, k] - T[:, k].min()) // cell for k in (2, 0)); j, i = j.astype(int) + 1, i.astype(int) + 1
+    n = np.zeros((j.max() + 2, i.max() + 2)); y = n.copy(); np.add.at(n, (j, i), 1); np.add.at(y, (j, i), T[:, 1])
+    y = np.where(n > 0, y / np.maximum(n, 1), np.nan)
+    def across(a, b):
+        d = np.stack([(a - b) / (2 * cell), (a - y) / cell, (y - b) / cell]); d[1:][:, ~np.isnan(d[0])] = np.nan
+        ok = ~np.isnan(d); return np.where(ok, d, 0).sum(0) / np.maximum(ok.sum(0), 1)
+    gx = across(np.roll(y, -1, 1), np.roll(y, 1, 1))[j, i]; gz = across(np.roll(y, -1, 0), np.roll(y, 1, 0))[j, i]
+    # downhill to the south (z grows southwards) and the east
+    steep = np.hypot(gx, gz); return steep, np.clip(.5 - 1.6 * (gz * .7 + gx * .7), 0, 1)
 
 # ---- the scene
 
@@ -1805,9 +1913,9 @@ def buildings():
     lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
     # 0 an old chalet of dark logs, 1 a new one of honey boards, 2 a hotel rendered to its wooden top
     # floor, 3 a modern block clad in stone
-    kind = np.where(tall, np.select([h1 < .55, h1 < .8, h1 < .92], [2, 1, 0], 3),
-                    np.select([h1 < .5, h1 < .92], [0, 1], 3))
-    plinth = (h3 < .7).astype(float)                    # whitewashed, else dry laid stone
+    kind = np.where(tall, np.select([h1 < .6, h1 < .72], [2, 1], 0),
+                    np.select([h1 < .66, h1 < .97], [0, 1], 3))
+    plinth = (h3 < .85).astype(float)                    # whitewashed, else dry laid stone
     wfrom = np.where(kind == 2, eave - 2.8, np.where(tall & (h3 % .1 > .04), 5.8, 2.9) + .3 * h2)
     dark = ((kind == 0) | ((kind == 2) & ((h2 * 19) % 1 > .5))).astype(float)
     # each wall's own top over the foot: by the lowest roof of the house, a big one with a low annex
@@ -1837,7 +1945,8 @@ def buildings():
     from mathutils.bvhtree import BVHTree
     balconies(pw, bw, kind, foot, weave, wfrom_f, dark,
               BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in t[roof].tolist()]))
-    chimneys(v, t, roof, bid, kind)
+    timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, h2, kind, dark)
+    stacks = chimneys(v, t, roof, bid, kind)
     tr = t[roof]
     ro = mesh('roofs', v[tr].reshape(-1, 3), np.arange(len(tr) * 3), np.full(len(tr), 3))
     ro.data.materials.append(roof_material())
@@ -1850,11 +1959,16 @@ def buildings():
     # none on a spire or a mansard's steep face: grown out along their normals, the slab stood off
     # them as a white fin
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < .5], context='FACES')
-    # fine enough to lie unevenly: no edge longer than a metre and a half
-    for _ in range(4):
-        long = [e for e in bm.edges if e.calc_length() > 1.5]
+    # fine enough to lie unevenly: no edge longer than a metre and a half, half a metre on the near roofs
+    for _ in range(6):
+        long = [e for e in bm.edges if e.calc_length() > max(.5, min(1.5, e.verts[0].co.length / 400))]
         if not long: break
         bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+        # into triangles each time, and of the fairest shape: cut again and again, the faces' corners in one
+        # line made slivers with no normal of their own, and the slab was dented in a web of pits
+        bmesh.ops.triangulate(bm, faces=bm.faces, ngon_method='BEAUTY')
+        bmesh.ops.beautify_fill(bm, faces=bm.faces, edges=[e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(1.) < .02])
+        bmesh.ops.dissolve_degenerate(bm, dist=.02, edges=bm.edges)
     bmesh.ops.triangulate(bm, faces=bm.faces)
     # none under another roof: where a wing's roof runs in under its neighbour's the survey has both,
     # and a slab on the hidden one pushed up through the other
@@ -1888,7 +2002,9 @@ def buildings():
         q = v.co + o * .5
         if covered(q, 4.) or roofs.ray_cast(q + up * 1.5, -up, 3.)[0] is not None: k = 0.; o = o * 0.
         if o.length < 1e-6: continue
-        n = .5 + .5 * noise.noise(v.co * .35)
+        # ragged: here a lip hangs far out, there a piece has broken off and slid down
+        n = min(1., max(0., .5 + .5 * noise.noise(v.co * .35) + .45 * noise.noise(v.co * 1.4)))
+        if noise.noise(v.co * .5 + Vector((31, 5, 9))) > .3: n, k = 0., k * .3
         reach = .12 + k * (.25 + .45 * n)
         v1 = bm.verts.new(v.co + o * reach * .6 + Vector((0, 0, .1)))
         v2 = bm.verts.new(v.co + o * reach - Vector((0, 0, .1 + k * (.2 + .35 * n))))
@@ -1904,13 +2020,21 @@ def buildings():
         if f.normal.z < -.2: f.normal_flip()
     bm.to_mesh(sn.data); bm.free()
     # pillows and hollows: the slab half as deep in one place as in the next, a few metres apart,
-    # deeper in the lee of the ridge; thinner on the cornice
+    # deeper in the lee of the ridge; thinner on the cornice, and round a warm chimney melted down to the slates
+    from mathutils.kdtree import KDTree
+    tree = KDTree(max(1, len(stacks)))
+    for i, q in enumerate(stacks): tree.insert(Vector(q[:3]), i)
+    tree.balance()
     me = sn.data; vg = sn.vertex_groups.new(name='depth')
     for v in me.vertices:
         w = .55 + .45 * (.5 + .5 * noise.noise(v.co * .28)) * (.75 + .25 * (.5 + .5 * noise.noise(v.co * 1.3 + Vector((7, 3, 1)))))
+        w = max(.12, w + .28 * noise.noise(v.co * .11 + Vector((3, 17, 5))) + .07 * noise.noise(v.co * 2.6))
+        if stacks:
+            _, i, d = tree.find(v.co)
+            w *= .1 + .9 * min(1., max(0., (d - stacks[i][3] * .6) / 1.5)) ** 1.5
         vg.add([v.index], min(1., w), 'REPLACE')
     # even thickness blew up where a round roof's sliver triangles meet, into a pole of snow
-    sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .6; sol.offset = 1.; sol.use_even_offset = False; sol.use_quality_normals = True
+    sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .75; sol.offset = 1.; sol.use_even_offset = False; sol.use_quality_normals = True
     sol.vertex_group = 'depth'; sol.thickness_vertex_group = .5
     sm = sn.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 2
     sn.data.shade_smooth()
@@ -1936,13 +2060,14 @@ def chimney_material():
 
 def chimneys(v, t, roof, bid, kind):
     """the survey has none: a stack or two near the ridge of every pitched roof, a hotel's three,
-    rising a metre or so out of the snow, square to the house, each with its cap"""
+    rising a metre or so out of the snow, square to the house, each with its cap. Returns where they stand and
+    how wide: (x, y, z, width) of each"""
     tr = t[roof]; br = bid[roof]; P = v[tr]
     cen = P.mean(1)
     e1 = P[:, 1] - P[:, 0]; e2 = P[:, 2] - P[:, 0]; n = np.cross(e1, e2)
     area = np.abs(n[:, 2]) / 2; nz = np.abs(n[:, 2]) / np.maximum(np.linalg.norm(n, axis=1), 1e-9)
     order = np.argsort(br, kind='stable'); bounds = np.searchsorted(br[order], np.arange(br.max() + 2))
-    verts, faces, shade, soot = [], [], [], []
+    verts, faces, shade, soot, stacks = [], [], [], [], []
     def box(c, ax, w, z0, z1, k):
         ay = np.array([-ax[1], ax[0], 0.]); ax3 = np.array([ax[0], ax[1], 0.])
         base = len(verts) * 8
@@ -1966,15 +2091,16 @@ def chimneys(v, t, roof, bid, kind):
             w = .55 + .3 * rng.random()
             top = max(p[2] + 1. + .5 * rng.random(), zt + .35)
             sh, so = float(rng.random() < .35), .4 + .4 * rng.random()
-            box(p[:2], dn, w, p[2] - 1., top, (sh, 0.))
+            stacks.append((*p, w)); box(p[:2], dn, w, p[2] - 1., top, (sh, 0.))
             box(p[:2], dn, w + .14, top, top + .09, (1., so))
-    if not verts: return
+    if not verts: return stacks
     vv = np.concatenate(verts); fc = np.array(faces)
     ob = mesh('chimneys', vv, fc.ravel(), np.full(len(fc), 4))
     for name, val in (('shade', shade), ('soot', soot)):
         at = ob.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', np.array(val, np.float32))
     ob.data.materials.append(chimney_material())
     print(len(fc) // 12, 'chimneys')
+    return stacks
 
 def trees():
     T = P['trees']
@@ -1993,8 +2119,15 @@ def trees():
     print('trees in sight', len(T), 'of', len(P['trees']))
     if not len(T): return
     wide = .85 + .3 * ((np.sin(i * 45.164) * 31758.5453) % 1)
+    if T.shape[1] == 4:
+        # on a cliff the survey's canopy is mostly the overhang of the rock: what grows there is small
+        steep, sunny = lie(P['trees']); steep, sunny = steep[i], sunny[i]
+        T = T.copy(); T[:, 3] = np.minimum(T[:, 3], 24 - 15 * np.clip((steep - .65) / .5, 0, 1))
+        # and between the trees of a sunny slope the snow shows: a third of them left out
+        keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .34 * sunny
+        T, i, wide, sunny = T[keep], i[keep], wide[keep], sunny[keep]
     if T.shape[1] > 4: scatter('trees', T, i, wide, 4 * T[:, 4].astype(int) + i % 4, plain_kinds())
-    else: scatter('trees', T, i, wide, tree_kind(T, i), tree_kinds())
+    else: scatter('trees', T, i, wide, tree_kind(T, i, sunny), tree_kinds())
 
 def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
     """one of the collection's shapes at each foot in T (x, y, z, height), i their numbers, turned at random up to turn"""
@@ -2255,7 +2388,7 @@ def render():
     sc = bpy.context.scene; kind = device()
     sc.cycles.samples = A.samples; sc.cycles.use_denoising = True
     sc.cycles.denoiser = 'OPTIX' if kind == 'OPTIX' else 'OPENIMAGEDENOISE'
-    sc.cycles.max_bounces = 6; sc.cycles.diffuse_bounces = 3; sc.cycles.glossy_bounces = 2; sc.cycles.transmission_bounces = 2
+    sc.cycles.max_bounces = 6; sc.cycles.diffuse_bounces = 3; sc.cycles.glossy_bounces = 2; sc.cycles.transmission_bounces = 2; sc.cycles.transparent_max_bounces = 32
     sc.render.film_transparent = True
     # each pixel's own square, as the depth pass sees it: a wider filter blended the mountain a pixel
     # and more into what the depth map calls sky, where nothing on the phone takes it apart again
@@ -2430,6 +2563,9 @@ def distance_shader(nt, out, L):
     sh = new(nt, 'ShaderNodeMixShader'); link(nt, math_node(nt, 'MULTIPLY', oa.outputs['Fac'], lp.outputs['Is Camera Ray']), sh.inputs[0])
     link(nt, em.outputs[0], sh.inputs[1]); link(nt, mirror.outputs[0], sh.inputs[2])
     link(nt, sh.outputs[0], out.inputs['Surface'])
+    # between a fir's needles the ray goes on
+    cut = nt.nodes.get('cut')
+    if cut: link(nt, sh.outputs[0], cut.inputs[2]); link(nt, cut.outputs[0], out.inputs['Surface'])
 
 def depth():
     """the app's depth map: disparity, 1 at 10 m and 0 for the sky, 16 bits over red and green. Drawn
@@ -2467,7 +2603,7 @@ def depth():
     for ob in sc.objects:
         if ob.type == 'LIGHT': ob.hide_render = True
     sc.cycles.samples = 1; sc.cycles.use_denoising = False; sc.cycles.max_bounces = 1; sc.cycles.glossy_bounces = 1
-    sc.cycles.diffuse_bounces = 0; sc.cycles.transmission_bounces = 0; sc.cycles.transparent_max_bounces = 0
+    sc.cycles.diffuse_bounces = 0; sc.cycles.transmission_bounces = 0; sc.cycles.transparent_max_bounces = 64
     sc.cycles.pixel_filter_type = 'BOX'; sc.cycles.filter_width = .01; sc.cycles.seed = 0
     sc.view_settings.view_transform = 'Standard'
     sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'

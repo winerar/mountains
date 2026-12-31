@@ -21,5 +21,8 @@ joints and the scree of the hill behind the lake.
 Boulders in rocks/, thinned to a few thousand triangles, their colour at 512: boulder_01 and
 namaqualand_boulder_02 to 06 from [Poly Haven](https://polyhaven.com), CC0.
 
+The firs beside the houses, ph/fir_tree_01: from [Poly Haven](https://polyhaven.com/a/fir_tree_01), CC0, their
+lighter models put into arrays and the twigs' texture with its alpha by blender/firs.py.
+
 The stars and the Milky Way in blender/stars: [d3-celestial](https://github.com/ofrohn/d3-celestial) by
 Olaf Frohn, BSD (its LICENSE beside them).
