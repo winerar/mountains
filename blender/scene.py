@@ -1260,9 +1260,9 @@ def tree_kinds():
     three scanned firs for the near"""
     import bmesh
     col = bpy.data.collections.new('tree-kinds')
-    spruce_m = tree_material('spruce', (.016, .032, .02))
-    pine_m = tree_material('pine', (.02, .036, .018))
-    larch_m = tree_material('larch', (.105, .08, .06), bare=True)
+    spruce_m = tree_material('spruce', (.013, .031, .024))
+    pine_m = tree_material('pine', (.015, .033, .023))
+    larch_m = tree_material('larch', (.09, .07, .056), bare=True)
     def bough(bm, rng, z, a, L, droop, up, width, fringe):
         """a bough from the trunk: a strip ridged along its middle, its edges ragged, drooping and
         its tip turned up; under it the hanging twigs"""
@@ -1303,34 +1303,36 @@ def tree_kinds():
         bmesh.ops.translate(bm, verts=core['verts'], vec=(0, 0, bare_foot + (.92 - bare_foot) / 2))
         finish(f't{k:02d}', bm, spruce_m); k += 1
     for v in range(3):
-        # a stone pine of the tree line: a dense, rounded crown, its boughs rising, often blunt
+        # a stone pine of the tree line: a dense crown, widest low down and closing to a blunt top, its boughs
+        # rising. Round ones as wide as a third of their height stood over the far wood like beads
         rng = np.random.default_rng(200 + v); bm = bmesh.new()
-        R = rng.uniform(.2, .26); whorls = 16
+        R = rng.uniform(.13, .17); whorls = 18
         for i in range(whorls):
             t = i / (whorls - 1); z = .15 + .8 * t
-            L = R * math.sqrt(max(0., 1 - ((t - .45) / .6) ** 2)) + .02
+            L = R * min(1., .5 + 2. * t) * max(0., 1 - t ** 2.2) ** .8 + .02
             for j in range(int(rng.integers(6, 9))):
                 bough(bm, rng, z, rng.uniform(0, 2 * math.pi), L * rng.uniform(.75, 1.1),
                       droop=.1, up=.3, width=.5, fringe=.15)
         core = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=R * .6)
-        bmesh.ops.scale(bm, vec=(1, 1, 1.4), verts=core['verts']); bmesh.ops.translate(bm, verts=core['verts'], vec=(0, 0, .55))
+        bmesh.ops.scale(bm, vec=(1, 1, 3.2), verts=core['verts']); bmesh.ops.translate(bm, verts=core['verts'], vec=(0, 0, .46))
         finish(f't{k:02d}', bm, pine_m); k += 1
     for v in range(3):
-        # a larch in winter: bare, its boughs level and turned up at the tips, thin twigs
+        # a larch in winter: bare, its boughs level and turned up at the tips, so many thin twigs that
+        # from afar it is a brown haze about its trunk, not a pole
         rng = np.random.default_rng(300 + v); bm = bmesh.new()
-        R = rng.uniform(.17, .22); foot = rng.uniform(.08, .16)
+        R = rng.uniform(.18, .25); foot = rng.uniform(.06, .16)
         def twig(a, b, w):
             """two crossed slivers from a to b, w wide at the root and a point at the tip"""
             d = b - a; q = np.cross(d, [0, 0, 1.]); q /= max(np.linalg.norm(q), 1e-9); q2 = np.cross(q, d); q2 /= max(np.linalg.norm(q2), 1e-9)
             for e in (q, q2): bm.faces.new([bm.verts.new(c) for c in (a - e * w / 2, a + e * w / 2, b)])
-        for _ in range(130):
+        for _ in range(210):
             t = rng.random() ** 1.15; z = foot + (.97 - foot) * t; a = rng.uniform(0, 2 * math.pi)
             L = (R * (1 - t) ** .75 + .012) * rng.uniform(.6, 1.2); d = np.array([math.cos(a), math.sin(a), 0.]); side = np.array([-d[1], d[0], 0.])
             root = np.array([0, 0, z]); mid = root + d * L * .55 + np.array([0, 0, -.06 * L]); tip = root + d * L + np.array([0, 0, .1 * L])
             twig(root, mid, .006); twig(mid - (mid - root) * .15, tip, .005)
-            for f in np.linspace(.2, .95, 7):
+            for f in np.linspace(.15, .95, 9):
                 c = root + (mid - root) * f / .55 if f < .55 else mid + (tip - mid) * (f - .55) / .45
-                for sg in (-1, 1): twig(c, c + (d * .6 + side * sg * rng.uniform(.5, 1.) + np.array([0, 0, rng.uniform(-.5, .25)])) * L * .32 * rng.uniform(.6, 1.2) * (1.1 - f * .5), .0045)
+                for sg in (-1, 1): twig(c, c + (d * .6 + side * sg * rng.uniform(.5, 1.) + np.array([0, 0, rng.uniform(-.5, .25)])) * L * .4 * rng.uniform(.6, 1.3) * (1.1 - f * .5), .0055)
         finish(f't{k:02d}', bm, larch_m); k += 1
     firs(col)
     return col
@@ -1461,14 +1463,13 @@ def reed_kinds():
     return col
 
 def tree_kind(T, i, sunny):
-    """the kind of each tree: on the slopes that face the sun mostly larches, bare in the winter, with the
-    spruces in clumps among them; on the shaded ones some 28 in a hundred. Stone pines for up to four in ten
+    """the kind of each tree: on the slopes that face the sun nearly all larches, bare in the winter, a spruce
+    here and there; on the shaded ones some 28 in a hundred. Stone pines for up to one in four
     from 1800 m up to 2200, the rest spruce, the near ones scanned firs. I: the trees' numbers"""
     k = (np.sin(i * 12.9898 + 4.1) * 43758.5453) % 1; s = (np.sin(i * 78.233 + 1.3) * 24634.6345) % 1
     alt = T[:, 1]; x, z = T[:, 0], T[:, 2]
-    clump = .5 + .25 * (np.sin(x / 31. + 2. * np.sin(z / 47.)) + np.sin(z / 26. + 2. * np.sin(x / 53.)))
-    larch = .28 + sunny * np.clip(1.5 * clump - .1, 0, .68)
-    pine = k > 1 - .4 * np.clip((alt - 1800) / 400, 0, 1) * (1 - sunny)
+    larch = .28 + .65 * np.clip(1.5 * sunny, 0, 1)
+    pine = k > 1 - .25 * np.clip((alt - 1800) / 400, 0, 1) * (1 - sunny)
     near = np.hypot(x - EYE[0], z - EYE[2]) < 900
     return np.where(k < larch, 9, np.where(near, 12, np.where(pine, 6, 0))) + (s * np.where((k >= larch) & ~near & ~pine, 6, 3)).astype(int)
 
@@ -2189,11 +2190,45 @@ def trees():
         # on a cliff the survey's canopy is mostly the overhang of the rock: what grows there is small
         steep, sunny = lie(P['trees']); steep, sunny = steep[i], sunny[i]
         T = T.copy(); T[:, 3] = np.minimum(T[:, 3], 24 - 15 * np.clip((steep - .65) / .5, 0, 1))
-        # and between the trees of a sunny slope the snow shows: a third of them left out
-        keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .34 * sunny
+        # and between the trees of a sunny wood the snow shows: a third of them left out deep in it, none at its edge
+        keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .34 * sunny * np.clip((crowd(P['trees'], T) - 5) / 6, 0, 1)
         T, i, wide, sunny = T[keep], i[keep], wide[keep], sunny[keep]
+        U, uw = undergrowth(T, sunny); n = len(U)
+        T = np.concatenate([T, U]); i = np.concatenate([i, len(P['trees']) + np.arange(n)]); wide = np.concatenate([wide, uw]); sunny = np.concatenate([sunny, np.ones(n)])
     if T.shape[1] > 4: scatter('trees', T, i, wide, 4 * T[:, 4].astype(int) + i % 4, plain_kinds())
     else: scatter('trees', T, i, wide, tree_kind(T, i, sunny), tree_kinds())
+
+def cells(x, z, size):
+    """a number for the square of so many metres that each point lies in"""
+    return np.floor(x / size).astype(np.int64) * 1000003 + np.floor(z / size).astype(np.int64)
+
+def crowd(all_, T, size=16.):
+    """how many trees stand in the same square of the survey as each of T"""
+    k, n = np.unique(cells(all_[:, 0], all_[:, 2], size), return_counts=True)
+    return n[np.searchsorted(k, cells(T[:, 0], T[:, 2], size))]
+
+def undergrowth(T, sunny):
+    """the young larches and the bushes about the woods of a sunny slope: the survey counts nothing lower than
+    three metres (canopy.py), and without them each wood ended at a line, on bare snow. Some close by a tree, some
+    out between the woods; none by a house. Returns them as the trees are, and how wide each is for its height"""
+    rng = np.random.default_rng(17); far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2])
+    of = T[(sunny > .35) & (far > 700) & (far < 5000)]
+    of = np.concatenate([of, of, of]); out = np.where(np.arange(len(of)) < len(of) * 2 // 3, 11., 48.)
+    x, z = (of[:, c] + rng.normal(0, 1, len(of)) * out for c in (0, 2))
+    # on the ground the view's own grid gives there
+    r, a, y = P['fine_r'].astype(np.float64), P['fine_a'].astype(np.float64), P['fine_y']
+    d = np.hypot(x - EYE[0], z - EYE[2]); t = a[0] + (np.arctan2(x - EYE[0], EYE[2] - z) - a[0]) % (2 * math.pi)
+    ok = (t < a[-1]) & (d < r[-2]); x, z, d, t = x[ok], z[ok], d[ok], t[ok]
+    j, k = np.searchsorted(r, d) - 1, np.clip(np.searchsorted(a, t) - 1, 0, len(a) - 2)
+    u, v = (d - r[j]) / (r[j + 1] - r[j]), (t - a[k]) / (a[k + 1] - a[k])
+    h = (y[j, k] * (1 - u) + y[j + 1, k] * u) * (1 - v) + (y[j, k + 1] * (1 - u) + y[j + 1, k + 1] * u) * v
+    ok = np.isfinite(h)
+    if A.buildings:
+        B = np.load(A.buildings)['v']; built = np.unique(np.concatenate([cells(B[:, 0] + p, B[:, 2] + q, 12.) for p in (-9, 0, 9) for q in (-9, 0, 9)]))
+        ok &= ~np.isin(cells(x, z, 12.), built)
+    x, z, h = x[ok], z[ok], h[ok]; tall = 1.2 + 4. * rng.random(len(x)) ** 1.8
+    print('undergrowth', len(x))
+    return np.stack([x, h - .2, z, tall], 1).astype(T.dtype), np.where(tall < 2.6, rng.uniform(1.6, 2.6, len(x)), rng.uniform(.9, 1.3, len(x)))
 
 def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
     """one of the collection's shapes at each foot in T (x, y, z, height), i their numbers, turned at random up to turn"""
