@@ -419,7 +419,7 @@ def ground_material(near=False):
         hsv.inputs['Saturation'].default_value = .4; hsv.inputs['Value'].default_value = .3
     if winter:
         # the cliffs over the village are grey, with rust and ochre only in patches
-        hsv.inputs['Value'].default_value = .45
+        hsv.inputs['Value'].default_value = .38
         rust = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, noise(.012, 6., rough=.65), rust.inputs['Value'])
         rust.inputs['From Min'].default_value = .52; rust.inputs['From Max'].default_value = .68
         ochre = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, rust.outputs['Result'], ochre.inputs['Factor'])
@@ -440,7 +440,10 @@ def ground_material(near=False):
         shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'ADD', .3, math_node(nt, 'MULTIPLY', beds, 1.4)))
         if winter:
             # and in the cliffs a kilometre or two off, the courses these are laid in, some metres each
-            course = noise(.05, 6., (.18, .18, 3.), .6)
+            # (not on the Matterhorn, nine off: there they striped it like a cake)
+            near_by = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, vmath(nt, 'LENGTH', pos), near_by.inputs['Value'])
+            near_by.inputs['From Min'].default_value = 7000.; near_by.inputs['From Max'].default_value = 3500.
+            course = math_node(nt, 'ADD', .5, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.05, 6., (.18, .18, 3.), .6), .5), near_by.outputs['Result']))
             shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MAXIMUM', math_node(nt, 'ADD', -.6, math_node(nt, 'MULTIPLY', course, 3.2)), .3))
         # and what breaks them up, cracks and buttresses at the size a pixel shows from the lake: scanned cliffs
         # (their mean as linear light, as the texture gives it: mean_grey's is the file's own, twice as bright)
@@ -583,7 +586,7 @@ def ground_material(near=False):
             stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', course, .5), 1.7))
             patch = ramp(noise(.022, 9., (1., 1., 1.6), .72), .5, .62)
             stuck = math_node(nt, 'SUBTRACT', stuck, math_node(nt, 'MULTIPLY', patch, ramp(sep.outputs[2], .93, .7, 0., .42)))
-        high = ramp(stuck, .4, .52); hold = high
+        high = ramp(stuck, .43, .5) if winter else ramp(stuck, .4, .52); hold = high
     if A.dusted:
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them
@@ -2352,7 +2355,8 @@ def by_moon(c):
     l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
     k = MOON_GREY * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array(MOON_TINT, np.float32) * k
 
-SUN_WHITE = np.array([.93, 1., 1.16], np.float32)   # the light of Zermatt's day, to white
+SUN_WHITE = np.array([.95, 1., 1.11], np.float32)   # the light of Zermatt's day, to white
+DAWN_WHITE = np.array([1.13, 1., .87], np.float32)
 
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
@@ -2368,8 +2372,10 @@ def tone(exr, png, back):
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
     # by day the camera is set for the sun, as anyone's is: snow in it is white, and not the cream the
-    # low winter sun really is. At its rise and set that colour is the picture, and is left
-    if A.sunel > 5 and not (A.overcast or A.snowline or A.ice or A.dusted): px = px * SUN_WHITE; back = back * SUN_WHITE
+    # low winter sun really is. At its rise the village lies in the blue of the sky alone, and is warmed a little
+    if not (A.overcast or A.snowline or A.ice or A.dusted):
+        white = SUN_WHITE if A.sunel > 5 else DAWN_WHITE if A.sunel > 0 else None
+        if white is not None: px = px * white; back = back * white
     c = by_moon(px * (A.key / key) * 2 ** A.exposure)
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
