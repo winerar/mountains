@@ -1262,7 +1262,7 @@ def tree_kinds():
     col = bpy.data.collections.new('tree-kinds')
     spruce_m = tree_material('spruce', (.013, .031, .024))
     pine_m = tree_material('pine', (.015, .033, .023))
-    larch_m = tree_material('larch', (.09, .07, .056), bare=True)
+    larch_m = tree_material('larch', (.16, .125, .1), bare=True)
     def bough(bm, rng, z, a, L, droop, up, width, fringe):
         """a bough from the trunk: a strip ridged along its middle, its edges ragged, drooping and
         its tip turned up; under it the hanging twigs"""
@@ -1325,14 +1325,14 @@ def tree_kinds():
             """two crossed slivers from a to b, w wide at the root and a point at the tip"""
             d = b - a; q = np.cross(d, [0, 0, 1.]); q /= max(np.linalg.norm(q), 1e-9); q2 = np.cross(q, d); q2 /= max(np.linalg.norm(q2), 1e-9)
             for e in (q, q2): bm.faces.new([bm.verts.new(c) for c in (a - e * w / 2, a + e * w / 2, b)])
-        for _ in range(210):
+        for _ in range(150):
             t = rng.random() ** 1.15; z = foot + (.97 - foot) * t; a = rng.uniform(0, 2 * math.pi)
             L = (R * (1 - t) ** .75 + .012) * rng.uniform(.6, 1.2); d = np.array([math.cos(a), math.sin(a), 0.]); side = np.array([-d[1], d[0], 0.])
             root = np.array([0, 0, z]); mid = root + d * L * .55 + np.array([0, 0, -.06 * L]); tip = root + d * L + np.array([0, 0, .1 * L])
             twig(root, mid, .006); twig(mid - (mid - root) * .15, tip, .005)
-            for f in np.linspace(.15, .95, 9):
+            for f in np.linspace(.15, .95, 8):
                 c = root + (mid - root) * f / .55 if f < .55 else mid + (tip - mid) * (f - .55) / .45
-                for sg in (-1, 1): twig(c, c + (d * .6 + side * sg * rng.uniform(.5, 1.) + np.array([0, 0, rng.uniform(-.5, .25)])) * L * .4 * rng.uniform(.6, 1.3) * (1.1 - f * .5), .0055)
+                for sg in (-1, 1): twig(c, c + (d * .6 + side * sg * rng.uniform(.5, 1.) + np.array([0, 0, rng.uniform(-.5, .25)])) * L * .38 * rng.uniform(.6, 1.3) * (1.1 - f * .5), .0042)
         finish(f't{k:02d}', bm, larch_m); k += 1
     firs(col)
     return col
@@ -2190,8 +2190,8 @@ def trees():
         # on a cliff the survey's canopy is mostly the overhang of the rock: what grows there is small
         steep, sunny = lie(P['trees']); steep, sunny = steep[i], sunny[i]
         T = T.copy(); T[:, 3] = np.minimum(T[:, 3], 24 - 15 * np.clip((steep - .65) / .5, 0, 1))
-        # and between the trees of a sunny wood the snow shows: a third of them left out deep in it, none at its edge
-        keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .34 * sunny * np.clip((crowd(P['trees'], T) - 5) / 6, 0, 1)
+        # and between the trees of a sunny wood the snow shows: up to half of them left out deep in it, none at its edge
+        keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .5 * sunny * np.clip((crowd(P['trees'], T) - 5) / 6, 0, 1)
         T, i, wide, sunny = T[keep], i[keep], wide[keep], sunny[keep]
         U, uw = undergrowth(T, sunny); n = len(U)
         T = np.concatenate([T, U]); i = np.concatenate([i, len(P['trees']) + np.arange(n)]); wide = np.concatenate([wide, uw]); sunny = np.concatenate([sunny, np.ones(n)])
