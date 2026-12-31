@@ -327,6 +327,8 @@ def mean_grey(name, color=True):
 def ground_material(near=False):
     import json
     mat = bpy.data.materials.new('ground-near' if near else 'ground'); nt = nodes(mat)
+    # Zermatt's: the middle of a winter, snow on all that holds it and grey cliffs out of it
+    winter = not (A.dusted or A.snowline)
     meta = json.load(open(os.path.join(A.data, A.dem + '.json'))); m = meta['m']
     x, z, geo = world_xz(nt)
     # the satellite's colour all over, SWISSIMAGE's where it reaches
@@ -405,7 +407,7 @@ def ground_material(near=False):
             wood = math_node(nt, 'MULTIPLY', edge.outputs['Result'], math_node(nt, 'MINIMUM', math_node(nt, 'MULTIPLY', grove, 4.), 1.))
             leaf = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, crowns.outputs['Distance'], leaf.inputs['Factor'])
             leaf.inputs['A'].default_value = (.12, .17, .015, 1); leaf.inputs['B'].default_value = (.025, .04, .006, 1)
-    if A.dusted:
+    if not A.snowline:
         # a photograph and a map of heights, both taken from above, run down a wall in long hairs, a
         # texel each: where it is that steep the rock has its own colour and its own relief
         wn = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], wn.inputs[0])
@@ -415,22 +417,30 @@ def ground_material(near=False):
         plain.inputs['A'].default_value = (.19, .172, .154, 1); link(nt, base, plain.inputs['B']); link(nt, plain.outputs['Result'], hsv.inputs['Color'])
         # wet and cold beside new snow the gneiss is a dark grey brown, not the dry summer's sand
         hsv.inputs['Saturation'].default_value = .4; hsv.inputs['Value'].default_value = .3
+    if winter:
+        # the cliffs over the village are grey, with rust and ochre only in patches
+        hsv.inputs['Value'].default_value = .45
+        rust = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, noise(.012, 6., rough=.65), rust.inputs['Value'])
+        rust.inputs['From Min'].default_value = .52; rust.inputs['From Max'].default_value = .68
+        ochre = new(nt, 'ShaderNodeMix', data_type='RGBA'); link(nt, rust.outputs['Result'], ochre.inputs['Factor'])
+        ochre.inputs['A'].default_value = (.34, .335, .32, 1); ochre.inputs['B'].default_value = (.47, .33, .17, 1)
+        link(nt, ochre.outputs['Result'], plain.inputs['A'])
     bands = noise(.03, 10., (1., 1., 5.))            # Z is up here: the bands lie level
     # and the water's streaks hang down (fine and long over the whole of a wall in the snow they were a fur on it)
-    streaks = noise(.05, 6., (1., 1., .4)) if A.dusted else noise(.06, 8., (1., 1., .12))
+    streaks = noise(.06, 8., (1., 1., .12)) if A.snowline else noise(.05, 6., (1., 1., .4))
     vor = new(nt, 'ShaderNodeTexVoronoi'); vor.feature = 'DISTANCE_TO_EDGE'; vor.inputs['Scale'].default_value = .35
     link(nt, pos, vor.inputs['Vector'])
     blocks = math_node(nt, 'MINIMUM', math_node(nt, 'MULTIPLY', vor.outputs['Distance'], 6.), 1.)
     grain = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', bands, .5), math_node(nt, 'MULTIPLY', streaks, .5))
     shade = math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', .35, math_node(nt, 'MULTIPLY', grain, 1.3)),
                       math_node(nt, 'ADD', .65, math_node(nt, 'MULTIPLY', blocks, .35)))
-    if A.dusted:
+    if not A.snowline:
         # the beds the great faces are built of, tens of metres thick and seen right across them
         beds = noise(.011, 7., (.3, .3, 3.2), .62)
         shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'ADD', .3, math_node(nt, 'MULTIPLY', beds, 1.4)))
         # and what breaks them up, cracks and buttresses at the size a pixel shows from the lake: scanned cliffs
         # (their mean as linear light, as the texture gives it: mean_grey's is the file's own, twice as bright)
-        crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg') ** 2.2) for n, size, deep in (('marble_cliff_02', 420., 60.), ('rock_face_03', 150., 20.))]
+        crags = [(n, size, deep, mean_grey(n + '_diff_2k.jpg') ** 2.2) for n, size, deep in (('marble_cliff_02', 420., 60.), ('rock_face_03', 150., 20.)) + ((('marble_cliff_04', 60., 9.),) if winter else ())]
         for n, size, _, mean in crags:
             g = new(nt, 'ShaderNodeRGBToBW'); link(nt, scanned(nt, pos, n + '_diff_2k.jpg', size), g.inputs[0])
             shade = math_node(nt, 'MULTIPLY', shade, math_node(nt, 'MINIMUM', math_node(nt, 'MAXIMUM', math_node(nt, 'POWER', math_node(nt, 'DIVIDE', g.outputs[0], mean), 1.3), .25), 2.2))
@@ -486,17 +496,18 @@ def ground_material(near=False):
         fade = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, edge, fade.inputs['Value'])
         fade.inputs['From Min'].default_value = 0.; fade.inputs['From Max'].default_value = .04
         survey = math_node(nt, 'MULTIPLY', resid, fade.outputs['Result'])
-        if A.dusted: survey = math_node(nt, 'MULTIPLY', survey, math_node(nt, 'MAXIMUM', laid.outputs['Result'], .2))
+        if not A.snowline: survey = math_node(nt, 'MULTIPLY', survey, math_node(nt, 'MAXIMUM', laid.outputs['Result'], .2))
     relief = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', grain, 2.), math_node(nt, 'MULTIPLY', blocks, .8))
     relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', noise(1.5, 6.), .25))
-    if A.dusted:
-        big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
-        tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
+    if not A.snowline:
         rough = 0.
         for n, size, deep, _ in crags:
             rough = math_node(nt, 'ADD', rough, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', scanned(nt, pos, n + '_disp_2k.png', size, color=False), mean_grey(n + '_disp_2k.png', False)), deep))
-        rough = math_node(nt, 'MULTIPLY', rough, math_node(nt, 'SUBTRACT', 1., here.outputs['Result']))
+        if A.dusted: rough = math_node(nt, 'MULTIPLY', rough, math_node(nt, 'SUBTRACT', 1., here.outputs['Result']))
         relief = math_node(nt, 'ADD', relief, rough)
+    if A.dusted:
+        big, small = (scanned(nt, pos, 'gray_rocks_disp_2k.png', size, color=False) for size in (31., 9.))
+        tops = math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', big, .6), math_node(nt, 'MULTIPLY', small, .4))
         relief = math_node(nt, 'ADD', relief, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', tops, here.outputs['Result']), 7.))
     # the survey's relief turns the snow too; the rock's own grain only its light: by the grain the
     # snow flickered from pixel to pixel, a grey salt over the slopes
@@ -543,7 +554,7 @@ def ground_material(near=False):
     steep.inputs['From Min'].default_value = .3; steep.inputs['From Max'].default_value = .55
     ledges = math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', lm.outputs['Result'], steep.outputs['Result']), .75)
     hold = math_node(nt, 'MAXIMUM', held.outputs['Result'], ledges)
-    if A.dusted:
+    if not A.snowline:
         def ramp(v, a, b, lo=0., hi=1.):
             m = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
             for f, c in (('Value', v), ('From Min', a), ('From Max', b), ('To Min', lo), ('To Max', hi)):
@@ -555,13 +566,14 @@ def ground_material(near=False):
         # high up it has stuck to all but the walls, plastered along the beds and down the runnels; the sun
         # has taken it off again where the face looks south
         south = math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', sep.outputs[1], -1.), 0.)
-        stuck = math_node(nt, 'ADD', math_node(nt, 'SUBTRACT', sep.outputs[2], math_node(nt, 'MULTIPLY', south, .45)),
+        stuck = math_node(nt, 'ADD', math_node(nt, 'SUBTRACT', sep.outputs[2], math_node(nt, 'MULTIPLY', south, .15 if winter else .45)),
                           math_node(nt, 'ADD', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', beds, .5), .9), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', streaks, .5), .6)))
         # and on a wall, wherever a crag juts out of it far enough to hold some
         shelf = new(nt, 'ShaderNodeBump'); shelf.inputs['Distance'].default_value = 1.; link(nt, rough, shelf.inputs['Height'])
         sh = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, shelf.outputs['Normal'], sh.inputs[0]); fl = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, geo.outputs['Normal'], fl.inputs[0])
         stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', sh.outputs[2], fl.outputs[2]), math_node(nt, 'MAXIMUM', math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise(.006, 5., rough=.65), .42), 1.6), 0.)))
-        high = ramp(stuck, .4, .52)
+        high = ramp(stuck, .4, .52); hold = high
+    if A.dusted:
         # about the lake it has sunk in between the stones, whose tops stand out: on the flats the great
         # ones only, on the slopes most of them
         # (half of the scan's stones are higher than .4, one in twenty than .54)
@@ -2329,6 +2341,8 @@ def by_moon(c):
     l = (c @ np.array([.2126, .7152, .0722], np.float32))[..., None]
     k = MOON_GREY * np.clip(1 - (l - .3) / .5, 0, 1); return c * (1 - k) + l * np.array(MOON_TINT, np.float32) * k
 
+SUN_WHITE = np.array([.93, 1., 1.16], np.float32)   # the light of Zermatt's day, to white
+
 def tone(exr, png, back):
     """linear light to the frame: an exposure set by the scene's own brightness, the glow a lens
     puts round lit windows and lamps, and a filmic shoulder so sunlit snow keeps its shape. Returns
@@ -2342,6 +2356,9 @@ def tone(exr, png, back):
     # their pools on the snow left out, or a lit village set the dusk mountains near black
     l = lum[seen]; l = l[l < 4 * np.median(l)]
     key = np.exp(np.mean(np.log(np.clip(l, 1e-4, None))))
+    # by day the camera is set for the sun, as anyone's is: snow in it is white, and not the cream the
+    # low winter sun really is. At its rise and set that colour is the picture, and is left
+    if A.sunel > 5 and not (A.overcast or A.snowline or A.ice or A.dusted): px = px * SUN_WHITE; back = back * SUN_WHITE
     c = by_moon(px * (A.key / key) * 2 ** A.exposure)
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
