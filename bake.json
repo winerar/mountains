@@ -8,7 +8,7 @@
       "day": "sunaz=165&sunel=20&haze=0.6",
       "overcast": "sunaz=165&sunel=20&haze=0.9&overcast=1",
       "storm": "sunaz=165&sunel=20&haze=0.9&overcast=1&lights=0.7&dim=0.2",
-      "sunrise": "sunaz=105&sunel=0.5&ridge=3950,20000&haze=1.0&lights=0.5",
+      "sunrise": "sunaz=105&sunel=0.5&ridge=3500,20000&haze=1.0&lights=0.5",
       "overcastsunrise": "sunaz=105&sunel=0.5&haze=1.2&lights=0.5&overcast=1",
       "evening": "sunaz=228&sunel=-1&haze=0.8&lights=0.8",
       "overcastevening": "sunaz=228&sunel=-1&haze=1.1&lights=0.65&overcast=1",

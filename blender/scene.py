@@ -583,7 +583,7 @@ def ground_material(near=False):
         if winter:
             # a course's top is a ledge, and white, on all but the sheer; and all over the slopes the rock
             # comes through in patches, more of them the steeper
-            stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', course, .5), 1.7))
+            stuck = math_node(nt, 'ADD', stuck, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', course, .5), 2.3))
             patch = ramp(noise(.022, 9., (1., 1., 1.6), .72), .5, .62)
             stuck = math_node(nt, 'SUBTRACT', stuck, math_node(nt, 'MULTIPLY', patch, ramp(sep.outputs[2], .93, .7, 0., .42)))
         high = ramp(stuck, .43, .5) if winter else ramp(stuck, .4, .52); hold = high
@@ -2376,6 +2376,8 @@ def tone(exr, png, back):
     if not (A.overcast or A.snowline or A.ice or A.dusted):
         white = SUN_WHITE if A.sunel > 5 else DAWN_WHITE if A.sunel > 0 else None
         if white is not None: px = px * white; back = back * white
+        # over a white valley full of lamps the night sky is not black, and the dusk's outshines the snow
+        if A.sunel < -3: back = back * 2.4
     c = by_moon(px * (A.key / key) * 2 ** A.exposure)
     # the glow: what is far brighter than its scene, spread wide and faint, and close and stronger;
     # only over the land, whose light it is (the sky's own glow is the sky's frame's)
