@@ -2193,8 +2193,8 @@ def trees():
         # and between the trees of a sunny wood the snow shows: up to half of them left out deep in it, none at its edge
         keep = (np.sin(i * 57.31 + .7) * 31415.9265) % 1 > .5 * sunny * np.clip((crowd(P['trees'], T) - 5) / 6, 0, 1)
         T, i, wide, sunny = T[keep], i[keep], wide[keep], sunny[keep]
-        U, uw = undergrowth(T, sunny); n = len(U)
-        T = np.concatenate([T, U]); i = np.concatenate([i, len(P['trees']) + np.arange(n)]); wide = np.concatenate([wide, uw]); sunny = np.concatenate([sunny, np.ones(n)])
+        U, uw, us = undergrowth(T, sunny); n = len(U)
+        T = np.concatenate([T, U]); i = np.concatenate([i, len(P['trees']) + np.arange(n)]); wide = np.concatenate([wide, uw]); sunny = np.concatenate([sunny, us])
     if T.shape[1] > 4: scatter('trees', T, i, wide, 4 * T[:, 4].astype(int) + i % 4, plain_kinds())
     else: scatter('trees', T, i, wide, tree_kind(T, i, sunny), tree_kinds())
 
@@ -2208,17 +2208,21 @@ def crowd(all_, T, size=16.):
     return n[np.searchsorted(k, cells(T[:, 0], T[:, 2], size))]
 
 def undergrowth(T, sunny):
-    """the young larches and the bushes about the woods of a sunny slope: the survey counts nothing lower than
-    three metres (canopy.py), and without them each wood ended at a line, on bare snow. Some close by a tree, some
-    out between the woods; none by a house. Returns them as the trees are, and how wide each is for its height"""
+    """the young trees and the bushes about the woods: the survey counts nothing lower than three metres
+    (canopy.py), and without them each wood ended at a line, on bare snow. On a sunny slope three to a tree, some
+    close by it, some out between the woods; on a shaded one two to five trees, as the lidar has it on the slope
+    under the Schwarzsee, where the woods stand in ribs between the avalanches' ways and those ways, wholly bare,
+    looked ruled. None by a house. Returns them as the trees are, how wide each is for its height, and how
+    sunny it stands"""
     rng = np.random.default_rng(17); far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2])
-    of = T[(sunny > .35) & (far > 700) & (far < 5000)]
-    of = np.concatenate([of, of, of]); out = np.where(np.arange(len(of)) < len(of) * 2 // 3, 11., 48.)
+    reach = (far > 700) & (far < 5000); lit, dim = T[reach & (sunny > .35)], T[reach & (sunny <= .35)]
+    dim = dim[rng.random(len(dim)) < .4]; of = np.concatenate([lit, lit, lit, dim])
+    out = np.concatenate([np.full(2 * len(lit), 11.), np.full(len(lit), 48.), np.full(len(dim), 16.)]); us = np.arange(len(of)) < 3 * len(lit)
     x, z = (of[:, c] + rng.normal(0, 1, len(of)) * out for c in (0, 2))
     # on the ground the view's own grid gives there
     r, a, y = P['fine_r'].astype(np.float64), P['fine_a'].astype(np.float64), P['fine_y']
     d = np.hypot(x - EYE[0], z - EYE[2]); t = a[0] + (np.arctan2(x - EYE[0], EYE[2] - z) - a[0]) % (2 * math.pi)
-    ok = (t < a[-1]) & (d < r[-2]); x, z, d, t = x[ok], z[ok], d[ok], t[ok]
+    ok = (t < a[-1]) & (d < r[-2]); x, z, d, t, us = x[ok], z[ok], d[ok], t[ok], us[ok]
     j, k = np.searchsorted(r, d) - 1, np.clip(np.searchsorted(a, t) - 1, 0, len(a) - 2)
     u, v = (d - r[j]) / (r[j + 1] - r[j]), (t - a[k]) / (a[k + 1] - a[k])
     h = (y[j, k] * (1 - u) + y[j + 1, k] * u) * (1 - v) + (y[j, k + 1] * (1 - u) + y[j + 1, k + 1] * u) * v
@@ -2226,9 +2230,9 @@ def undergrowth(T, sunny):
     if A.buildings:
         B = np.load(A.buildings)['v']; built = np.unique(np.concatenate([cells(B[:, 0] + p, B[:, 2] + q, 12.) for p in (-9, 0, 9) for q in (-9, 0, 9)]))
         ok &= ~np.isin(cells(x, z, 12.), built)
-    x, z, h = x[ok], z[ok], h[ok]; tall = 1.2 + 4. * rng.random(len(x)) ** 1.8
+    x, z, h, us = x[ok], z[ok], h[ok], us[ok].astype(float); tall = 1.2 + 4. * rng.random(len(x)) ** 1.8
     print('undergrowth', len(x))
-    return np.stack([x, h - .2, z, tall], 1).astype(T.dtype), np.where(tall < 2.6, rng.uniform(1.6, 2.6, len(x)), rng.uniform(.9, 1.3, len(x)))
+    return np.stack([x, h - .2, z, tall], 1).astype(T.dtype), np.where(tall < 2.6, rng.uniform(1.6, 2.6, len(x)), rng.uniform(.9, 1.3, len(x))), us
 
 def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
     """one of the collection's shapes at each foot in T (x, y, z, height), i their numbers, turned at random up to turn"""
