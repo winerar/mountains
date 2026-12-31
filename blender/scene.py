@@ -930,7 +930,7 @@ def snow_material():
 def wall_material():
     """Zermatt's walls as the renderer draws them from photographs: old larch burnt near black, the
     new houses' honey boards, on a storey or two of whitewash or dry laid stone; the hotels rendered
-    in white, cream, ochre or salmon up to a wooden top floor. Each house with its own shade, its
+    in white, cream, ochre or salmon up to a wooden top floor or gable. Each house with its own shade, its
     windows' spacing and size, shutters on some"""
     mat = bpy.data.materials.new('walls'); nt = nodes(mat, A.lights > 0)
     uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'wall'
@@ -1004,11 +1004,10 @@ def wall_material():
     base = pick(plinth, stone, plaster)
     low = math_node(nt, 'LESS_THAN', v, wfrom)
     col = pick(low, wood, base)
-    col = pick(is_kind(3), col, stone)
     # (the scan's relief held back: over a white wall its metre showed as a grid)
     geo = new(nt, 'ShaderNodeNewGeometry'); pl_n = vmath(nt, 'NORMALIZE', vmath(nt, 'ADD', vmath(nt, 'MULTIPLY', pl_n, (.25, .25, .25)), vmath(nt, 'MULTIPLY', geo.outputs['Normal'], (.75, .75, .75))))
-    nrm = vpick(is_kind(3), vpick(low, wood_n, vpick(plinth, st_n, pl_n)), st_n)
-    rgh = fpick(is_kind(3), fpick(low, wood_r, fpick(plinth, st_r, pl_r)), st_r)
+    nrm = vpick(low, wood_n, vpick(plinth, st_n, pl_n))
+    rgh = fpick(low, wood_r, fpick(plinth, st_r, pl_r))
     # windows: the house's own spacing along, its size by the spacing, a storey of 2.9 m from a metre
     # over the foot; shutters beside them on some houses, green or the boards' brown
     fu = math_node(nt, 'FRACT', math_node(nt, 'DIVIDE', u, pitch))
@@ -1134,9 +1133,9 @@ def balcony_material():
     air(nt, mix.outputs[0])
     return mat
 
-def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
+def balconies(pw, bw, kind, foot, eave, wfrom, dark, rows, roof_tree):
     """pw the wall triangles' corners, bw, eave and wfrom each one's. a balcony on each wooden storey of the long fronts: a floor of boards 1.2 m out with snow on
-    it and a rail of boards; the old houses one bay in the middle, the hotels' all along"""
+    it and a rail of boards; the old houses one bay in the middle, the hotels' all along; and the rows given"""
     nb = len(kind)
     centre = np.zeros((nb, 2)); cnt = np.zeros(nb)
     np.add.at(centre, bw, pw[:, :, :2].mean(1)); np.add.at(cnt, bw, 1); centre /= np.maximum(cnt, 1)[:, None]
@@ -1145,7 +1144,7 @@ def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
         a, b = pw[:, i], pw[:, (i + 1) % 3]
         on = (np.abs(a[:, 2] - foot[bw]) < .3) & (np.abs(b[:, 2] - foot[bw]) < .3)
         for p, q, h, top, wf in zip(a[on], b[on], bw[on], eave[on], wfrom[on]):
-            if kind[h] == 3: continue                             # stone clad: none
+            if wf > 50: continue                                  # a side of bare render
             L = np.linalg.norm(q[:2] - p[:2])
             if L < 6: continue
             d = (q[:2] - p[:2]) / L; n = np.array([d[1], -d[0]])
@@ -1156,6 +1155,7 @@ def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
             z0 = foot[h] + (3.9 if hotel else wf)              # a storey's floor, as the windows count them
             for z in np.arange(z0, foot[h] + top - 2.2, 2.9):
                 boxes.append((p[:2] + d * L * lo, p[:2] + d * L * hi, n, z, dark[h]))
+    boxes += rows
     # none where a roof lies in front: a main wall over an annex's roof had its balconies over it
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -1194,7 +1194,7 @@ def balconies(pw, bw, kind, foot, eave, wfrom, dark, roof_tree):
     ob.data.materials.append(balcony_material())
     print(len(boxes), 'balconies')
 
-def timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, tint, kind, dark, reach=900.):
+def timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, tint, dark, reach=900.):
     """on the near houses' boards the upright beams that hold the logs in line, one every other bay, and
     a gutter's pipe down a corner of each long wall"""
     verts, faces, cols = [], [], []
@@ -1206,14 +1206,14 @@ def timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, tint, kind, dark, re
     _, first = np.unique(plane, return_index=True)
     for k, f in zip(plane[first], first):
         b = bw[f]; p0 = pw[f, 0, :2]; d = along[f]; n = np.array([d[1], -d[0]]); lo, top = prof[k]
-        if np.hypot(*p0) > reach or len(top) < 6 or kind[b] == 3: continue
+        if np.hypot(*p0) > reach or len(top) < 6: continue
         a0, a1 = lo * .5, (lo + len(top) - 1) * .5; at = lambda x: p0 + d * (x - p0 @ d)
         xs = lo * .5 + np.arange(len(top)) * .5; off = -17. * tint[b]
         wood = (.045, .025, .014) if dark[b] else (.085, .043, .021)
         inner = off + pitch[b] * np.arange(np.ceil((a0 + .6 - off) / pitch[b]), np.floor((a1 - .6 - off) / pitch[b]) + 1)
         for x in [a0 + .1, *inner[::2], a1 - .1]:
             z1 = np.interp(x, xs, top) - .05
-            if z1 - foot[b] - wfrom[b] > 1.2: post(at(x), d, n, .2, .13, foot[b] + wfrom[b], z1, wood)
+            if z1 - foot[b] - wfrom[f] > 1.2: post(at(x), d, n, .2, .13, foot[b] + wfrom[f], z1, wood)
         if a1 - a0 > 7: post(at(a0 + .45), d, n, .1, .16, foot[b], top[1] - .1, (.12, .1, .09))
     if not verts: return
     ob = mesh('timbers', np.array(verts), np.array(faces).ravel(), np.full(len(faces), 4))
@@ -1944,11 +1944,10 @@ def buildings():
     uv = np.stack([(pw[:, :, :2] * along[:, None, :]).sum(2), pw[:, :, 2] - foot[bw0][:, None]], 2)
     me = mesh('walls', pw.reshape(-1, 3), np.arange(len(pw) * 3), np.full(len(pw), 3))
     lay = me.data.uv_layers.new(name='wall'); lay.data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
-    # 0 an old chalet of dark logs, 1 a new one of honey boards, 2 a hotel rendered to its wooden top
-    # floor, 3 a modern block clad in stone
-    kind = np.where(tall, np.select([h1 < .6, h1 < .72], [2, 1], 0),
-                    np.select([h1 < .66, h1 < .97], [0, 1], 3))
-    plinth = (h3 < .85).astype(float)                    # whitewashed, else dry laid stone
+    # 0 an old chalet of dark logs, 1 a new one of honey boards, 2 a big rendered house, with boards of its own
+    kind = np.where(tall, np.select([h1 < .7, h1 < .8], [2, 1], 0),
+                    np.where(h1 < .66, 0, 1))
+    plinth = ((h3 < .85) | (kind == 2)).astype(float)                    # whitewashed, else dry laid stone
     wfrom = np.where(kind == 2, eave - 2.8, np.where(tall & (h3 % .1 > .04), 5.8, 2.9) + .3 * h2)
     dark = ((kind == 0) | ((kind == 2) & ((h2 * 19) % 1 > .5))).astype(float)
     # each wall's own top over the foot: by the lowest roof of the house, a big one with a low annex
@@ -1971,16 +1970,35 @@ def buildings():
     # under its main eave
     main = np.zeros(nb); np.maximum.at(main, bw, np.where(weave < wtop + 1e-6, weave, 0.))
     wfrom = np.where(kind == 2, np.maximum(main - 2.8, 2.9), wfrom)
+    # the low ones, barns and small chalets, are boards nearly down to the ground
+    wfrom = np.where((kind < 2) & (main < 7.5), 1., wfrom)
     # and that line between two storeys, never across a window
-    wfrom = 1. + 2.9 * np.maximum(1, np.round((wfrom - 1.) / 2.9))
+    wfrom = 1. + 2.9 * np.round((wfrom - 1.) / 2.9)
     wfrom_f = wfrom[bw]
+    # most of the big houses are blocks of flats of the sixties on: the gable all boards and balconies over
+    # its ground floor, the sides rendered from foot to eave; others rendered all over, boards in the gable at
+    # most; the rest with a wooden top floor all round
+    gable = wtop - weave > 1.2; look = (h3 * 37) % 1
+    flats = (kind == 2) & (look < .6); plain = (kind == 2) & (look > .8)
+    # half of them are rendered behind the balconies too, up to the gable
+    wfrom_f = np.where(flats[bw], np.where(gable, np.where(look[bw] < .33, wfrom_f + 2.9, 3.9), 99.), np.where(plain[bw], wfrom_f + 2.9, wfrom_f))
+    # and a balcony all along the gable on every floor
+    rows = []
+    for k, (lo, top) in prof.items():
+        f = order[bounds[k]]; b = bw[f]
+        if not (flats[b] and gable[f] and len(top) > 14): continue
+        d = along[f]; at = lambda x: pw[f, 0, :2] + d * (x - pw[f, 0, :2] @ d)
+        for z in np.arange(3.9, wtop[f] - 2.6, 2.9):
+            # under the slopes of the roof it is as long as there is wall behind it
+            on = np.nonzero(top - foot[b] > z + 2.3)[0]
+            if len(on) > 8: rows.append((at((lo + on[0]) * .5 + .4), at((lo + on[-1]) * .5 - .4), np.array([d[1], -d[0]]), foot[b] + z, dark[b]))
     for name, val in (('kind', kind[bw]), ('tint', h2[bw]), ('pitch', pitch[bw]), ('plinth', plinth[bw]), ('wfrom', wfrom_f), ('amin', amin), ('amax', amax), ('mask', mask)):
         at = me.data.attributes.new(name, 'FLOAT', 'FACE'); at.data.foreach_set('value', val.astype(np.float32))
     me.data.materials.append(wall_material())
     from mathutils.bvhtree import BVHTree
-    balconies(pw, bw, kind, foot, weave, wfrom_f, dark,
+    balconies(pw, bw, kind, foot, weave, np.where((plain | flats)[bw], 99., wfrom_f), dark, rows,
               BVHTree.FromPolygons([tuple(p) for p in v.astype(float)], [tuple(f) for f in t[roof].tolist()]))
-    timbers(pw, along, bw, plane, prof, foot, wfrom, pitch, h2, kind, dark)
+    timbers(pw, along, bw, plane, prof, foot, wfrom_f, pitch, h2, dark)
     stacks = chimneys(v, t, roof, bid, kind)
     # none of a roof that runs on under another: inside the house no one sees it, but its edge stood out of
     # the wall under the gable as a bare plank
@@ -2127,7 +2145,7 @@ def chimneys(v, t, roof, bid, kind):
         f = order[bounds[b]:bounds[b + 1]]
         if not len(f): continue
         zt = P[f][:, :, 2].max(); zl = P[f][:, :, 2].min()
-        if area[f].sum() < 35 or zt - zl < 1. or kind[b] == 3: continue
+        if area[f].sum() < 35 or zt - zl < 1.: continue
         rng = np.random.default_rng(b)
         near = f[(cen[f, 2] > zt - 2.) & (nz[f] > .3)]
         if not len(near): continue
