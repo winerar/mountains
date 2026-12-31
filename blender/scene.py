@@ -1245,7 +1245,7 @@ def tree_kinds():
     col = bpy.data.collections.new('tree-kinds')
     spruce_m = tree_material('spruce', (.016, .032, .02))
     pine_m = tree_material('pine', (.02, .036, .018))
-    larch_m = tree_material('larch', (.13, .085, .055), bare=True)
+    larch_m = tree_material('larch', (.105, .08, .06), bare=True)
     def bough(bm, rng, z, a, L, droop, up, width, fringe):
         """a bough from the trunk: a strip ridged along its middle, its edges ragged, drooping and
         its tip turned up; under it the hanging twigs"""
@@ -1330,7 +1330,7 @@ def fir_material():
     noise = new(nt, 'ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 1.6; noise.inputs['Detail'].default_value = 3.; link(nt, geo.outputs['Position'], noise.inputs['Vector'])
     s = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
     link(nt, math_node(nt, 'ADD', math_node(nt, 'ABSOLUTE', up.outputs[2]), math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', noise.outputs['Factor'], .5), 1.6)), s.inputs['Value'])
-    lo = .62 - (.18 if A.tsnow else 0.); s.inputs['From Min'].default_value = lo; s.inputs['From Max'].default_value = lo + .16
+    lo = .42 - (.18 if A.tsnow else 0.); s.inputs['From Min'].default_value = lo; s.inputs['From Max'].default_value = lo + .16
     snow = math_node(nt, 'MULTIPLY', s.outputs['Result'], p.outputs['Color'])
     tint = new(nt, 'ShaderNodeHueSaturation'); link(nt, t.outputs['Color'], tint.inputs['Color']); link(nt, math_node(nt, 'ADD', .5, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .35)), tint.inputs['Value'])
     nb = new(nt, 'ShaderNodeBsdfPrincipled'); link(nt, tint.outputs['Color'], nb.inputs['Base Color']); nb.inputs['Roughness'].default_value = .75
@@ -1964,8 +1964,7 @@ def buildings():
         long = [e for e in bm.edges if e.calc_length() > max(.5, min(1.5, e.verts[0].co.length / 400))]
         if not long: break
         bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
-        # into triangles each time, and of the fairest shape: cut again and again, the faces' corners in one
-        # line made slivers with no normal of their own, and the slab was dented in a web of pits
+        # into triangles each time, and of the fairest shape: cut again and again they came to slivers
         bmesh.ops.triangulate(bm, faces=bm.faces, ngon_method='BEAUTY')
         bmesh.ops.beautify_fill(bm, faces=bm.faces, edges=[e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(1.) < .02])
         bmesh.ops.dissolve_degenerate(bm, dist=.02, edges=bm.edges)
@@ -2015,27 +2014,24 @@ def buildings():
             try:
                 bm.faces.new((a, b, rim[b][0], rim[a][0])); bm.faces.new((rim[a][0], rim[b][0], rim[b][1], rim[a][1]))
             except ValueError: pass
-    bm.normal_update()
-    for f in bm.faces:
-        if f.normal.z < -.2: f.normal_flip()
-    bm.to_mesh(sn.data); bm.free()
     # pillows and hollows: the slab half as deep in one place as in the next, a few metres apart,
-    # deeper in the lee of the ridge; thinner on the cornice, and round a warm chimney melted down to the slates
+    # thinner on the cornice, and round a warm chimney melted down to the slates. It grows straight up, as
+    # snow falls: along the normals of the survey's thin triangles it was dented in a web of pits
     from mathutils.kdtree import KDTree
     tree = KDTree(max(1, len(stacks)))
     for i, q in enumerate(stacks): tree.insert(Vector(q[:3]), i)
     tree.balance()
-    me = sn.data; vg = sn.vertex_groups.new(name='depth')
-    for v in me.vertices:
-        w = .55 + .45 * (.5 + .5 * noise.noise(v.co * .28)) * (.75 + .25 * (.5 + .5 * noise.noise(v.co * 1.3 + Vector((7, 3, 1)))))
-        w = max(.12, w + .28 * noise.noise(v.co * .11 + Vector((3, 17, 5))) + .07 * noise.noise(v.co * 2.6))
+    def deep(c):
+        w = .55 + .45 * (.5 + .5 * noise.noise(c * .28)) * (.75 + .25 * (.5 + .5 * noise.noise(c * .6 + Vector((7, 3, 1)))))
+        w = max(.12, w + .28 * noise.noise(c * .11 + Vector((3, 17, 5))))
         if stacks:
-            _, i, d = tree.find(v.co)
+            _, i, d = tree.find(c)
             w *= .1 + .9 * min(1., max(0., (d - stacks[i][3] * .6) / 1.5)) ** 1.5
-        vg.add([v.index], min(1., w), 'REPLACE')
-    # even thickness blew up where a round roof's sliver triangles meet, into a pole of snow
-    sol = sn.modifiers.new('slab', 'SOLIDIFY'); sol.thickness = .75; sol.offset = 1.; sol.use_even_offset = False; sol.use_quality_normals = True
-    sol.vertex_group = 'depth'; sol.thickness_vertex_group = .5
+        return .95 * min(1., w)
+    top = [e for e in bmesh.ops.extrude_face_region(bm, geom=bm.faces[:], use_keep_orig=True)['geom'] if isinstance(e, bmesh.types.BMVert)]
+    for v in top: v.co.z += deep(v.co)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(sn.data); bm.free()
     sm = sn.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 2
     sn.data.shade_smooth()
     sn.data.materials.append(snow_material())
