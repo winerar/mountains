@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every translatable string exists in English and Spanish, lowercase in both,
+"""Every translatable string exists in English, Spanish and Russian, lowercase in each,
 with the same %1$s placeholders. Exits 1 and lists what is wrong."""
 import re
 import sys
@@ -18,21 +18,18 @@ def load(folder):
     }
 
 
-en, es = load("values"), load("values-es")
-errors = []
-for name in sorted(set(en) | set(es)):
-    if name not in es:
-        errors.append(f"{name}: missing in values-es")
-        continue
-    if name not in en:
-        errors.append(f"{name}: only in values-es")
-        continue
-    for lang, text in (("en", en[name]), ("es", es[name])):
-        if text != text.lower():
+HOLES = r"%\d\$(?:\.\d)?[sdf]"
+en, others = load("values"), {lang: load(f"values-{lang}") for lang in ("es", "ru")}
+errors = [f"{name} (en): not lowercase" for name, text in en.items() if text != text.lower()]
+for lang, there in others.items():
+    errors += [f"{name}: missing in values-{lang}" for name in en.keys() - there.keys()]
+    errors += [f"{name}: only in values-{lang}" for name in there.keys() - en.keys()]
+    for name in en.keys() & there.keys():
+        if there[name] != there[name].lower():
             errors.append(f"{name} ({lang}): not lowercase")
-    if sorted(re.findall(r"%\d\$[sd]", en[name])) != sorted(re.findall(r"%\d\$[sd]", es[name])):
-        errors.append(f"{name}: placeholders differ")
+        if sorted(re.findall(HOLES, en[name])) != sorted(re.findall(HOLES, there[name])):
+            errors.append(f"{name} ({lang}): placeholders differ")
 if errors:
-    print("\n".join(errors))
+    print("\n".join(sorted(errors)))
     sys.exit(1)
-print(f"strings ok: {len(en)} in en and es")
+print(f"strings ok: {len(en)} in en, {' and '.join(others)}")

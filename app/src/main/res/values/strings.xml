@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Every string is lowercase. values-es/strings.xml has the same keys. -->
+<!-- Every string is lowercase. values-es/strings.xml and values-ru/strings.xml have the same keys. -->
 <resources>
 	<string name="app_name" translatable="false">mountains</string>
 

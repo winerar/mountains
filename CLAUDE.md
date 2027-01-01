@@ -28,7 +28,7 @@ scripts/check.sh            # strings, lint, tests, release build: run before ev
 
 - No UI toolkit, no dependency beyond androidx.core without a reason in the commit message.
 - Frames only while seen and while something moves; nothing runs while hidden.
-- Every user-visible string is a resource in `values/` and `values-es/`, lowercase.
+- Every user-visible string is a resource in `values/`, `values-es/` and `values-ru/`, lowercase.
 - Comments say why, not what. No dead code.
 - A task for Blender: look first for what Blender or a ready add-on does already (free to ship its
   pictures in a public app), and only then write our own.

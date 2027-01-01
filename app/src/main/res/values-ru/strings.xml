@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="wallpaper_name">mountains</string>
+	<string name="wallpaper_description">маттерхорн почти как на фотографии, нарисован по открытым данным съёмки. на экране блокировки вершина ближе; при разблокировке камера отходит назад и плавно приближается, а листание домашних экранов поворачивает вид.</string>
+
+	<string name="preview_description">кадр, который обои показывают сейчас.</string>
+
+	<string name="place_title">место</string>
+	<string name="place_zermatt">церматт</string>
+	<string name="place_riffelsee">риффельзее</string>
+	<string name="place_ararat">арарат</string>
+	<string name="place_fitzroy">фицрой</string>
+
+	<string name="time_title">свет</string>
+	<string name="time_auto">по часам</string>
+	<string name="time_day">день</string>
+	<string name="time_sunrise">рассвет</string>
+	<string name="time_evening">вечер</string>
+	<string name="time_twilight">сумерки</string>
+	<string name="time_night">ночь</string>
+
+	<string name="breathing_title">камера слегка дышит</string>
+	<string name="pages_title">листание экранов поворачивает вид</string>
+	<string name="pages_silent">лаунчер не сообщает, какой домашний экран открыт (передаёт %1$s): вид не поворачивается, а часы видны на всех экранах</string>
+	<string name="life_title">вода, облака и огни движутся</string>
+	<string name="snowfall_title">снегопад</string>
+	<string name="rainfall_title">дождь</string>
+	<string name="grade_title">стиль</string>
+	<string name="grade_natural">естественный</string>
+	<string name="grade_cinema">кино</string>
+	<string name="grade_film">плёнка</string>
+	<string name="grade_vivid">яркий</string>
+	<string name="grade_mono">ч/б</string>
+	<string name="grade_faded">выцветший</string>
+	<string name="clock_title">часы</string>
+	<string name="city_title">второй город</string>
+	<string name="city_none">нет</string>
+	<string name="city_hint">введите город</string>
+	<string name="clouds_title">облака</string>
+	<string name="fog_title">туман</string>
+	<string name="sync_title">настоящая погода</string>
+	<string name="sync_here">погода там, где вы находитесь, с точностью около 10 км. в open-meteo уходит только это округлённое место. время суток берётся по часам телефона.</string>
+	<string name="sync_zermatt">без доступа к местоположению погода берётся для церматта.</string>
+	<string name="sync_ask">использовать моё местоположение →</string>
+
+	<string name="set_live">установить обои →</string>
+	<string name="lock_note">если hyperos не разрешает живые обои на экране блокировки, поставьте туда неподвижный кадр.</string>
+	<string name="set_still">неподвижный кадр на экран блокировки →</string>
+	<string name="still_done">готово. заблокируйте телефон, чтобы посмотреть.</string>
+	<string name="preview_hint">нажмите, чтобы увидеть экран блокировки; проведите, чтобы листать экраны</string>
+	<string name="live_not_set">обои не установились. на телефонах xiaomi разрешите mountains автозапуск (настройки → приложения → mountains) и попробуйте снова или установите обои в приложении «темы».</string>
+	<string name="still_failed">android не разрешил.</string>
+
+	<string name="version">версия %1$s</string>
+	<string name="frame_took">кадр обоев занимает %1$.1f мс при %2$d%% в движении и %3$.1f мс при %4$d%% в покое</string>
+	<string name="update_check">проверить обновления →</string>
+	<string name="update_checking">проверяю…</string>
+	<string name="update_none">у вас последняя версия.</string>
+	<string name="update_to">обновить до %1$s →</string>
+	<string name="update_progress">загрузка… %1$d%%</string>
+	<string name="update_checked">проверено: контрольная сумма и подпись совпадают. android установит обновление сам или сначала спросит вас.</string>
+	<string name="update_allow">разрешите mountains устанавливать приложения и снова нажмите «обновить».</string>
+	<string name="update_network">не удалось связаться с github.</string>
+	<string name="update_unknown">github не ответил (%1$s): проверить не удалось.</string>
+	<string name="update_checksum">контрольная сумма загруженного файла не совпала: файл удалён, ничего не установлено.</string>
+	<string name="update_not_app">загружено другое приложение: файл удалён, ничего не установлено.</string>
+	<string name="update_not_newer">загруженная версия не новее этой: файл удалён.</string>
+	<string name="update_key">загруженный файл не подписан ключом этого приложения: он удалён, ничего не установлено.</string>
+	<string name="update_failed">android не установил обновление.</string>
+	<string name="update_done">обновлено.</string>
+	<string name="update_auto">обновления ставятся сами</string>
+	<string name="update_by_hand">установить вручную →</string>
+	<string name="update_by_itself">установить без системного установщика →</string>
+	<string name="update_channel">обновления</string>
+	<string name="update_found">вышла версия %1$s: нажмите, чтобы обновить.</string>
+	<string name="update_ready">обновление готово: нажмите, чтобы подтвердить.</string>
+	<string name="update_now">обновлено до %1$s.</string>
+	<string name="update_opened">подтвердите в системном установщике.</string>
+	<string name="update_log">журнал обновлений →</string>
+	<string name="update_log_none">пока пусто.</string>
+	<string name="update_help">если обновления каждый раз спрашивают →</string>
+	<string name="update_steps">один раз на телефоне xiaomi:\n1. настройки → приложения → mountains → установка неизвестных приложений: разрешить.\n2. безопасность → настройки: отключите проверку устанавливаемых приложений и чистый режим (настройки → пароли и безопасность). они защищают все приложения, которые вы ставите, поэтому отключайте, только если вас это устраивает.\n3. безопасность → автозапуск: разрешите mountains; батарея: без ограничений.\n4. подтвердите первое обновление; следующие могут ставиться без вопросов.\nв разных версиях hyperos названия отличаются. если телефон всё равно спрашивает, установите вручную.</string>
+	<string name="update_settings">открыть настройки приложения →</string>
+
+	<string name="part_view">вид</string>
+	<string name="part_weather">погода</string>
+	<string name="part_motion">движение</string>
+	<string name="part_colour">цвет</string>
+	<string name="part_clock">часы</string>
+	<string name="part_app">ещё</string>
+	<string name="reset">вернуть как было →</string>
+	<string name="percent">%1$d%%</string>
+	<string name="sunrise_at">начало рассвета</string>
+	<string name="evening_at">начало вечера</string>
+	<string name="fall_note">когда идут осадки, небо само затягивается облаками.</string>
+	<string name="wind_title">ветер: рябь, облака и камыш</string>
+	<string name="trees_title">снег на деревьях</string>
+	<string name="mist_title">дымка в долине</string>
+	<string name="close_title">приближение на экране блокировки</string>
+	<string name="step_title">приближение при разблокировке</string>
+	<string name="speed_title">скорость разблокировки</string>
+	<string name="rate_title">кадров в секунду</string>
+	<string name="rate_note">чем больше, тем плавнее и тем быстрее садится батарея.</string>
+	<string name="look_amount">сила стиля</string>
+	<string name="brightness_title">яркость</string>
+	<string name="contrast_title">контраст</string>
+	<string name="saturation_title">насыщенность</string>
+	<string name="warmth_title">теплота</string>
+	<string name="glow_title">свечение огней</string>
+	<string name="vignette_title">затемнение углов</string>
+	<string name="grain_title">зерно</string>
+	<string name="size_title">размер</string>
+	<string name="ink_title">непрозрачность</string>
+	<string name="clock_move">перетащите часы на предпросмотре, чтобы передвинуть их.</string>
+	<string name="front_title">перед горами</string>
+	<string name="clock_everywhere">лаунчер не сообщает, какой домашний экран открыт, поэтому эти часы видны на всех экранах.</string>
+</resources>

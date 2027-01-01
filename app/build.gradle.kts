@@ -59,7 +59,7 @@ android {
 		resources.excludes += listOf("kotlin/**", "META-INF/*.version", "DebugProbesKt.bin")
 	}
 	androidResources {
-		localeFilters += listOf("en", "es")
+		localeFilters += listOf("en", "es", "ru")
 		// the frames are JPEG and PNG already: storing them again compressed gains nothing
 		noCompress += listOf("jpg", "png", "webp")
 	}
