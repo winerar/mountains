@@ -1,0 +1,11 @@
+{
+ "id": "",
+ "state": "waiting",
+ "at": "2027-01-01T12:55:16Z",
+ "card": {
+  "busy": 0,
+  "memory_mb": 0,
+  "of_mb": 8188,
+  "celsius": null
+ }
+}
