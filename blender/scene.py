@@ -1587,7 +1587,7 @@ def ground():
     ob = ring_grid('wide', P['wide_r'].astype(np.float64), P['wide_a'].astype(np.float64), P['wide_y'], dict(lie=np.nan_to_num(lie(P['wide_r'], P['wide_a'], P['wide_y']), nan=1.)) if A.ice else {}); ob.data.materials.append(mat)
     water(); boulders()
 
-def boulder_material(tex):
+def boulder_material(tex, dry=False):
     """a scanned rock's own colour (tex) taken to the grey of the gneiss round the lake, the snow that
     stays on its top, and its foot dark and glossy where the lake wets it (the object's 'water_z':
     the water's level)"""
@@ -1597,7 +1597,7 @@ def boulder_material(tex):
     uv = new(nt, 'ShaderNodeUVMap'); uv.uv_map = 'uv'; link(nt, uv.outputs[0], t.inputs['Vector'])
     oi = new(nt, 'ShaderNodeObjectInfo')
     hs = new(nt, 'ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = .3; link(nt, t.outputs['Color'], hs.inputs['Color'])
-    link(nt, math_node(nt, 'ADD', .8 if A.ice else .55, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .5)), hs.inputs['Value'])
+    link(nt, math_node(nt, 'ADD', .8 if A.ice else .4 if dry else .55, math_node(nt, 'MULTIPLY', oi.outputs['Random'], .5)), hs.inputs['Value'])
     rc = hs.outputs['Color']
     if A.ice:
         # a moraine's stones come from every wall the ice has passed: grey granite, sandy, a few rusty or near black
@@ -1607,12 +1607,12 @@ def boulder_material(tex):
         for at, c in ((.64, (1.2, 1.02, .8, 1)), (.82, (.68, .66, .63, 1)), (.92, (1.1, .74, .5, 1)), (.96, (.48, .46, .44, 1))): e.new(at).color = c
         tint = new(nt, 'ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.; link(nt, rc, tint.inputs['A']); link(nt, kinds.outputs[0], tint.inputs['B']); rc = tint.outputs['Result']
     rock = new(nt, 'ShaderNodeBsdfPrincipled')
-    # wet up a hand or so over the water
+    # wet up a hand or so over the water, if there is any (dry: none)
     oa = new(nt, 'ShaderNodeAttribute'); oa.attribute_type = 'OBJECT'; oa.attribute_name = 'water_z'
     sp = new(nt, 'ShaderNodeSeparateXYZ'); link(nt, pos, sp.inputs[0])
     low = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', sp.outputs[2], oa.outputs['Fac']), low.inputs['Value'])
     low.inputs['From Min'].default_value = .22; low.inputs['From Max'].default_value = .06
-    wet = low.outputs['Result']
+    wet = low.outputs['Result'] if not dry else 0.
     if A.flour:
         # and paler again down in the clear water, where nothing glistens
         sunk = new(nt, 'ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); link(nt, math_node(nt, 'SUBTRACT', sp.outputs[2], oa.outputs['Fac']), sunk.inputs['Value'])
@@ -1635,18 +1635,23 @@ def boulder_material(tex):
     air(nt, mix.outputs[0])
     return mat
 
-def boulders():
-    """the boulders and stones near the camera (blender/prep.py): scanned rocks (blender/tex/rocks), each
-    placed many times turned and stretched, its foot sunk in the ground and the snow"""
-    if 'boulders' not in P or not len(P['boulders']): return
-    rng = np.random.default_rng(3); kinds = []
+def rocks(dry=False):
+    """the scanned rocks (blender/tex/rocks), a metre across, each in its own material"""
+    kinds = []
     for f in sorted(glob.glob(os.path.join(A.tex, 'rocks', '*.npz'))):
         if A.ice and os.path.basename(f) == 'boulder_01.npz': continue   # ragged as lava: the ice has rounded its own
         d = np.load(f); t = d['t'].astype(np.int32)
         ob = mesh(os.path.basename(f)[:-4], d['v'].astype(np.float32), t.ravel(), np.full(len(t), 3)); me = ob.data
         bpy.data.objects.remove(ob)
         me.uv_layers.new(name='uv').data.foreach_set('uv', d['uv'].astype(np.float32).ravel())
-        me.shade_smooth(); me.materials.append(boulder_material(f[:-4] + '.jpg')); kinds.append(me)
+        me.shade_smooth(); me.materials.append(boulder_material(f[:-4] + '.jpg', dry)); kinds.append(me)
+    return kinds
+
+def boulders():
+    """the boulders and stones near the camera (blender/prep.py): scanned rocks (blender/tex/rocks), each
+    placed many times turned and stretched, its foot sunk in the ground and the snow"""
+    if 'boulders' not in P or not len(P['boulders']): return
+    rng = np.random.default_rng(3); kinds = rocks()
     B = P['boulders']
     for x, y, z, size, above, scan, turn in B:
         ob = bpy.data.objects.new('boulder', kinds[int(scan) if scan >= 0 else rng.integers(len(kinds))]); bpy.context.scene.collection.objects.link(ob)
@@ -2195,6 +2200,7 @@ def trees():
         T, i, wide, sunny = T[keep], i[keep], wide[keep], sunny[keep]
         U, uw, us = undergrowth(T, sunny); n = len(U)
         T = np.concatenate([T, U]); i = np.concatenate([i, len(P['trees']) + np.arange(n)]); wide = np.concatenate([wide, uw]); sunny = np.concatenate([sunny, us])
+    if T.shape[1] == 4: scrub(T, sunny)
     if T.shape[1] > 4: scatter('trees', T, i, wide, 4 * T[:, 4].astype(int) + i % 4, plain_kinds())
     else: scatter('trees', T, i, wide, tree_kind(T, i, sunny), tree_kinds())
 
@@ -2207,32 +2213,70 @@ def crowd(all_, T, size=16.):
     k, n = np.unique(cells(all_[:, 0], all_[:, 2], size), return_counts=True)
     return n[np.searchsorted(k, cells(T[:, 0], T[:, 2], size))]
 
-def undergrowth(T, sunny):
-    """the young trees and the bushes about the woods: the survey counts nothing lower than three metres
-    (canopy.py), and without them each wood ended at a line, on bare snow. On a sunny slope three to a tree, some
-    close by it, some out between the woods; on a shaded one two to five trees, as the lidar has it on the slope
-    under the Schwarzsee, where the woods stand in ribs between the avalanches' ways and those ways, wholly bare,
-    looked ruled. None by a house. Returns them as the trees are, how wide each is for its height, and how
-    sunny it stands"""
-    rng = np.random.default_rng(17); far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2])
-    reach = (far > 700) & (far < 5000); lit, dim = T[reach & (sunny > .35)], T[reach & (sunny <= .35)]
-    dim = dim[rng.random(len(dim)) < .4]; of = np.concatenate([lit, lit, lit, dim])
-    out = np.concatenate([np.full(2 * len(lit), 11.), np.full(len(lit), 48.), np.full(len(dim), 16.)]); us = np.arange(len(of)) < 3 * len(lit)
-    x, z = (of[:, c] + rng.normal(0, 1, len(of)) * out for c in (0, 2))
-    # on the ground the view's own grid gives there
+def afoot(x, z):
+    """the ground's height at each place, as the view's own grid gives it: nan out of it and by a house"""
     r, a, y = P['fine_r'].astype(np.float64), P['fine_a'].astype(np.float64), P['fine_y']
     d = np.hypot(x - EYE[0], z - EYE[2]); t = a[0] + (np.arctan2(x - EYE[0], EYE[2] - z) - a[0]) % (2 * math.pi)
-    ok = (t < a[-1]) & (d < r[-2]); x, z, d, t, us = x[ok], z[ok], d[ok], t[ok], us[ok]
-    j, k = np.searchsorted(r, d) - 1, np.clip(np.searchsorted(a, t) - 1, 0, len(a) - 2)
+    j, k = np.clip(np.searchsorted(r, d) - 1, 0, len(r) - 2), np.clip(np.searchsorted(a, t) - 1, 0, len(a) - 2)
     u, v = (d - r[j]) / (r[j + 1] - r[j]), (t - a[k]) / (a[k + 1] - a[k])
     h = (y[j, k] * (1 - u) + y[j + 1, k] * u) * (1 - v) + (y[j, k + 1] * (1 - u) + y[j + 1, k + 1] * u) * v
-    ok = np.isfinite(h)
+    h[(t >= a[-1]) | (d >= r[-2])] = np.nan
     if A.buildings:
         B = np.load(A.buildings)['v']; built = np.unique(np.concatenate([cells(B[:, 0] + p, B[:, 2] + q, 12.) for p in (-9, 0, 9) for q in (-9, 0, 9)]))
-        ok &= ~np.isin(cells(x, z, 12.), built)
-    x, z, h, us = x[ok], z[ok], h[ok], us[ok].astype(float); tall = 1.2 + 4. * rng.random(len(x)) ** 1.8
+        h[np.isin(cells(x, z, 12.), built)] = np.nan
+    return h
+
+def undergrowth(T, sunny):
+    """the young trees about the woods: the survey counts nothing lower than three metres (canopy.py), and
+    without them each wood ended at a line, on bare snow. On a sunny slope one to a tree; on a shaded one two to
+    five trees, as the lidar has it on the slope under the Schwarzsee, where the woods stand in ribs between the
+    avalanches' ways and those ways, wholly bare, looked ruled. None by a house. Returns them as the trees are,
+    how wide each is for its height, and how sunny it stands"""
+    rng = np.random.default_rng(17); far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2])
+    reach = (far > 700) & (far < 5000); lit, dim = T[reach & (sunny > .35)], T[reach & (sunny <= .35)]
+    dim = dim[rng.random(len(dim)) < .4]; of = np.concatenate([lit, dim])
+    out = np.where(np.arange(len(of)) < len(lit), 9., 16.); us = (np.arange(len(of)) < len(lit)).astype(float)
+    x, z = (of[:, c] + rng.normal(0, 1, len(of)) * out for c in (0, 2)); h = afoot(x, z)
+    ok = np.isfinite(h); x, z, h, us = x[ok], z[ok], h[ok], us[ok]; tall = 1.4 + 4. * rng.random(len(x)) ** 1.6
     print('undergrowth', len(x))
-    return np.stack([x, h - .2, z, tall], 1).astype(T.dtype), np.where(tall < 2.6, rng.uniform(1.6, 2.6, len(x)), rng.uniform(.9, 1.3, len(x))), us
+    return np.stack([x, h - .2, z, tall], 1).astype(T.dtype), rng.uniform(.9, 1.4, len(x)), us
+
+def scrub(T, sunny):
+    """the open ground between the woods of a sunny slope: bushes and blocks of rock that stand out of the snow
+    in patches, most where it is steep and the snow slides off, few on the meadows"""
+    rng = np.random.default_rng(23); far = np.hypot(T[:, 0] - EYE[0], T[:, 2] - EYE[2])
+    of = T[(sunny > .35) & (far > 700) & (far < 4000)]
+    if not len(of): return
+    x, z = (np.concatenate([of[:, c], of[:, c]]) + rng.normal(0, 40, 2 * len(of)) for c in (0, 2))
+    steep = np.hypot(afoot(x + 6, z) - afoot(x - 6, z), afoot(x, z + 6) - afoot(x, z - 6)) / 12
+    ok = rng.random(len(x)) < np.clip((steep - .4) / .6, .03, .7); x, z = x[ok], z[ok]
+    n = 3 + (12 * rng.random(len(x)) ** 2).astype(int); wide = np.repeat(rng.uniform(2., 6., len(x)), n)
+    x, z = (np.repeat(c, n) + rng.normal(0, 1, n.sum()) * wide for c in (x, z)); h = afoot(x, z)
+    ok = np.isfinite(h); x, z, h = x[ok], z[ok], h[ok]; n = len(x); rock = rng.random(n) < .5
+    size = np.where(rock, .8 + 3.2 * rng.random(n) ** 3, rng.uniform(.8, 2.2, n))
+    print('scrub', n)
+    kind = np.where(rock, 3 + rng.integers(0, 5, n), rng.integers(0, 3, n))
+    scatter('scrub', np.stack([x, h - .2 * size, z, size], 1), np.arange(n), np.where(rock, rng.uniform(1., 1.7, n), rng.uniform(1.3, 2.4, n)), kind, scrub_kinds())
+
+def scrub_kinds():
+    """three bare bushes a metre high, then the scanned rocks"""
+    col = bpy.data.collections.new('scrub-kinds'); mat = tree_material('scrub', (.085, .066, .052), bare=True)
+    for v in range(3):
+        rng = np.random.default_rng(400 + v); n = 46
+        # stems from one foot fanning out into a dome, each forking on its way
+        a, lean = rng.uniform(0, 2 * math.pi, n), rng.random(n) ** .7
+        tip = np.stack([np.cos(a) * lean * .5, np.sin(a) * lean * .5, np.sqrt(1 - .8 * lean ** 2) * rng.uniform(.7, 1., n)], 1)
+        foot = tip * (.12, .12, 0.); w = [np.full(n, .02)]; A0, B0 = [foot], [tip]
+        for f in (.3, .45, .6, .75, .9):
+            c = foot + (tip - foot) * f
+            for _ in range(2): A0.append(c); B0.append(c + (tip - foot) * .2 + rng.normal(0, .11, (n, 3))); w.append(np.full(n, .014))
+        a, b, w = np.concatenate(A0), np.concatenate(B0), np.concatenate(w)[:, None]; d = b - a
+        q = np.cross(d, (0, 0, 1.)); q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9); q2 = np.cross(q, d); q2 /= np.maximum(np.linalg.norm(q2, axis=1, keepdims=True), 1e-9)
+        v3 = np.stack([p for e in (q, q2) for p in (a - e * w / 2, a + e * w / 2, b)], 1).reshape(-1, 3)
+        ob = mesh(f's{v:02d}-bush', v3.astype(np.float32), np.arange(len(v3)), np.full(len(v3) // 3, 3)); ob.data.materials.append(mat)
+        bpy.context.scene.collection.objects.unlink(ob); col.objects.link(ob)
+    for k, me in enumerate(rocks(dry=True)[1:]): col.objects.link(bpy.data.objects.new(f's{3 + k:02d}-rock', me))
+    return col
 
 def scatter(name, T, i, wide, kind, kinds, turn=6.2832):
     """one of the collection's shapes at each foot in T (x, y, z, height), i their numbers, turned at random up to turn"""
