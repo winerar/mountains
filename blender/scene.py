@@ -2249,7 +2249,9 @@ def scrub(T, sunny):
     if not len(of): return
     x, z = (np.concatenate([of[:, c], of[:, c]]) + rng.normal(0, 40, 2 * len(of)) for c in (0, 2))
     steep = np.hypot(afoot(x + 6, z) - afoot(x - 6, z), afoot(x, z + 6) - afoot(x, z - 6)) / 12
-    ok = rng.random(len(x)) < np.clip((steep - .4) / .6, .03, .7); x, z = x[ok], z[ok]
+    # whole fields of snow stay clean between them
+    field = np.clip(.45 + .9 * np.sin(x / 47. + 2. * np.sin(z / 71.)) * np.sin(z / 39. + 2. * np.sin(x / 83.)), 0, 1)
+    ok = rng.random(len(x)) < np.clip((steep - .4) / .6, .03, .7) * field; x, z = x[ok], z[ok]
     n = 3 + (12 * rng.random(len(x)) ** 2).astype(int); wide = np.repeat(rng.uniform(2., 6., len(x)), n)
     x, z = (np.repeat(c, n) + rng.normal(0, 1, n.sum()) * wide for c in (x, z)); h = afoot(x, z)
     ok = np.isfinite(h); x, z, h = x[ok], z[ok], h[ok]; n = len(x); rock = rng.random(n) < .5

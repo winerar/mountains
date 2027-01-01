@@ -1,1 +1,1 @@
-{"id": "zermatt-forest-4", "blender": {"place": "zermatt", "frames": [{"name": "zr12", "time": "day", "samples": 96, "scale": 100}, {"name": "zs12", "time": "sunrise", "samples": 48, "scale": 60}, {"name": "zn12", "time": "night", "samples": 48, "scale": 60}]}}
+{"id": "zermatt-full-forest", "bake": {"place": "zermatt"}}
